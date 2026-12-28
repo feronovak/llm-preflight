@@ -196,10 +196,7 @@ _RETRY_WORDS = (
     "not_found",
     "unsupported_parameter",
 )
-_RETRY_ON = _kind(
-    f"a list of {', '.join(_RETRY_WORDS)}",
-    lambda v: _is_strings(v) and set(v) <= set(_RETRY_WORDS),
-)
+_RETRY_ON = _each(_one_of(_RETRY_WORDS))
 # A socket takes its timeout as nanoseconds in a signed 64-bit number.
 _TIMEOUT = _kind(
     "a finite number above zero and at most 9223372036",

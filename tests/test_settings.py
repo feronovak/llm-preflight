@@ -216,8 +216,19 @@ _WRONG = [
     ),
     ({"aliases": {"a": {"model": "m", "adapter": "x"}}}, "aliases.a.adapter"),
     *(
-        ({"request": {"retry": {"retry_on": words}}}, "request.retry.retry_on")
-        for words in (["time_out"], ["timeout", "x"])
+        (
+            {"request": {"retry": {"retry_on": words}}},
+            f"request.retry.retry_on[{index}]",
+        )
+        for words, index in (
+            (["time_out"], 0),
+            (["timeout", "x"], 1),
+            (["timeout", 1], 1),
+        )
+    ),
+    *(
+        ({"request": {"retry": {"retry_on": value}}}, "request.retry.retry_on")
+        for value in ("timeout", None)
     ),
     (
         {
@@ -229,7 +240,7 @@ _WRONG = [
                 }
             ]
         },
-        "prompts[0].request.retry.retry_on",
+        "prompts[0].request.retry.retry_on[0]",
     ),
     *(
         ({"timeout_seconds": value}, "timeout_seconds")
@@ -1064,8 +1075,8 @@ _ADAPTERS = [
             "'models[0].adapter' must be",
         ),
         (
-            {"request": {"retry": {"retry_on": ["do-not-print"]}}},
-            "'request.retry.retry_on' must be",
+            {"request": {"retry": {"retry_on": ["timeout", "do-not-print"]}}},
+            "'request.retry.retry_on[1]' must be one of " + ", ".join(_RETRY_WORDS),
         ),
         ({"timeout_seconds": 0}, "'timeout_seconds' must be"),
         ({"timeout_seconds": 1e10}, "'timeout_seconds' must be"),

@@ -11,7 +11,14 @@ from typing import ClassVar
 import pytest
 
 from llm_preflight import cli
-from llm_preflight.client import MockClient, ProviderClient, create_client
+from llm_preflight.client import (
+    CohereClient,
+    FoundryClient,
+    MockClient,
+    ProviderClient,
+    create_client,
+    unseen_cost_settings,
+)
 from llm_preflight.config import (
     custom_prompt_profile,
     load_config,
@@ -4242,6 +4249,235 @@ def test_dearer_tier_result_is_never_complete(monkeypatch, finish_reason, warmup
     assert all(sample["unpriced_tier"] for sample in model["samples"])
     if warmups:
         assert model["warmup_summary"]["cost_coverage"]["missing_price_requests"] == 1
+
+
+_HOSTED_CASES = [
+    ({"provider": "openrouter", "model": "vendor/model:online"}, {}),
+    (
+        {"model": "vendor/model:online", "base_url": "https://openrouter.ai/api/v1"},
+        {},
+    ),
+    ({}, {"plugins": [{"id": "web"}]}),
+    ({}, {"web_search_options": {}}),
+    ({}, {"search_parameters": {}}),
+    ({}, {"enable_search": True}),
+    ({}, {"mcp_servers": [{"url": "https://mcp.example.test"}]}),
+    ({}, {"data_sources": [{"type": "azure_search"}]}),
+    ({}, {"tools": [{"type": "web_search"}]}),
+]
+
+
+@pytest.mark.parametrize("warmups", [0, 1])
+@pytest.mark.parametrize("model_config,provider_options", _HOSTED_CASES)
+def test_hosted_tool_result_is_never_complete(
+    monkeypatch, model_config, provider_options, warmups
+):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        warmups=warmups,
+        model=model_config,
+        request={"provider_options": provider_options},
+    )
+
+    model = result["models"][0]
+    coverage = model["summary"]["cost_coverage"]
+    assert result["cost_confidence"] == "unknown"
+    assert result["decision"]["state"] == "inconclusive"
+    assert model["summary"]["estimated_cost_usd"] is None
+    assert model["summary"]["priced_cost_usd"] is None
+    assert coverage["missing_price_requests"] == 1
+    assert coverage["unpriced_hosted_tool_requests"] == 1
+    assert all(sample["unpriced_hosted_tool"] for sample in model["samples"])
+    if warmups:
+        warmup = model["warmup_summary"]
+        assert warmup["estimated_cost_usd"] is None
+        assert warmup["cost_coverage"]["unpriced_hosted_tool_requests"] == 1
+
+
+@pytest.mark.parametrize("warmups", [0, 1])
+@pytest.mark.parametrize(
+    "provider_options",
+    [
+        {},
+        {"plugins": []},
+        {"search_parameters": {"mode": "off"}},
+        {"tools": [{"type": "function", "function": {"name": "f"}}]},
+        {"previous_response_id": "resp_1"},
+    ],
+)
+def test_switched_off_and_own_tools_keep_a_complete_cost(
+    monkeypatch, provider_options, warmups
+):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        warmups=warmups,
+        request={"provider_options": provider_options},
+    )
+
+    model = result["models"][0]
+    assert result["cost_confidence"] == "complete"
+    assert result["decision"]["state"] == "pass"
+    assert model["summary"]["estimated_cost_usd"] == pytest.approx(0.00014)
+    assert "unpriced_hosted_tool_requests" not in model["summary"]["cost_coverage"]
+    assert not any("unpriced_hosted_tool" in sample for sample in model["samples"])
+
+
+def test_cut_off_reply_of_a_hosted_tool_request_is_marked(monkeypatch):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        "length",
+        request={"provider_options": {"plugins": [{"id": "web"}]}},
+    )
+
+    assert result["cost_confidence"] == "unknown"
+    assert result["models"][0]["samples"][0]["unpriced_hosted_tool"] is True
+
+
+def test_hosted_tool_leaves_the_other_model_priced(monkeypatch):
+    # Stubs the transport both models below use.
+    _run_over_stubbed_transport(monkeypatch)
+    plain = {
+        "provider": "openai_compatible",
+        "model": "priced-model",
+        "base_url": "https://llm.example.test/v1",
+        "api_key_env": None,
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+    }
+    hosted = {
+        **plain,
+        "provider": "openrouter",
+        "model": "vendor/model:online",
+    }
+
+    result = run_benchmark(
+        {"prompt": "hi", "repetitions": 1, "warmups": 0, "models": [plain, hosted]}
+    )
+
+    assert result["cost_confidence"] == "partial"
+    assert result["total_estimated_cost_usd"] is None
+    assert result["priced_cost_usd"] == pytest.approx(0.00014)
+
+
+def test_hosted_tool_is_marked_by_every_client(monkeypatch):
+    seen = set()
+    for model, reply in _CLIENT_REPLIES:
+        # These refuse hosted tools before any request. Z.AI accepts them.
+        if model["provider"] in ("mistral", "foundry", "cohere"):
+            continue
+        options = {"tools": [{"type": "web_search"}]}
+        if model.get("adapter") == "openai_responses":
+            # The Responses route refuses the option, so the suffix switches it on.
+            model = {**model, "provider": "openrouter", "model": "vendor/m:online"}
+            options = {}
+        client, sample = _client_sample(monkeypatch, model, reply, options)
+        seen.add(type(client))
+        assert sample.get("unpriced_hosted_tool"), model["provider"]
+
+    def subclasses(cls):
+        return {cls, *(s for c in cls.__subclasses__() for s in subclasses(c))}
+
+    refusing = {CohereClient, FoundryClient}
+    assert seen == subclasses(ProviderClient) - {ProviderClient, MockClient} - refusing
+
+
+_BASH_TOOL = {"type": "bash_20250124", "name": "bash"}
+_EDITOR_TOOL = {"type": "text_editor_20250728", "name": "str_replace_based_edit_tool"}
+_OWN_TOOL = {"name": "f", "input_schema": {"type": "object"}}
+_ANTHROPIC_SEARCH = {"type": "web_search_20250305", "name": "web_search"}
+
+
+@pytest.mark.parametrize(
+    "tools,marked",
+    [
+        ([_BASH_TOOL], False),
+        ([_EDITOR_TOOL], False),
+        ([_BASH_TOOL, _EDITOR_TOOL, _OWN_TOOL], False),
+        ([_BASH_TOOL, _ANTHROPIC_SEARCH], True),
+        ([{"type": "code_execution_20250825", "name": "code_execution"}], True),
+    ],
+)
+def test_anthropic_tools_the_caller_runs_are_not_marked(monkeypatch, tools, marked):
+    model = {"provider": "anthropic", "model": "claude-sonnet-4-6"}
+
+    _, sample = _client_sample(monkeypatch, model, _ANTHROPIC_REPLY, {"tools": tools})
+
+    assert sample.get("unpriced_hosted_tool", False) is marked
+    # The maximum cost stays unknown either way.
+    assert unseen_cost_settings(model, {"provider_options": {"tools": tools}}) == [
+        "request.provider_options.tools"
+    ]
+
+
+def test_anthropic_tool_names_on_another_provider_are_marked(monkeypatch):
+    _, sample = _client_sample(
+        monkeypatch,
+        {"provider": "openai_compatible", "model": "m"},
+        _CHAT_REPLY,
+        {"tools": [_BASH_TOOL]},
+    )
+
+    assert sample["unpriced_hosted_tool"] is True
+
+
+_PLUGIN_OFF = {"id": "web", "enabled": False}
+
+
+@pytest.mark.parametrize(
+    "model_config",
+    [
+        {"provider": "openrouter", "model": "vendor/model"},
+        {"base_url": "https://openrouter.ai/api/v1"},
+    ],
+)
+def test_openrouter_disabled_plugins_keep_a_complete_cost(monkeypatch, model_config):
+    options = {"plugins": [_PLUGIN_OFF]}
+
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch, model=model_config, request={"provider_options": options}
+    )
+
+    assert result["cost_confidence"] == "complete"
+    assert result["decision"]["state"] == "pass"
+    # The maximum cost stays unknown.
+    assert unseen_cost_settings(
+        {"provider": "openrouter", "model": "vendor/model"},
+        {"provider_options": options},
+    ) == ["request.provider_options.plugins"]
+
+
+@pytest.mark.parametrize(
+    "model_config,provider_options",
+    [
+        ({"provider": "openrouter"}, {"plugins": [_PLUGIN_OFF, {"id": "file"}]}),
+        ({"provider": "openrouter"}, {"plugins": [{"id": "web", "enabled": True}]}),
+        ({"provider": "openrouter"}, {"plugins": ["web"]}),
+        ({"provider": "openrouter"}, {"plugins": {"enabled": False}}),
+        ({"provider": "openrouter", "model": "v/m:online"}, {"plugins": [_PLUGIN_OFF]}),
+        ({}, {"plugins": [_PLUGIN_OFF]}),
+    ],
+)
+def test_plugins_that_may_run_are_marked(monkeypatch, model_config, provider_options):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model=model_config,
+        request={"provider_options": provider_options},
+    )
+
+    assert result["models"][0]["samples"][0]["unpriced_hosted_tool"] is True
+
+
+def test_cost_reason_names_the_hosted_tool(monkeypatch):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        request={"provider_options": {"plugins": [{"id": "web"}]}},
+    )
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert "the fee for hosted search or a tool the provider runs" in cost
+    assert "lack pricing" not in cost
 
 
 @pytest.mark.parametrize(

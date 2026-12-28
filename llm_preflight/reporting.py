@@ -831,6 +831,13 @@ def _unavailable_reason(result: dict[str, Any]) -> str:
             ),
         ),
         (
+            "unpriced_hosted_tool_requests" in keys,
+            (
+                "the fee for hosted search or a tool the provider runs is not known; run "
+                "without it for a known cost"
+            ),
+        ),
+        (
             "unpriced_cache_lifetime_requests" in keys,
             (
                 "no price is known for cache writes with a longer lifetime; leave out "

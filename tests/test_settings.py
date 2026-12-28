@@ -1649,3 +1649,79 @@ def test_a_wrong_count_is_repeated_in_the_refusal(key):
         validate_config_shape({**_base(), key: "3"})
 
     assert str(refusal.value) == f"'{key}' must be a non-negative integer, got \"3\""
+
+
+def _beside(key: str) -> dict[str, Any]:
+    return {"provider_options": {"all": {"seed": 1}, key: 0.5}}
+
+
+@pytest.mark.parametrize("key", ["top_p", "openia"])
+@pytest.mark.parametrize(
+    ("place", "where"),
+    [
+        (lambda request: {"request": request}, "request"),
+        (
+            lambda request: {
+                "prompts": [{"name": "a", "prompt": "hi", "request": request}]
+            },
+            "prompts[0].request",
+        ),
+        (
+            lambda request: {"environments": {"ci": {"request": request}}},
+            "environments.ci.request",
+        ),
+    ],
+    ids=["request", "prompt", "environment"],
+)
+def test_a_key_beside_provider_sections_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    place: Any,
+    where: str,
+    key: str,
+) -> None:
+    sent = _record_limits(monkeypatch)
+    path = _write(tmp_path, {**_base(), **place(_beside(key))})
+    message = (
+        f"'{where}.provider_options.{key}' is written beside provider sections, "
+        "so it would not be sent; move it into 'all' or a provider's section"
+    )
+
+    code, error = _exit_and_error([str(path), "--no-save"], capsys)
+
+    assert code == 2
+    assert message in error
+    assert sent == []
+    _assert_gate_refuses(path, capsys, message)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"all": {"seed": 1}, "_note": "why"}, {"top_p": 0.5, "openia": {}}],
+    ids=["note", "no-sections"],
+)
+def test_notes_and_options_without_sections_still_load(
+    tmp_path: Path, options: dict[str, Any]
+) -> None:
+    config = {**_base(), "request": {"provider_options": options}}
+
+    loaded = load_prepared_config(_write(tmp_path, config))
+
+    assert loaded["request"]["provider_options"] == options
+
+
+def test_replay_refuses_a_key_beside_provider_sections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    saved = _saved_run(tmp_path, _two_prompts("low-latency"))
+    saved["source_config"]["request"] = _beside("top_p")
+    path = tmp_path / "saved.json"
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    sent = _record_limits(monkeypatch)
+
+    code, error = _exit_and_error(["--replay", str(path), "--no-save"], capsys)
+
+    assert code == 2
+    assert "request.provider_options.top_p' is written beside" in error
+    assert sent == []

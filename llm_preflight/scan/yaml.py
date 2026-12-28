@@ -771,21 +771,26 @@ def _listed_hits(
     assert state.listing  # nosec B101  # the caller asked
     key, key_indent, item_indent = state.listing
     code, indent, offset = state.code, state.indent, state.offset
-    if (item or next_line) and _BLOCK_MARK.fullmatch(alone):
+    block: list[Hit] = []
+    # The pattern can match nothing, so `match` never returns None.
+    mark = _YAML_DECORATION.match(alone).end()  # type: ignore[union-attr]
+    if (item or next_line) and _BLOCK_MARK.fullmatch(alone, mark):
         column = indent if item else key_indent
         if column >= key_indent and item_indent in (None, column):
-            block = _block_value(doc.text, offset + len(state.raw), column, key)
+            block += _block_value(doc.text, offset + len(state.raw), column, key)
             state.hits.extend(block)
     if item and indent >= key_indent:
         if item_indent in (None, indent):
             state.listing = (key, key_indent, indent)
-            if not _YAML_MAPPING.match(item["item"]):
+            # A block that was read is not counted at its mark too.
+            if not block and not _YAML_MAPPING.match(item["item"]):
                 rest = _DECORATED.sub("", item["item"])
                 start = offset + item.end("item") - len(rest)
                 dash = code.rfind("-", 0, item.start("item"))
                 state.hits.extend(_yaml_value(doc.text, start, rest, key, dash))
     elif (
         next_line
+        and not block
         and (state.depth or indent > key_indent)
         and _is_next_line_value(code[indent:], in_flow=state.depth > 0)
     ):

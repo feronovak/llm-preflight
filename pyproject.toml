@@ -98,17 +98,6 @@ max-complexity = 15
 [tool.mypy]
 strict = true
 
-# Debt: the modules that do not pass `strict` yet. Only the strict checks are
-# relaxed for them, and a module leaves the list once it passes.
-[[tool.mypy.overrides]]
-module = [
-  "llm_preflight.model_data",
-  "llm_preflight.security",
-]
-disable_error_code = ["no-any-return", "no-untyped-call", "no-untyped-def", "redundant-cast", "type-arg"]
-disallow_subclassing_any = false
-implicit_reexport = true
-
 [tool.coverage.run]
 branch = true
 source = ["llm_preflight"]

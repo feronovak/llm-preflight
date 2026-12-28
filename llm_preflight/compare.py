@@ -8,9 +8,9 @@ import json
 import os
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from .config import LIMIT_KEYS, validate_config_shape
 from .decision import legacy_cost_evidence, result_model_name
@@ -19,8 +19,11 @@ from .pricing import PRICE_FIELDS
 from .providers import PROVIDER_DEFAULTS, unsupported_provider
 from .redaction import REDACTED, mask_base_url, mask_unlisted_base_url, printable
 
+if TYPE_CHECKING:
+    from .shapes import Result
 
-def _metric(summary: dict[str, Any], path: tuple[str, ...]) -> float | None:
+
+def _metric(summary: Mapping[str, Any], path: tuple[str, ...]) -> float | None:
     value: Any = summary
     for key in path:
         value = value.get(key) if isinstance(value, dict) else None
@@ -36,8 +39,8 @@ _DEFAULT_THRESHOLDS = {
 
 
 def compare_results(
-    baseline: dict[str, Any],
-    current: dict[str, Any],
+    baseline: Result,
+    current: Result,
     thresholds: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     thresholds = {**_DEFAULT_THRESHOLDS, **(thresholds or {})}
@@ -97,11 +100,11 @@ def compare_results(
     }
 
 
-def _models_by_name(result: dict[str, Any]) -> dict[Any, dict[str, Any]]:
+def _models_by_name(result: Result) -> dict[Any, dict[str, Any]]:
     return {model.get("name", model.get("model")): model for model in result["models"]}
 
 
-def _unverified_cost(result: dict[str, Any]) -> bool:
+def _unverified_cost(result: Result) -> bool:
     return legacy_cost_evidence(result) or (
         result.get("schema_version") == 1
         and result.get("cost_confidence") != "complete"
@@ -162,7 +165,7 @@ def _cost_regressed(old: float | None, delta: float | None, limit: float) -> boo
 
 
 def _comparison_evidence(
-    baseline: dict[str, Any], current: dict[str, Any]
+    baseline: Result, current: Result
 ) -> tuple[str, list[str], str | None]:
     """Classify whether metric deltas use the same output-contract evidence."""
     for result in (baseline, current):
@@ -637,7 +640,7 @@ _REPLAY_MODEL_KEYS = (
 
 
 def replay_config(
-    result: dict[str, Any],
+    result: Result,
     source: dict[str, Any] | None = None,
     *,
     trust_routes: bool = False,
@@ -667,7 +670,7 @@ def replay_config(
 
 
 def _ledger_rows(
-    result: dict[str, Any],
+    result: Result,
 ) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
     """Each result model with the pricing its replay takes from the ledger.
 
@@ -753,7 +756,7 @@ def _masked_paths(value: Any, path: str = "") -> Iterator[tuple[str, str | None]
         yield path, value
 
 
-def refuse_masked_text(config: dict[str, Any], result: dict[str, Any]) -> None:
+def refuse_masked_text(config: dict[str, Any], result: Result) -> None:
     """Refuse a replay that would use `[REDACTED]` for text the result masked.
 
     A prompt the run sent, with its own recorded hash, holds that word as written.
@@ -764,7 +767,7 @@ def refuse_masked_text(config: dict[str, Any], result: dict[str, Any]) -> None:
     by_name = isinstance(chosen, dict) and chosen.get("prompt")
     if not (by_name or result.get("settings", {}).get("profiles")):
         rows = None  # it sent only the top-level prompt, under no entry's name
-    as_run = {"prompt": [result.get("prompt_sha256")]}
+    as_run: dict[str, list[Any]] = {"prompt": [result.get("prompt_sha256")]}
     for index, prompt in enumerate(config.get("prompts") or []):
         as_run[f"prompts[{index}].prompt"] = [
             row.get("sha256")
@@ -809,9 +812,7 @@ def apply_current_limits(
         config[key] = value if held is None else stricter(held, value)
 
 
-def load_saved_result(
-    path: Path, label: str, *, replay: bool = False
-) -> dict[str, Any]:
+def load_saved_result(path: Path, label: str, *, replay: bool = False) -> Result:
     """Read a saved result and check the fields a comparison or replay reads."""
     shown = f"{label} {os.fsencode(path).decode('utf-8', 'backslashreplace')}"
     try:
@@ -845,7 +846,7 @@ def load_saved_result(
     problem = _replay_result_problem(result) if replay else None
     if problem:
         raise ValueError(f"{refusal}: {problem}")
-    return result
+    return cast("Result", result)
 
 
 def _replay_model_problem(model: dict[str, Any]) -> str | None:
@@ -856,7 +857,7 @@ def _replay_model_problem(model: dict[str, Any]) -> str | None:
     return None
 
 
-def _replay_result_problem(result: dict[str, Any]) -> str | None:
+def _replay_result_problem(result: Mapping[str, Any]) -> str | None:
     """Name the first top-level field `replay_config` reads with the wrong type."""
     expected = (
         ("settings", dict, "an object"),

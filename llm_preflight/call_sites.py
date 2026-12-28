@@ -12,7 +12,7 @@ import ast
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from . import constants, redaction
 from .model_data import (
@@ -26,6 +26,9 @@ from .model_data import (
 )
 from .retirements import DEFAULT_MAX_AGE_DAYS, is_old_row, retirement_verdict
 from .scan.calls import ABSENT, UNKNOWN, Call
+
+if TYPE_CHECKING:
+    from .shapes import AuditReference, AuditReport, CallAudit
 
 _KWARGS = "**kwargs"
 # A number the API requires beside the values its limits apply to.
@@ -704,7 +707,7 @@ def _compared(call: Call, context: _Context) -> dict[str, Any]:
     return site
 
 
-def named_models(references: list[dict[str, Any]], today: date) -> dict[str, set[str]]:
+def named_models(references: list[AuditReference], today: date) -> dict[str, set[str]]:
     """The models a scan names, by provider, to judge an unreadable one against.
 
     A replaced model stands for its named replacement. Any other counts when it
@@ -716,21 +719,22 @@ def named_models(references: list[dict[str, Any]], today: date) -> dict[str, set
         model = verdict.get("replacement")
         if not model and verdict["status"] not in {"retired", "retiring"}:
             own = item["model"]
-            model = own if own and _row(provider, own, today) else None
+            model = own if own and _row(cast("str", provider), own, today) else None
         if model:
-            named.setdefault(provider, set()).add(model)
+            # A provider no table knows finds no row above.
+            named.setdefault(cast("str", provider), set()).add(model)
     return named
 
 
 def judge(
     calls: list[Call],
-    references: list[dict[str, Any]],
+    references: list[AuditReference],
     today: date,
     listed: frozenset[str],
     files_not_parsed: int,
     routes: frozenset[str],
     chosen: Chosen | None = None,
-) -> dict[str, Any]:
+) -> CallAudit:
     """The `call_sites` and `call_summary` of one audit.
 
     `references` supply the models a call with an unreadable model is judged
@@ -786,7 +790,7 @@ Place = tuple[str, int, str]
 
 def uncovered(
     places: list[Place],
-    audit: dict[str, Any],
+    audit: AuditReport,
     calls: list[Call],
     listed: list[dict[str, Any]],
     today: date,
@@ -802,7 +806,7 @@ def uncovered(
 
 
 def unplaced_note(
-    audit: dict[str, Any],
+    audit: AuditReport,
     calls: list[Call],
     providers: set[str],
     unchecked: int = 0,

@@ -87,7 +87,13 @@ remains `130`. A run stopped by a signal saves its result and exits `130`
 
 With `--ci --baseline`, a failed comparison exits `1` and leaves
 `decision.state` as the run set it. The terminal line names both:
-`Decision: pass; baseline comparison: fail (exit 1)`.
+`Decision: pass; baseline comparison: fail (exit 1)`. A comparison that is not ok
+only because the current run is `inconclusive` is not a failed one: the exit
+code stays `3`.
+
+`--diff --ci` follows the current result's decision too: `3` when it is
+`inconclusive` and nothing else is wrong, `1` for a regression or `fail`. See
+[baseline comparison JSON](results.md#baseline-comparison-json).
 
 ## Managed instruction block
 

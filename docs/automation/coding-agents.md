@@ -291,7 +291,8 @@ llm-preflight --diff baseline.json current.json --json --ci > comparison.json
 
 The comparison gate uses fixed default thresholds. Missing validation evidence, a model removed from the current run,
 no model in both results or a current result whose own decision is `fail` fails
-the comparison. Keep catalog discovery and new-model approval separate
+the comparison. An `inconclusive` current result is not a pass either: with
+nothing else wrong, the command exits 3. Keep catalog discovery and new-model approval separate
 from a benchmark gate; discovery is not compatibility evidence, and a passing
 run is not approval unless a user explicitly records it.
 

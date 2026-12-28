@@ -94,6 +94,21 @@ def sample_result():
     }
 
 
+@pytest.mark.parametrize(
+    ("regressions", "expected"),
+    [([], "inconclusive"), (["cost"], "regression")],
+    ids=["no-regression", "regression"],
+)
+def test_report_does_not_call_an_inconclusive_comparison_a_regression(
+    regressions, expected
+):
+    result = sample_result()
+    result["cancelled"] = True
+    result["baseline_diff"]["models"] = [{"regressions": regressions}]
+
+    assert f"Baseline comparison: {expected}" in render_report_html(result)
+
+
 def test_html_report_summarizes_v1_result_without_private_metadata_or_active_markup():
     html = render_report_html(sample_result())
 

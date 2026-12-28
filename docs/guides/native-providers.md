@@ -264,6 +264,14 @@ and no model listing, so the model ID is entered explicitly.
   price, so cost is unknown until you supply your own rates. A bundled price
   applies only on a `bedrock-runtime` host; the same ID under `openai_compatible`
   or behind a gateway host is never priced from the snapshot.
+- Ergo caches without being asked: the model card says "Implicit prompt
+  caching — Yes", and AWS's
+  [prompt caching page](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)
+  says no cache controls are required and that written tokens are billed at the
+  cache-write rate (both read 2026-12-28). So a models data file (overlay) row
+  with no `cache_write_input_cost_per_million` has an unknown cost, and a run with
+  a cost limit is refused. Unconfirmed: no sentence about Ergo itself states the
+  charge, and AWS documents no way to turn the caching off.
 - Bedrock has its own retirement rows (see [retirements](retirements.md)). The
   verdict reads the Region of `base_url`; a Region the AWS page does not list is
   `unknown`.

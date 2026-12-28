@@ -167,7 +167,7 @@ def _named(item: _Check) -> _Check:
     def check(value: Any, path: str) -> None:
         _OBJECT(value, path)
         for name, entry in value.items():
-            if not name.startswith("_") or isinstance(entry, dict):
+            if not name.startswith("_"):
                 item(entry, f"{path}.{name}")
 
     return check
@@ -1037,7 +1037,8 @@ def apply_environment(config: dict[str, Any], name: str | None) -> dict[str, Any
     environments = config.get("environments", {})
     if name not in environments:
         raise ValueError(f"unknown environment {name!r}")
-    _OBJECT(environments[name], f"environments.{name}")
+    # A `_` name is skipped at load, so what is used is checked here.
+    _CONFIG(environments[name], f"environments.{name}")
     updated = copy.deepcopy(config)
     for key, value in environments[name].items():
         updated[key] = copy.deepcopy(value)
@@ -1056,6 +1057,7 @@ def apply_model_aliases(config: dict[str, Any]) -> dict[str, Any]:
         if isinstance(model, str):
             if model not in aliases:
                 raise ValueError(f"unknown model alias {model!r}")
+            _model(aliases[model], f"aliases.{model}")
             resolved.append(copy.deepcopy(aliases[model]))
         else:
             resolved.append(model)

@@ -299,10 +299,12 @@ when a turn ends.
 
 On both protocol paths, `tools/list` returns a title and client-visible safety
 hints for every tool, a description for every input and a JSON output schema for
-its structured result. An output schema names the top-level fields
+its structured result. An output schema names the top-level fields,
+except `run_preflight`, which names only `result_path`, `models` and `decision`,
 and requires none: a tool error holds `error`, and after a failed save the
 result too. The
-[results reference](../reference/results.md) describes the nested fields of
+[results reference](../reference/results.md) lists the rest and describes the
+nested fields of
 `audit_source`, `dry_run_plan`, `run_preflight`, `diff_baseline`, `verify` and
 `gate`; for `migrate_plan` see the
 [migrate report](../guides/retirements.md#migrate-report), and for

@@ -29,8 +29,9 @@ the result and do not limit a request. Set `request.max_output_tokens` for that.
 `models remove` of 2.x wrote them in a file of approved models. They approve and
 change nothing in a run, and `retirement-pr` does not edit a JSON file that has
 `approvals`. All `environments` and `aliases` are
-checked, not only the selected ones. Names starting with `_` are yours, for notes,
-and are not checked. Nor is what is inside `headers`, `capabilities` and
+checked, not only the selected ones, except that one with a name starting with
+`_` is checked only when `models` or `--env` names it. Names starting with `_`
+are yours, for notes, and are not checked. Nor is what is inside `headers`, `capabilities` and
 `catalog_metadata`. Inside `provider_options` one thing is checked: with provider
 sections, a key [beside them](configuration.md#provider-option-sections) is
 refused.
@@ -120,8 +121,8 @@ not set on the model.
 `path` and matching `mime_type`, or a caller-provided base64 `data_url`. Paths cannot leave the configuration directory. The
 tool checks the file header, dimensions, a 10 MiB byte limit, and a 20-million
 pixel limit before sending a request. It records only the path, MIME type,
-dimensions, source type, and a content hash in the resolved configuration and
-results; image bytes are read and encoded only while making a supported provider request.
+dimensions, source type, and a content hash. The resolved configuration, printed
+plans and results never hold image bytes.
 Use it with OpenRouter, `openai_compatible`, native OpenAI Chat Completions, xAI,
 DeepSeek, Qwen, Z.ai (not `glm-5.3`) or Gemini. Anthropic, OpenAI Responses,
 Moonshot, MiniMax, Mistral, Meta, Cohere, Foundry and Bedrock reject image

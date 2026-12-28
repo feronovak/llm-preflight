@@ -105,6 +105,17 @@ rows keeps your approvals, and a changed price or retirement date voids them.
 
 The same plan has the same hash on every supported Python version.
 
-A receipt is audit evidence only. It never raises a cap, promotes a model, or
-authorizes a provider call. It is a required precondition of `migrate --run`, which is itself the authorizing act; the receipt alone starts nothing; it bounds each run, not repeated runs before it expires. A direct CLI run does not check a receipt or ask
-for separate approval; authorize the reviewed plan before invoking it.
+### What a receipt does not protect
+
+A receipt is a record of a review, not an authorisation control:
+
+- It is unsigned. Anyone who can write the file can create or edit one, expiry
+  included. The plan hash does not cover the expiry, so a receipt with a later
+  `expires_at` still verifies.
+- It is reusable until it expires. Using it does not consume it.
+
+A receipt never raises a cap, promotes a model, or authorizes a provider call. It
+is a required precondition of `migrate --run`, which is itself the authorizing
+act; the receipt alone starts nothing; it bounds each run, not repeated runs
+before it expires. A direct CLI run does not check a receipt or ask for separate
+approval; authorize the reviewed plan before invoking it.

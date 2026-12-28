@@ -362,3 +362,37 @@ def test_plan_request_sha256_equals_the_runs_provenance(presets):
     (sent,) = run_benchmark(config)["provenance"]["prompts"]
 
     assert row["request_sha256"] == sent["request_sha256"]
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        {"possible_requests": 9, "maximum_estimated_cost_usd": 0.1},
+        {"possible_requests": 4, "maximum_estimated_cost_usd": 9},
+        {},
+        None,
+        {"possible_requests": 4},
+        {"possible_requests": 4, "maximum_estimated_cost_usd": 0.1, "extra": 1},
+        "key missing",
+    ],
+)
+def test_verify_reports_mismatch_for_bounds_that_differ_from_the_plan(bounds):
+    receipt = {**v1_receipt(), "bounds": bounds}
+    if bounds == "key missing":
+        del receipt["bounds"]
+
+    assert verify_approval_receipt(receipt, PLAN, now=NOW) == {
+        "ok": False,
+        "state": "mismatch",
+        "reason": "receipt bounds differ from the plan's",
+        "authorizes_paid_run": False,
+    }
+
+
+def test_expiry_and_plan_hash_are_reported_before_bounds():
+    receipt = {**v1_receipt(), "bounds": {}}
+    expired = {**receipt, "expires_at": "2000-01-01T00:00:00+00:00"}
+
+    assert verify_approval_receipt(expired, PLAN, now=NOW)["state"] == "expired"
+    changed = verify_approval_receipt(receipt, {**PLAN, "benchmark": "x"}, now=NOW)
+    assert changed["reason"] == "receipt does not match the current no-spend plan"

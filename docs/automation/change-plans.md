@@ -91,6 +91,9 @@ llm-preflight benchmark.json --dry-run --no-env-file \
   --verify-approval-receipt .llm-preflight/approvals/checkout.json --json
 ```
 
+Verification reports `mismatch` when the plan hash differs, and also when the
+receipt's request and cost bounds differ from the plan's or are missing.
+
 ### What the plan hash covers
 
 A receipt records a hash of the no-spend plan. It covers

@@ -16,6 +16,7 @@ from llm_preflight.pricing import (
     apply_live_catalog_pricing,
     apply_public_pricing,
     estimate_sample_cost,
+    lacks_rate_for_possible_write,
     owner_price_warnings,
     pricing_check_passes,
     pricing_coverage_report,
@@ -3615,3 +3616,110 @@ def test_gpt_reply_cost_stays_within_the_planned_maximum():
     assert estimate_sample_cost(_GPT_USAGE, model) == pytest.approx(
         estimate_sample_cost(all_written, model)
     )
+
+
+def _catalog_gpt(source="live catalog", metadata=None, **prices):
+    """An OpenRouter GPT price as a catalog refresh saves it."""
+    return {
+        "provider": "openrouter",
+        "model": "openai/gpt-6.2-sol",
+        "input_cost_per_million": 2.0,
+        "output_cost_per_million": 10.0,
+        "pricing_metadata": {"source": source, **(metadata or {})},
+        **prices,
+    }
+
+
+_READ_IN_FULL = {"prompt_sizes": "all"}
+
+
+@pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
+@pytest.mark.parametrize(
+    ("metadata", "rates", "cost"),
+    [
+        (_READ_IN_FULL, {_WRITE: 2.5}, 0.006),
+        (_READ_IN_FULL, {}, 0.005),
+        ({}, {}, None),
+        ({}, {_WRITE: 2.5}, 0.006),
+        (_READ_IN_FULL, {_WRITE: None}, None),
+        (_READ_IN_FULL, {_WRITE: 1.0}, 0.005),
+    ],
+    ids=[
+        "rate",
+        "read in full, no rate",
+        "older, no rate",
+        "older, rate",
+        "null rate",
+        "rate below input",
+    ],
+)
+def test_catalog_gpt_reply_without_a_write_count(source, metadata, rates, cost):
+    model = _catalog_gpt(source, metadata, **rates)
+
+    assert estimate_sample_cost(_GPT_USAGE, model) == (cost and pytest.approx(cost))
+
+
+@pytest.mark.parametrize(("tokens", "cost"), [(2000, 0.006), (300_000, 1.5015)])
+def test_discovered_gpt_reply_uses_the_listed_write_rate(tokens, cost, monkeypatch):
+    listed = {
+        "prompt": "0.000002",
+        "completion": "0.00001",
+        "input_cache_write": "0.0000025",
+        "overrides": [
+            {
+                "min_prompt_tokens": 272_000,
+                "prompt": "0.000004",
+                "completion": "0.000015",
+                "input_cache_write": "0.000005",
+            }
+        ],
+    }
+    payload = {"data": [{"id": "openai/gpt-6.2-sol", "pricing": listed}]}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *_a: payload)
+    (model,) = discover_models({"provider": "openrouter", "limit": 1})
+    sample = {**_GPT_USAGE, "input_tokens": tokens}
+
+    assert model["pricing_metadata"]["source"] == "openrouter routed"
+    assert estimate_sample_cost(sample, model) == pytest.approx(cost)
+
+
+@pytest.mark.parametrize(
+    ("usage", "cost"),
+    [
+        ({"cache_write_input_tokens": 0}, 0.005),
+        ({"cache_write_input_tokens": 1000}, 0.0055),
+        ({"input_tokens": 1023}, 0.003046),
+        ({"possible_cache_write": False}, 0.005),
+        ({"cached_input_tokens": 2000}, 0.005),
+    ],
+    ids=["reported zero", "reported", "short", "cannot write", "fully cached"],
+)
+def test_catalog_gpt_rule_keeps_other_replies(usage, cost):
+    model = _catalog_gpt(metadata=_READ_IN_FULL, **{_WRITE: 2.5})
+
+    assert estimate_sample_cost({**_GPT_USAGE, **usage}, model) == pytest.approx(cost)
+
+
+def test_catalog_gpt_rule_keeps_an_owner_price():
+    model = _catalog_gpt("user override", **{_WRITE: 2.5})
+
+    assert estimate_sample_cost(_GPT_USAGE, model) == pytest.approx(0.005)
+
+
+@pytest.mark.parametrize("tokens", [1024, 2000, 300_000])
+def test_catalog_gpt_cost_stays_within_the_planned_maximum(tokens):
+    model = _catalog_gpt(metadata=_READ_IN_FULL, **{_WRITE: 2.5})
+    sample = {**_GPT_USAGE, "input_tokens": tokens}
+    all_written = {**sample, "cache_write_input_tokens": tokens}
+
+    assert estimate_sample_cost(sample, model) == pytest.approx(
+        estimate_sample_cost(all_written, model)
+    )
+
+
+@pytest.mark.parametrize(("metadata", "lacks"), [(_READ_IN_FULL, False), ({}, True)])
+def test_no_write_rate_reason_skips_a_listing_read_in_full(metadata, lacks):
+    (entry,) = resolve_pricing([_catalog_gpt(metadata=metadata)])["ledger"]
+
+    assert lacks_rate_for_possible_write(_GPT_USAGE, entry) is lacks

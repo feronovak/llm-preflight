@@ -5744,6 +5744,44 @@ def test_run_preflight_is_inconclusive_without_a_gpt_write_rate(monkeypatch, tmp
     )
 
 
+def test_run_preflight_is_inconclusive_on_an_older_saved_gpt_price(
+    monkeypatch, tmp_path
+):
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    usage = {"prompt_tokens": 2000, "completion_tokens": 100}
+    body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    model = {
+        "provider": "openrouter",
+        "model": "openai/gpt-6.2-sol",
+        "input_cost_per_million": 2.0,
+        "output_cost_per_million": 10.0,
+        "pricing_metadata": {"source": "live catalog"},
+    }
+    config = {"prompt": "hi", "repetitions": 1, "warmups": 0, "models": [model]}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    result = _tool_call(
+        tmp_path,
+        "run_preflight",
+        {"config": "benchmark.json", "confirm_paid_run": True},
+    )["result"]
+
+    assert result["isError"] is False, result["content"]
+    content = result["structuredContent"]
+    assert content["decision"]["state"] == "inconclusive"
+    assert (
+        content["models"][0]["summary"]["cost_coverage"]["missing_price_requests"] == 1
+    )
+
+
 @pytest.mark.parametrize(
     ("selection", "error"),
     [

@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -5808,3 +5809,34 @@ def test_gate_names_the_excluded_arguments(proof_workspace, selection, error):
     result = _tool(proof_workspace, "gate", arguments)["result"]
 
     assert result["structuredContent"]["error"] == error
+
+
+def test_dry_run_plan_tool_returns_request_sha256_and_no_system_prompt_text(
+    tmp_path, monkeypatch, capsys
+):
+    config = {
+        "prompts": [
+            {
+                "name": "review",
+                "prompt": "Reply with ok.",
+                "system_prompt": "SENTINELSYSTEM",
+            }
+        ],
+        "profiles": ["review"],
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    }
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(config))
+    code, output = _cli(
+        monkeypatch, capsys, path, "--dry-run", "--json", "--no-env-file"
+    )[:2]
+
+    content = _tool(tmp_path, "dry_run_plan", {"config": "benchmark.json"})["result"][
+        "structuredContent"
+    ]
+
+    (row,) = content["test_breakdown"]
+    assert re.fullmatch("[0-9a-f]{64}", row["request_sha256"])
+    assert "SENTINELSYSTEM" not in json.dumps(content)
+    assert code == 0
+    assert json.loads(output)["test_breakdown"] == content["test_breakdown"]

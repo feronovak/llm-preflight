@@ -469,6 +469,10 @@ def _dearer_write_family(model: dict[str, Any]) -> str | None:
         author, _, name = name.lstrip("~").partition("/")
     elif author == "bedrock" and "anthropic" in re.split(r"[./:]", name):
         author = "anthropic"
+    elif author == "bedrock" and "openai." in name:
+        # Splitting on "." would break a version such as 5.6.
+        author = "openai"
+        name = name.rpartition("openai.")[2].replace("daybreak-blue-", "")
     if author == "openai":
         return author if _writes_unasked(name) else None
     return author if author in _DEARER_WRITE_AUTHORS else None
@@ -524,12 +528,48 @@ def _marks_breakpoint(system_prompt: Any) -> bool:
     )
 
 
+# OpenAI models whose AWS model card lists explicit caching on Chat Completions,
+# the only route used on `bedrock` (read 2026-12-28).
+_BEDROCK_CHAT_SWITCH = frozenset(
+    {
+        "gpt-6-astra",
+        "gpt-6-cyber",
+        "gpt-6-luna",
+        "gpt-6-sol",
+        "gpt-6.1-sol",
+        "gpt-6.2-astra",
+        "gpt-6.2-cyber",
+        "gpt-6.2-sol",
+        "gpt-6.3-astra",
+        "gpt-daybreak-blue-6-luna",
+        "gpt-daybreak-blue-6-sol",
+    }
+)
+
+
+def _lacks_bedrock_switch(model: dict[str, Any]) -> bool:
+    """Whether this GPT writes on Bedrock with no documented way to stop it."""
+    name = str(model.get("model")).lower().rpartition("openai.")[2]
+    return (
+        model.get("provider") == "bedrock"
+        and _dearer_write_family(model) == "openai"
+        and name not in _BEDROCK_CHAT_SWITCH
+    )
+
+
+def cannot_turn_writes_off(model: dict[str, Any]) -> bool:
+    """Whether no request setting stops the writes this Bedrock model makes."""
+    return is_bedrock_ergo(model) or _lacks_bedrock_switch(model)
+
+
 def _unasked_write(model: dict[str, Any], sent: dict[str, Any]) -> str | None:
     """The write an OpenAI model makes unless the request turns writes off."""
+    write = "a cache write the model makes"
+    if _lacks_bedrock_switch(model):
+        return f"{write} without being asked"
     cache_options = sent.get("prompt_cache_options")
     if isinstance(cache_options, dict) and cache_options.get("mode") == "explicit":
         return None
-    write = "a cache write the model makes"
     # The direct Responses adapter refuses `prompt_cache_options`.
     if model.get("provider") == "openai" and model.get("adapter") == "openai_responses":
         return f"{write} without being asked"

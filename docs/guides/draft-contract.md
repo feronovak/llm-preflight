@@ -111,7 +111,7 @@ through a third file are not followed: there the last declaration can be drafted
 |---|---|
 | Pydantic `BaseModel`, `@dataclass`, `TypedDict` | `type: object` with `properties` and `required` |
 | `str`, `int`, `float`, `bool`, `list[X]`, nested model | the matching type |
-| `Literal[...]`, `Enum` of strings or integers | `enum`; `_ignore_` and the names its string lists, `_sunder_` and `__dunder__` names are not values |
+| `Literal[...]`, `Enum` of strings or integers | `enum`; `_ignore_` and the names its string lists, `_sunder_` and `__dunder__` names are not values; a private name (`__x`) is not a value from Python 3.11 on, unless the class name starts with `_` |
 | `Field(ge=, le=)` | `minimum`, `maximum` (`gt`, `lt` on an integer too; with both limits on one side of an integer, the stricter one) |
 | `Field(min_length=, max_length=)` on a list | `minItems`, `maxItems` |
 | `extra="forbid"` | `additionalProperties: false`, only when every field was written |

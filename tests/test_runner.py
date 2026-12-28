@@ -3490,16 +3490,88 @@ def test_load_config_rejects_numeric_models(tmp_path, models):
         load_config(_write_config(tmp_path, config))
 
 
-@pytest.mark.parametrize("presets", [5, None, False, [5], [["a"]]])
+@pytest.mark.parametrize("presets", [5, None, False])
 def test_load_config_rejects_malformed_presets(tmp_path, presets):
     config = {"prompt": "hi", "models": MODELS, "presets": presets}
-    with pytest.raises(ValueError, match="'presets' must be a list of strings"):
+    got = "null" if presets is None else type(presets).__name__
+    with pytest.raises(ValueError) as error:
         load_config(_write_config(tmp_path, config))
+    assert str(error.value) == f"'presets' must be a list of strings, got {got}"
+
+
+@pytest.mark.parametrize(
+    ("entry", "got"),
+    [
+        (7, "int"),
+        (None, "null"),
+        (True, "bool"),
+        (["hidden-value"], "list"),
+        ({"k": "hidden-value"}, "dict"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("path", "extra"),
+    [
+        ("presets[1]", lambda names: {"presets": names}),
+        (
+            "prompts[1].presets[1]",
+            lambda names: {
+                "prompts": [
+                    {"name": "a", "prompt": "x"},
+                    {"name": "b", "prompt": "y", "presets": names},
+                ]
+            },
+        ),
+        (
+            "discovery[0].require_parameters[1]",
+            lambda names: {
+                "discovery": [{"provider": "mock", "require_parameters": names}]
+            },
+        ),
+        (
+            "environments.ci.presets[1]",
+            lambda names: {"environments": {"ci": {"presets": names}}},
+        ),
+    ],
+)
+def test_load_config_names_a_list_entry_that_is_not_text(
+    tmp_path, path, extra, entry, got
+):
+    config = {"models": MODELS, **extra(["json", entry])}
+    if "prompts" not in config:
+        config["prompt"] = "hi"
+    with pytest.raises(ValueError) as error:
+        load_config(_write_config(tmp_path, config))
+    assert str(error.value) == f"'{path}' must be a string, got {got}"
+    assert "hidden-value" not in str(error.value)
+
+
+@pytest.mark.parametrize(("value", "got"), [("tools", "str"), (5, "int")])
+def test_load_config_refuses_require_parameters_that_is_not_a_list(
+    tmp_path, value, got
+):
+    config = {
+        "prompt": "hi",
+        "models": MODELS,
+        "discovery": [{"provider": "mock", "require_parameters": value}],
+    }
+    with pytest.raises(ValueError) as error:
+        load_config(_write_config(tmp_path, config))
+    assert str(error.value) == (
+        f"'discovery[0].require_parameters' must be a list of strings, got {got}"
+    )
 
 
 @pytest.mark.parametrize(
     "extra",
-    [{"profiles": ""}, {"profiles": []}, {"presets": []}],
+    [
+        {"profiles": ""},
+        {"profiles": []},
+        {"presets": []},
+        {"presets": ["json"]},
+        {"discovery": [{"provider": "mock", "require_parameters": []}]},
+        {"discovery": [{"provider": "mock", "require_parameters": ["tools"]}]},
+    ],
 )
 def test_load_config_keeps_values_that_loaded_before(tmp_path, extra):
     config = {"prompt": "hi", "models": MODELS, **extra}

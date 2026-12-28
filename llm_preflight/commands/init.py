@@ -12,7 +12,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .. import clock, model_data, redaction, reporting
+from .. import clock, constants, model_data, redaction, reporting
 from ..env import resolve_config_env_file
 from ..providers import PROVIDER_DEFAULTS
 from ..redaction import redact_secrets
@@ -180,8 +180,40 @@ def _provider_starter_config(
         config["models"][0]["adapter"] = "openai_responses"
     if env_file is not None:
         config["env_file"] = env_file
-    _fit_output_limit(config, today or clock.today_utc())
+    today = today or clock.today_utc()
+    _turn_off_unrated_write(config, today)
+    _fit_output_limit(config, today)
     return config
+
+
+def _unrated_writes(config: dict[str, Any], today: date) -> list[str]:
+    """What makes the starter write to the cache at a rate its price lacks."""
+    from .. import catalog, client, pricing
+
+    try:
+        models = catalog.resolve_models(config, today=today)
+        model = pricing.resolve_pricing(models, {"today": today})["models"][0]
+        return client.unpriced_cache_write_settings(model, config["request"])
+    except ValueError:
+        return []  # --doctor and --dry-run report why the config is refused
+
+
+def _turn_off_unrated_write(config: dict[str, Any], today: date) -> None:
+    """Ask for no cache write where its cost would be unknown, if the route can."""
+    from .. import client
+
+    if not _unrated_writes(config, today):
+        return
+    model = config["models"][0]
+    # The provider's own section, so a model of another provider never gets it.
+    section = {model["provider"]: {"prompt_cache_options": {"mode": "explicit"}}}
+    request = {**config["request"], "provider_options": section}
+    try:
+        client.validate_native_request_options(model, request)
+    except ValueError:
+        return  # the adapter refuses the setting
+    if not _unrated_writes({**config, "request": request}, today):
+        config["request"] = request
 
 
 def _fit_output_limit(config: dict[str, Any], today: date) -> None:
@@ -290,6 +322,21 @@ def _warn_retired_model(provider: str, model: str, today: date) -> None:
     print(redact_secrets(redaction.printable(line)), file=sys.stderr)
 
 
+def _warn_unrated_write(config: dict[str, Any], today: date) -> None:
+    """Say on stderr that the new starter's own cost limit refuses it, and why."""
+    if not _unrated_writes(config, today):
+        return
+    model = config["models"][0]
+    line = (
+        "Warning: the cost limit in this starter refuses it: "
+        f"{model['provider']}:{model['model']} writes to the cache without being "
+        "asked and its price states no cache-write rate. Add "
+        "cache_write_input_cost_per_million to its row in "
+        f"{constants.DEFAULT_OVERLAY.as_posix()}, then run init again with --force."
+    )
+    print(redact_secrets(redaction.printable(line)), file=sys.stderr)
+
+
 def _init_parser() -> argparse.ArgumentParser:
     parser = common.Parser(prog=f"{common.display_command()} init")
     parser.add_argument("path", nargs="?", type=Path, help="default: benchmark.json")
@@ -393,7 +440,10 @@ def _refuse_existing(
 
 
 def _print_next_steps(
-    args: argparse.Namespace, overlay: model_data.Overlay | None, today: date
+    args: argparse.Namespace,
+    config: dict[str, Any],
+    overlay: model_data.Overlay | None,
+    today: date,
 ) -> None:
     command = common.display_command()
     print(f"Created {args.path}")
@@ -406,6 +456,7 @@ def _print_next_steps(
     print(f"Then: {command} {args.path} --smoke --dry-run")
     with model_data.applied(overlay):
         _warn_retired_model(args.provider, args.model, today)
+        _warn_unrated_write(config, today)
 
 
 def _create(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -431,7 +482,7 @@ def _create(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         _write_env_example(env_example, args.api_key_env)
     if instruction_content is not None:
         _write_instruction_block(args.agent_instructions, instruction_content)
-    _print_next_steps(args, overlay, today)
+    _print_next_steps(args, config, overlay, today)
 
 
 def init_main(argv: list[str]) -> None:

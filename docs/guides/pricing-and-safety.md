@@ -329,9 +329,12 @@ To keep a known cost, keep the request from writing, or give the model its own
 `cache_write_input_cost_per_million` for the lifetime used, with
 `pricing_tiers` where the price has sizes. The direct OpenAI
 `openai_responses` route does not take `prompt_cache_options`, so only your own
-price keeps it known. `init` writes a starter without that setting, so for such
-an overlay row its own cost limit refuses the starter until you add one of the
-two.
+price keeps it known. For such an OpenAI GPT-5.6 or later row, `init` writes
+`prompt_cache_options.mode: "explicit"` into the starter, so it runs without
+prompt caching. The starter for `gpt-5.6-cyber` or `gpt-6.2-cyber` uses
+`openai_responses` and cannot take the setting: `init` still writes it and warns
+on stderr that its cost limit refuses it. Add the write rate to the row and run
+`init` again with `--force`.
 
 Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`

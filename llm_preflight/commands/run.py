@@ -34,6 +34,7 @@ from ..config import (
     load_run_config,
     prepare_config,
     require_prompt_selection,
+    resolve_config,
     select_custom_prompt,
     validate_config_shape,
 )
@@ -336,6 +337,11 @@ def _apply_environment(
     parser: argparse.ArgumentParser, args: argparse.Namespace, loaded: Loaded
 ) -> dict[str, Any]:
     """The loaded config with `--env` applied, and a replay held to its limits."""
+    if loaded.replayed is not None:
+        # First: a masked schema also fails validation, with an error that hides why.
+        comparison.refuse_masked_text(
+            resolve_config(loaded.config, args.environment_name), loaded.replayed
+        )
     config = prepare_config(loaded.config, args.environment_name)
     if loaded.replayed is None:
         return config
@@ -348,7 +354,6 @@ def _apply_environment(
             loaded.source,
             args.environment_name or ran,
         )
-        comparison.refuse_masked_text(config, loaded.replayed)
         if not args.trust_result_routes:
             comparison.check_replay_keys(config, loaded.source)
     except ValueError as exc:

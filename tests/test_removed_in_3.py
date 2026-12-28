@@ -1,6 +1,7 @@
 """What 3.0.0 removed, and what has to keep working without it."""
 
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -77,7 +78,10 @@ def test_migration_section_lists_every_removed_name():
     page = (ROOT / "docs/reference/cli.md").read_text(encoding="utf-8")
     section = page.split("\n## Removed in 3.0.0\n", 1)[1]
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = changelog.split("\n## Unreleased\n", 1)[1].split("\n## ", 1)[0]
+    # Release prep renames `Unreleased` to the dated 3.0.0 heading.
+    heading = r"3\.0\.0\b" if "\n## 3.0.0" in changelog else "Unreleased"
+    release = re.split(rf"\n## {heading}.*\n", changelog, maxsplit=1)[1]
+    release = release.split("\n## ", 1)[0]
     names = [
         *REMOVED_COMMANDS,
         *(flag[0] for flag in REMOVED_FLAGS),
@@ -87,7 +91,7 @@ def test_migration_section_lists_every_removed_name():
 
     for name in names:
         assert f"`{name}" in section, name
-        assert f"`{name}" in unreleased, name
+        assert f"`{name}" in release, name
 
 
 def test_plan_hash_is_unchanged_without_eligibility():

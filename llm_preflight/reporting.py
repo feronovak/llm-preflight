@@ -30,6 +30,7 @@ from .retirements import (
     DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
 )
 from .retirements import (
+    FINDING_STATUSES,
     chain_text,
     ci_decision,
     cleared_retirement,
@@ -1937,8 +1938,7 @@ def _audit_unpriced_lines(findings: list[AuditReference], show_all: bool) -> lis
     unpriced = [
         item
         for item in findings
-        if item["retirement"]["status"]
-        not in {"retired", "retiring", "stale", "alias_unmapped", "unknown"}
+        if item["retirement"]["status"] not in FINDING_STATUSES | {"unknown"}
     ]
     if not unpriced:
         return []
@@ -2128,11 +2128,7 @@ def _plan_coverage_lines(coverage: dict[str, Any]) -> list[str]:
 def _plan_retirement_lines(
     retirements: dict[str, Any], verdicts: list[dict[str, Any]]
 ) -> list[str]:
-    flagged = [
-        entry
-        for entry in verdicts
-        if entry["status"] in {"retired", "retiring", "stale", "alias_unmapped"}
-    ]
+    flagged = [entry for entry in verdicts if entry["status"] in FINDING_STATUSES]
     if not flagged:
         return []
     counts = retirements.get("summary", {})
@@ -2184,7 +2180,7 @@ def format_verify(report: dict[str, Any]) -> str:
         age = freshness["age_days"]
         lines.append(
             f"Freshness: {freshness['state']} — checked {freshness['checked_at'][:10]}, "
-            f"{age} day{'' if age == 1 else 's'} ago; fresh until "
+            f"{counted(age, 'day')} ago; fresh until "
             f"{freshness['valid_until']} (limit {freshness['max_age_days']} days)"
         )
     for route in freshness["retired_routes"]:

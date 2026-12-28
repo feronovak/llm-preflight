@@ -60,16 +60,29 @@ SMOKE_REQUEST: dict[str, Any] = {
 # Rows are checked in order, so the first broken one is the error a user sees.
 Exclusion = tuple[Callable[[argparse.Namespace], object], str]
 
+# Each record key a selection rule names: its flag and its parsed argument.
+_SELECTION_OPTIONS = {
+    "migrationCheck": ("--migration-check", "migration_check"),
+    "tests": ("--tests", "tests"),
+    "prompt": ("--prompt", "prompt_name"),
+}
+
+
+def _selection_exclusion(rule: decision.SelectionRule) -> Exclusion:
+    def broken(args: argparse.Namespace) -> bool:
+        chosen = {
+            key: getattr(args, argument)
+            for key, (_, argument) in _SELECTION_OPTIONS.items()
+        }
+        return decision.selection_conflict(chosen) == rule
+
+    flags = {key: flag for key, (flag, _) in _SELECTION_OPTIONS.items()}
+    return broken, decision.exclusion_text(rule, flags)
+
+
 # The run selection, which `gate` takes too.
-SELECTION_EXCLUSIONS: tuple[Exclusion, ...] = (
-    (
-        lambda args: args.migration_check and (args.tests or args.prompt_name),
-        "--migration-check cannot be combined with --tests or --prompt",
-    ),
-    (
-        lambda args: args.tests and args.prompt_name,
-        "--tests cannot be combined with --prompt",
-    ),
+SELECTION_EXCLUSIONS: tuple[Exclusion, ...] = tuple(
+    map(_selection_exclusion, decision.SELECTION_RULES)
 )
 
 

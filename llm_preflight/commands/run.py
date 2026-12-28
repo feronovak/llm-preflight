@@ -30,6 +30,7 @@ from ..config import (
     apply_migration_check,
     apply_smoke_mode,
     canonical_test_selector,
+    check_environment,
     load_config,
     load_run_config,
     prepare_config,
@@ -210,7 +211,7 @@ def _load_quick_env_file(args: argparse.Namespace) -> None:
     env.load_env_file(env_file)
 
 
-def _quick_limits(path: Path) -> dict[str, Any]:
+def _quick_limits(path: Path, environment: str | None) -> dict[str, Any]:
     """The spend limits of a config given with `--quick`, and those its
     environments set. Nothing else in the config applies to a quick run."""
 
@@ -222,6 +223,9 @@ def _quick_limits(path: Path) -> dict[str, Any]:
     config = load_config(path)
     environments = config.get("environments", {})
     if isinstance(environments, dict):
+        if environment and environment in environments:
+            # Before the trim below, which would drop a misspelt limit.
+            check_environment(environments, environment)
         environments = {name: limits(value) for name, value in environments.items()}
     return {**limits(config), "environments": environments}
 
@@ -262,7 +266,9 @@ def _load_quick(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Lo
     _load_quick_env_file(args)
     return Loaded(
         {
-            **(_quick_limits(args.config) if args.config else {}),
+            **(
+                _quick_limits(args.config, args.environment_name) if args.config else {}
+            ),
             "name": "quick",
             "prompt": args.quick,
             "models": _models_from_cli(args.models),

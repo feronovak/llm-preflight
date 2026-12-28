@@ -1031,14 +1031,18 @@ def apply_migration_check(config: dict[str, Any]) -> dict[str, Any]:
     return updated
 
 
+def check_environment(environments: dict[str, Any], name: str) -> None:
+    """Check the environment a run uses: a `_` name is skipped at load."""
+    _CONFIG(environments[name], f"environments.{name}")
+
+
 def apply_environment(config: dict[str, Any], name: str | None) -> dict[str, Any]:
     if not name:
         return config
     environments = config.get("environments", {})
     if name not in environments:
         raise ValueError(f"unknown environment {name!r}")
-    # A `_` name is skipped at load, so what is used is checked here.
-    _CONFIG(environments[name], f"environments.{name}")
+    check_environment(environments, name)
     updated = copy.deepcopy(config)
     for key, value in environments[name].items():
         updated[key] = copy.deepcopy(value)

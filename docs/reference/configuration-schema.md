@@ -121,8 +121,9 @@ not set on the model.
 `path` and matching `mime_type`, or a caller-provided base64 `data_url`. Paths cannot leave the configuration directory. The
 tool checks the file header, dimensions, a 10 MiB byte limit, and a 20-million
 pixel limit before sending a request. It records only the path, MIME type,
-dimensions, source type, and a content hash. The resolved configuration, printed
-plans and results never hold image bytes.
+dimensions, source type, and a content hash. Printed plans never hold image
+bytes. A result's `source_config` keeps a `data_url` written under
+`environments` as it is, bytes included.
 Use it with OpenRouter, `openai_compatible`, native OpenAI Chat Completions, xAI,
 DeepSeek, Qwen, Z.ai (not `glm-5.3`) or Gemini. Anthropic, OpenAI Responses,
 Moonshot, MiniMax, Mistral, Meta, Cohere, Foundry and Bedrock reject image

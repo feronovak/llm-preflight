@@ -1860,6 +1860,32 @@ def test_a_used_underscore_alias_or_environment_is_checked(
     assert f"unknown setting '{setting}'" in error
 
 
+@pytest.mark.parametrize(
+    ("environment", "message"),
+    [
+        ({"max_requsts": 0}, "unknown setting 'environments._e.max_requsts'"),
+        ({"max_requests": "0"}, "'environments._e.max_requests' must be"),
+        (5, "'environments._e' must be an object"),
+    ],
+    ids=["misspelt limit", "limit as text", "not an object"],
+)
+def test_a_quick_run_checks_the_underscore_environment_it_names(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    environment: object,
+    message: str,
+) -> None:
+    path = _write(tmp_path, {**_base(), "environments": {"_e": environment}})
+    quick = ["--quick", "hi", "--models", "mock:m", "--no-env-file"]
+
+    code, error = _exit_and_error(
+        [str(path), *quick, "--env", "_e", "--dry-run"], capsys
+    )
+
+    assert code == 2
+    assert message in error
+
+
 def test_migrate_checks_a_used_underscore_alias(tmp_path: Path) -> None:
     config = _base()
     config["aliases"] = {"_a": {"model": "m", "typo": 1}}

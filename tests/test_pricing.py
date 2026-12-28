@@ -3454,3 +3454,49 @@ def test_unreported_write_is_priced_where_writes_cost_no_more_than_input(price, 
     cost = _unreported_write_cost({**_QWEN_OWNER_PRICE, **price})
 
     assert (cost is not None) is priced
+
+
+_ERGO_RUNTIME = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
+_ERGO_USAGE = {"input_tokens": 2000, "output_tokens": 100}
+
+
+def _bundled_ergo(model_id="global.amazon.ergo-1.0"):
+    return apply_public_pricing(
+        {"provider": "bedrock", "model": model_id, "base_url": _ERGO_RUNTIME}
+    )
+
+
+@pytest.mark.parametrize(
+    "written", [{}, {"cache_write_input_tokens": None}], ids=["absent", "null"]
+)
+@pytest.mark.parametrize(
+    ("model_id", "cost"),
+    [("global.amazon.ergo-1.0", 0.0028), ("us.amazon.ergo-1.0", 0.00308)],
+)
+def test_ergo_unreported_writes_cost_the_write_rate(model_id, cost, written):
+    sample = {**_ERGO_USAGE, **written}
+
+    assert estimate_sample_cost(sample, _bundled_ergo(model_id)) == pytest.approx(cost)
+
+
+@pytest.mark.parametrize(("cached", "cost"), [(1500, 0.00097), (2000, 0.00036)])
+def test_ergo_unreported_writes_leave_cached_tokens_at_the_read_rate(cached, cost):
+    sample = {**_ERGO_USAGE, "cached_input_tokens": cached}
+
+    assert estimate_sample_cost(sample, _bundled_ergo()) == pytest.approx(cost)
+
+
+@pytest.mark.parametrize(("written", "cost"), [(0, 0.0023), (1500, 0.002675)])
+def test_ergo_reported_write_count_is_priced_as_before(written, cost):
+    sample = {**_ERGO_USAGE, "cache_write_input_tokens": written}
+
+    assert estimate_sample_cost(sample, _bundled_ergo()) == pytest.approx(cost)
+
+
+def test_ergo_reply_cost_reaches_but_does_not_pass_the_all_written_cost():
+    model = _bundled_ergo()
+    all_written = {**_ERGO_USAGE, "cache_write_input_tokens": 2000}
+
+    assert estimate_sample_cost(_ERGO_USAGE, model) == pytest.approx(
+        estimate_sample_cost(all_written, model)
+    )

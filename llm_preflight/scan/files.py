@@ -63,16 +63,16 @@ def project_files(root: Path) -> tuple[list[Path], int, str, str | None]:
         candidate
         for candidate in selected
         if is_source(candidate)
-        and not any(part in SKIP_PARTS for part in candidate.relative_to(root).parts)
+        and not _is_skipped(candidate, root)
         and _may_be_file(candidate)
         and _is_audited(candidate, root)
     )
-    closed = {
-        folder
-        for folder in unlisted
-        if not any(part in SKIP_PARTS for part in folder.relative_to(root).parts)
-    }
+    closed = {folder for folder in unlisted if not _is_skipped(folder, root)}
     return files, len(closed), file_selection, reason
+
+
+def _is_skipped(path: Path, root: Path) -> bool:
+    return any(part in SKIP_PARTS for part in path.relative_to(root).parts)
 
 
 def _walk(root: Path) -> tuple[list[Path], list[Path]]:

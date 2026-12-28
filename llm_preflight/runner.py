@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import clock, reporting
 from . import decision as decisions
@@ -69,7 +69,7 @@ from .redaction import mask_base_urls, redact_secrets, without_private_fields
 
 
 @contextmanager
-def benchmark_run_lock(output_dir: Path, *, create: bool = True):
+def benchmark_run_lock(output_dir: Path, *, create: bool = True) -> Iterator[None]:
     """Prevent two processes spending money on the same result directory.
 
     A --no-save run passes `create=False`: it only checks the lock, and
@@ -276,7 +276,7 @@ def _judge(sample: dict[str, Any], evaluator: dict[str, Any]) -> float:
         if sample["ok"]
         else {"score": 0.0, "valid": False, "error": "request failed"}
     )
-    score = evaluation["score"]
+    score: float = evaluation["score"]
     sample["valid_output"] = evaluation["valid"]
     sample["evaluation_error"] = evaluation["error"]
     if sample["ok"]:
@@ -338,7 +338,8 @@ def _safe_client_run(
     client: Any, prompt: str, options: dict[str, Any]
 ) -> dict[str, Any]:
     try:
-        return client.run(prompt, options)
+        reply: dict[str, Any] = client.run(prompt, options)
+        return reply
     except Exception as exc:  # noqa: BLE001 - provider adapters may raise arbitrary errors
         return _request_exception_sample(exc)
 
@@ -410,13 +411,21 @@ def _run_pool(
             control.unanswered += len(jobs) - unsent - received
 
 
+class _ModelRun(NamedTuple):
+    """What every request to one model shares."""
+
+    client: Any
+    model: dict[str, Any]
+    control: RunControl
+    report: Callable[[dict[str, Any], str], None]
+
+
 def _execute(
-    client: Any,
+    run: _ModelRun,
     jobs: list[tuple[dict[str, Any], dict[str, Any], int | None]],
     concurrency: int,
-    control: RunControl,
-    save_responses: bool | str,
-    on_complete: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
+    config: dict[str, Any],
+    on_complete: Callable[[dict[str, Any], dict[str, Any]], None] | None,
 ) -> list[dict[str, Any]]:
     samples: list[dict[str, Any]] = []
 
@@ -426,71 +435,87 @@ def _execute(
         sample["quality_score"] = _judge(sample, case["evaluator"])
         if level is not None:
             sample["concurrency"] = level
-        failed_output = not sample["ok"] or not sample.get("valid_output", True)
-        if (save_responses != "failures" and not save_responses) or (
-            save_responses == "failures" and not failed_output
-        ):
+        if not _should_keep_response(config, sample):
             sample.pop("response", None)
         samples.append(sample)
         if on_complete:
             on_complete(sample, case)
 
     _run_pool(
-        client,
+        run.client,
         [(case["prompt"], options, (case, level)) for case, options, level in jobs],
         concurrency,
         record,
-        control,
+        run.control,
     )
     return samples
 
 
 def _run_warmups(
-    client: Any,
+    run: _ModelRun,
     prompt: str,
     options: dict[str, Any],
     count: int,
     samples: list[dict[str, Any]],
-    control: RunControl,
 ) -> None:
-    control.context["phase"] = "warmup"
+    run.control.context["phase"] = "warmup"
     _run_pool(
-        client,
+        run.client,
         [(prompt, options, None)] * count,
         1,
         lambda sample, _tag: samples.append(sample),
-        control,
+        run.control,
     )
-    control.context["phase"] = "measured"
+    run.control.context["phase"] = "measured"
 
 
-def _run_prompt(
-    client: Any,
-    model: dict[str, Any],
-    config: dict[str, Any],
-    prompt: str,
-    options: dict[str, Any],
-    report_sample: Callable[[dict[str, Any], str], None],
-    control: RunControl,
-) -> list[dict[str, Any]]:
+class _Setup(NamedTuple):
+    """What a run sends to every model, fixed before the first request."""
+
+    config: dict[str, Any]
+    # The config the fingerprints cover: its request is the one actually sent.
+    provenance_config: dict[str, Any]
+    profiles: list[dict[str, Any]]
+    prompt: str
+    request_options: dict[str, Any]
+    warmups: int
+    repetitions: int
+    suite_repetitions: int
+    concurrency: int
+    timeout: float
+
+    @property
+    def request_total(self) -> int:
+        """The measured requests each model gets."""
+        if not self.profiles:
+            return self.repetitions
+        return sum(
+            entry["requests_per_model"]
+            for entry in profile_request_breakdown(
+                self.profiles, self.suite_repetitions
+            )
+        )
+
+
+def _run_prompt(run: _ModelRun, setup: _Setup) -> list[dict[str, Any]]:
     """The measured samples of a prompt run for one model."""
+    config = setup.config
     evaluator = validation_evaluator(config.get("validation", {}))
     samples: list[dict[str, Any]] = []
 
     def record(sample: dict[str, Any], _tag: None) -> None:
         _judge(sample, evaluator)
-        report_sample(sample, config.get("prompt_name", "config-prompt"))
+        run.report(sample, config.get("prompt_name", "config-prompt"))
         if not _should_keep_response(config, sample):
             sample.pop("response", None)
         samples.append(sample)
 
-    repetitions = run_counts(config)[1]
     _run_pool(
-        client,
-        [(prompt, options, None)] * repetitions,
+        run.client,
+        [(setup.prompt, setup.request_options, None)] * setup.repetitions,
         run_concurrency(config),
         record,
-        control,
+        run.control,
     )
     return samples
 
@@ -530,90 +555,74 @@ def _profile_progress_callback(
     return report_case
 
 
+def profile_requests(
+    profile: dict[str, Any], repetitions: int
+) -> list[tuple[int | None, list[dict[str, Any]]]]:
+    """The cases one test sends, in order, as `(load level, cases)` groups.
+
+    A test without load levels is one group whose level is None.
+    """
+    cases = profile["cases"]
+    if "concurrency_levels" not in profile:
+        return [(None, [case for case in cases for _ in range(repetitions)])]
+    return [
+        (level, [cases[index % len(cases)] for index in range(max(repetitions, level))])
+        for level in profile["concurrency_levels"]
+    ]
+
+
 def _run_profiles(
-    client: Any,
-    model: dict[str, Any],
-    profiles: list[dict[str, Any]],
-    config: dict[str, Any],
-    request_options: dict[str, Any],
-    warmups: int,
+    run: _ModelRun,
+    setup: _Setup,
     warmup_samples: list[dict[str, Any]],
-    control: RunControl,
-    on_complete: Callable[[dict[str, Any], str], None] | None = None,
-    keep_mistral_top_p: bool = False,
+    keep_mistral_top_p: bool,
 ) -> list[dict[str, Any]]:
-    repetitions = run_counts(config)[2]
-    save_responses = config.get("save_responses", False)
+    config = setup.config
     results = []
-    for profile in profiles:
-        progress_callback = _profile_progress_callback(on_complete, profile["name"])
+    for profile in setup.profiles:
+        progress_callback = _profile_progress_callback(run.report, profile["name"])
         options = profile_request_options(
-            request_options,
+            setup.request_options,
             profile,
             config.get("presets"),
             keep_mistral_top_p=keep_mistral_top_p,
         )
         if options.get("input_images"):
             options["_image_base_dir"] = config.get("_config_dir")
-        control.context["profile"] = profile["name"]
+        run.control.context["profile"] = profile["name"]
         _run_warmups(
-            client,
+            run,
             profile["cases"][0]["prompt"],
             options,
-            warmups,
+            setup.warmups,
             warmup_samples,
-            control,
         )
-
-        if "concurrency_levels" in profile:
-            samples = []
-            by_concurrency = []
-            for level in profile["concurrency_levels"]:
-                request_count = max(repetitions, level)
-                jobs = [
-                    (profile["cases"][index % len(profile["cases"])], options, level)
-                    for index in range(request_count)
-                ]
-                level_samples = _execute(
-                    client,
-                    jobs,
-                    level,
-                    control,
-                    save_responses=save_responses,
-                    on_complete=progress_callback,
-                )
-                samples.extend(level_samples)
-                by_concurrency.append(
-                    {
-                        "concurrency": level,
-                        "summary": _profile_summary(level_samples, model),
-                    }
-                )
-        else:
-            jobs = [
-                (case, options, None)
-                for case in profile["cases"]
-                for _ in range(repetitions)
-            ]
-            samples = _execute(
-                client,
-                jobs,
-                1,
-                control,
-                save_responses=save_responses,
-                on_complete=progress_callback,
+        groups = [
+            (
+                level,
+                _execute(
+                    run,
+                    [(case, options, level) for case in cases],
+                    1 if level is None else level,
+                    config,
+                    progress_callback,
+                ),
             )
-            by_concurrency = None
-
+            for level, cases in profile_requests(profile, setup.suite_repetitions)
+        ]
+        samples = [sample for _, group in groups for sample in group]
         result = {
             "name": profile["name"],
             "description": profile["description"],
             "dataset_version": 1,
             "samples": samples,
-            "summary": _profile_summary(samples, model),
+            "summary": _profile_summary(samples, run.model),
         }
-        if by_concurrency is not None:
-            result["by_concurrency"] = by_concurrency
+        if "concurrency_levels" in profile:
+            result["by_concurrency"] = [
+                {"concurrency": level, "summary": _profile_summary(group, run.model)}
+                for level, group in groups
+            ]
         results.append(result)
     return results
 
@@ -624,42 +633,25 @@ def _sample_cost(sample: dict[str, Any], model: dict[str, Any]) -> float | None:
     return estimate_sample_cost(sample, model)
 
 
-def _profile_request_count(profiles: list[dict[str, Any]], repetitions: int) -> int:
-    return sum(
-        sum(max(repetitions, level) for level in profile["concurrency_levels"])
-        if "concurrency_levels" in profile
-        else len(profile["cases"]) * repetitions
-        for profile in profiles
-    )
-
-
 def profile_request_breakdown(
     profiles: list[dict[str, Any]], repetitions: int
 ) -> list[dict[str, Any]]:
     breakdown = []
     for profile in profiles:
+        groups = profile_requests(profile, repetitions)
         if "concurrency_levels" in profile:
-            levels = [
-                (level, max(repetitions, level))
-                for level in profile["concurrency_levels"]
-            ]
-            breakdown.append(
-                {
-                    "name": profile["name"],
-                    "requests_per_model": sum(count for _, count in levels),
-                    "details": "load levels: "
-                    + ", ".join(f"c{level}={count}" for level, count in levels),
-                }
+            details = "load levels: " + ", ".join(
+                f"c{level}={len(cases)}" for level, cases in groups
             )
         else:
-            count = len(profile["cases"]) * repetitions
-            breakdown.append(
-                {
-                    "name": profile["name"],
-                    "requests_per_model": count,
-                    "details": f"{len(profile['cases'])} cases x {repetitions} repetitions",
-                }
-            )
+            details = f"{len(profile['cases'])} cases x {repetitions} repetitions"
+        breakdown.append(
+            {
+                "name": profile["name"],
+                "requests_per_model": sum(len(cases) for _, cases in groups),
+                "details": details,
+            }
+        )
     return breakdown
 
 
@@ -679,28 +671,8 @@ def require_text_models(models: list[dict[str, Any]]) -> None:
     assert_text_smoke_models(models)
 
 
-def run_benchmark(
-    config: dict[str, Any],
-    profile_selector: str | None = None,
-    progress: Callable[[dict[str, Any]], None] | None = None,
-    selection: Mapping[str, Any] | None = None,
-    control: RunControl | None = None,
-) -> dict[str, Any]:
-    """Run the benchmark and return its result.
-
-    `selection` names the run flags that shaped `config`: `prompt`, `tests`,
-    `environment`, `migration_check` and `smoke`. The result records it, with
-    how many times each prompt was sent, so a gate can tell which selection the
-    run checked; it holds names only, never values. The result also records
-    the GitHub Actions run it ran in, if any.
-
-    `control` is `paid_run`'s; with it, a stop request ends the run early.
-    """
-    identity = _run_identity()
-    require_passing_contract(config)
-    warmups, repetitions, suite_repetitions = run_counts(config)
-    concurrency = run_concurrency(config)
-    timeout = float(config.get("timeout_seconds", 120))
+def _request_options(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The request every model is sent, and the config the fingerprints cover."""
     presets = [str(preset) for preset in config.get("presets") or []]
     # Presets without a request expand onto an empty one, as the CLI, the MCP
     # server and the gate do; the default request applies only without either.
@@ -715,6 +687,16 @@ def run_benchmark(
     if request_options.get("input_images"):
         request_options = dict(request_options)
         request_options["_image_base_dir"] = config.get("_config_dir")
+    return request_options, provenance_config
+
+
+def _prepare_run(config: dict[str, Any], profile_selector: str | None) -> _Setup:
+    """Check `config` and fix what the run sends, before any request."""
+    require_passing_contract(config)
+    warmups, repetitions, suite_repetitions = run_counts(config)
+    concurrency = run_concurrency(config)
+    timeout = float(config.get("timeout_seconds", 120))
+    request_options, provenance_config = _request_options(config)
     profiles = selected_profiles(config, profile_selector)
     require_prompt_selection(config, profiles)
     prompt = config.get("prompt", "")
@@ -723,10 +705,26 @@ def run_benchmark(
         if not profiles:
             raise ValueError("'prompt' must be a string, got null")
         prompt = ""
-    models_result: list[dict[str, Any]] = []
-    stoppable = control is not None
-    control = control or RunControl()
-    control.keep_response = functools.partial(_should_keep_response, config)
+    return _Setup(
+        config=config,
+        provenance_config=provenance_config,
+        profiles=profiles,
+        prompt=prompt,
+        request_options=request_options,
+        warmups=warmups,
+        repetitions=repetitions,
+        suite_repetitions=suite_repetitions,
+        concurrency=concurrency,
+        timeout=timeout,
+    )
+
+
+def _price_models(
+    config: dict[str, Any], control: RunControl
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Resolve and price the run's models; refuse the ones it may not send to."""
+    from . import plan as planning
+
     if control.resolved:
         resolved, discovery_notes = control.resolved
     else:
@@ -739,17 +737,120 @@ def run_benchmark(
             models, control.today, require_current_pricing=True
         )
         if not coverage["enforcement_ok"]:
-            raise ValueError(
-                "pricing coverage is incomplete; run --pricing-check and resolve "
-                "unknown, undated, or stale model prices before a paid benchmark"
-            )
+            raise ValueError(planning.COVERAGE_REFUSAL)
     require_text_models(models)
+    return pricing_resolution, discovery_notes
 
-    request_total = (
-        _profile_request_count(profiles, suite_repetitions) if profiles else repetitions
+
+def _sample_reporter(
+    progress: Callable[[dict[str, Any]], None] | None,
+    model: dict[str, Any],
+    request_total: int,
+) -> Callable[[dict[str, Any], str], None]:
+    """Report each of one model's finished requests to `progress`, numbered."""
+    completed_requests = 0
+
+    def report_sample(sample: dict[str, Any], phase: str) -> None:
+        nonlocal completed_requests
+        completed_requests += 1
+        if progress:
+            progress(
+                {
+                    "type": "request_complete",
+                    "request_index": completed_requests,
+                    "request_total": request_total,
+                    "phase": phase,
+                    "status": "ok" if sample["ok"] else "error",
+                    "input_tokens": sample.get("input_tokens"),
+                    "output_tokens": sample.get("output_tokens"),
+                    "estimated_cost_usd": _sample_cost(sample, model),
+                    "error": redact_secrets(sample.get("error")),
+                    "valid_output": sample.get("valid_output"),
+                    "evaluation_error": redact_secrets(sample.get("evaluation_error")),
+                    "json_parsing_policy": sample.get("json_parsing_policy"),
+                    "response_preview": redact_secrets(sample.get("response_preview")),
+                }
+            )
+
+    return report_sample
+
+
+def _model_result(
+    run: _ModelRun, setup: _Setup, keep_mistral_top_p: bool
+) -> dict[str, Any]:
+    """Send one model its warmups and measured requests and summarize them."""
+    model = run.model
+    warmup_samples: list[dict[str, Any]] = []
+    profile_results: list[dict[str, Any]] = []
+    if setup.profiles:
+        profile_results = _run_profiles(run, setup, warmup_samples, keep_mistral_top_p)
+        samples = [
+            sample
+            for profile_result in profile_results
+            for sample in profile_result["samples"]
+        ]
+    else:
+        _run_warmups(
+            run, setup.prompt, setup.request_options, setup.warmups, warmup_samples
+        )
+        samples = _run_prompt(run, setup)
+    model_result = {
+        "name": result_model_name(model),
+        "model": model["model"],
+        "provider": model.get("provider", "openai_compatible"),
+        # What the provider said answered, warmups included; never inferred.
+        "observed_model": observed_model(
+            sample.get("observed_model") for sample in [*samples, *warmup_samples]
+        ),
+        "base_url": run.client.model["base_url"],
+        **foundry_route_keys(model),
+        "capabilities": model.get("capabilities", {}),
+        "context_length": model.get("context_length"),
+        "max_output_tokens": model.get("max_output_tokens"),
+        "catalog_metadata": model.get("catalog_metadata"),
+        "samples": samples,
+        "summary": summarize(samples, model),
+        "warmup_summary": summarize(warmup_samples, model),
+    }
+    if setup.profiles:
+        model_result["profiles"] = profile_results
+    return model_result
+
+
+def _model_complete(model_result: dict[str, Any]) -> dict[str, Any]:
+    """The progress event for a model that has been sent everything."""
+    return {
+        "type": "model_complete",
+        "model": model_result["model"],
+        **{
+            key: model_result["summary"][key]
+            for key in (
+                "requests",
+                "successful",
+                "failed",
+                "input_tokens",
+                "output_tokens",
+                "estimated_cost_usd",
+            )
+        },
+        "invalid_outputs": _invalid_output_count(model_result["samples"]),
+    }
+
+
+def _run_models(
+    setup: _Setup,
+    models: list[dict[str, Any]],
+    control: RunControl,
+    progress: Callable[[dict[str, Any]], None] | None,
+    stoppable: bool,
+) -> list[dict[str, Any]]:
+    """The results of the models the run reached, in order."""
+    request_total = setup.request_total
+    control.planned = len(models) * (
+        request_total + setup.warmups * max(len(setup.profiles), 1)
     )
-    control.planned = len(models) * (request_total + warmups * max(len(profiles), 1))
-
+    keep_mistral_top_p = needs_mistral_top_p(models)
+    models_result: list[dict[str, Any]] = []
     for model_index, model in enumerate(models, 1):
         if control.stop.is_set() and models_result:
             break
@@ -771,197 +872,91 @@ def run_benchmark(
             )
         client: Any
         try:
-            client = create_client(model, timeout)
+            client = create_client(model, setup.timeout)
         except (OSError, ValueError) as exc:
             client = _UnavailableClient(model, exc)
         if stoppable:
             client.stop = control.stop
-        warmup_samples: list[dict[str, Any]] = []
-        completed_requests = 0
-
-        def report_sample(
-            sample: dict[str, Any],
-            phase: str,
-            request_total: int = request_total,
-            model: dict[str, Any] = model,
-        ) -> None:
-            nonlocal completed_requests
-            completed_requests += 1
-            if progress:
-                progress(
-                    {
-                        "type": "request_complete",
-                        "request_index": completed_requests,
-                        "request_total": request_total,
-                        "phase": phase,
-                        "status": "ok" if sample["ok"] else "error",
-                        "input_tokens": sample.get("input_tokens"),
-                        "output_tokens": sample.get("output_tokens"),
-                        "estimated_cost_usd": _sample_cost(sample, model),
-                        "error": redact_secrets(sample.get("error")),
-                        "valid_output": sample.get("valid_output"),
-                        "evaluation_error": redact_secrets(
-                            sample.get("evaluation_error")
-                        ),
-                        "json_parsing_policy": sample.get("json_parsing_policy"),
-                        "response_preview": redact_secrets(
-                            sample.get("response_preview")
-                        ),
-                    }
-                )
-
-        profile_results = (
-            _run_profiles(
-                client,
-                model,
-                profiles,
-                config,
-                request_options,
-                warmups,
-                warmup_samples,
-                control,
-                on_complete=report_sample,
-                keep_mistral_top_p=needs_mistral_top_p(models),
-            )
-            if profiles
-            else []
+        run = _ModelRun(
+            client, model, control, _sample_reporter(progress, model, request_total)
         )
-        if profiles:
-            samples = [
-                sample
-                for profile_result in profile_results
-                for sample in profile_result["samples"]
-            ]
-        else:
-            _run_warmups(
-                client, prompt, request_options, warmups, warmup_samples, control
-            )
-            samples = _run_prompt(
-                client,
-                model,
-                config,
-                prompt,
-                request_options,
-                report_sample,
-                control,
-            )
-        model_result = {
-            "name": result_model_name(model),
-            "model": model["model"],
-            "provider": model.get("provider", "openai_compatible"),
-            # What the provider said answered, warmups included; never inferred.
-            "observed_model": observed_model(
-                sample.get("observed_model") for sample in [*samples, *warmup_samples]
-            ),
-            "base_url": client.model["base_url"],
-            **foundry_route_keys(model),
-            "capabilities": model.get("capabilities", {}),
-            "context_length": model.get("context_length"),
-            "max_output_tokens": model.get("max_output_tokens"),
-            "catalog_metadata": model.get("catalog_metadata"),
-            "samples": samples,
-            "summary": summarize(samples, model),
-            "warmup_summary": summarize(warmup_samples, model),
-        }
-        if profiles:
-            model_result["profiles"] = profile_results
+        model_result = _model_result(run, setup, keep_mistral_top_p)
         models_result.append(model_result)
         if progress:
-            progress(
-                {
-                    "type": "model_complete",
-                    "model": model["model"],
-                    **{
-                        key: model_result["summary"][key]
-                        for key in (
-                            "requests",
-                            "successful",
-                            "failed",
-                            "input_tokens",
-                            "output_tokens",
-                            "estimated_cost_usd",
-                        )
-                    },
-                    "invalid_outputs": _invalid_output_count(samples),
-                }
-            )
-        if _should_stop(config, model_result):
+            progress(_model_complete(model_result))
+        if _should_stop(setup.config, model_result):
             break
-
-    settings = {
-        "repetitions": repetitions,
-        "warmups": warmups,
-        "concurrency": concurrency,
-        "timeout_seconds": timeout,
-        "request": without_private_fields(request_options),
-        "profiles": [profile["name"] for profile in profiles],
-        "suite_repetitions": suite_repetitions,
-    }
-    if is_preset_limit(request_options, config.get("presets")):
-        settings["preset_output_limit"] = True
-    return _build_result(
-        config,
-        provenance_config,
-        profiles,
-        prompt,
-        settings,
-        selection,
-        identity,
-        models,
-        models_result,
-        pricing_resolution,
-        discovery_notes,
-        control,
-    )
+    return models_result
 
 
-def _build_result(
+def run_benchmark(
     config: dict[str, Any],
-    provenance_config: dict[str, Any],
-    profiles: list[dict[str, Any]],
-    prompt: str,
-    settings: dict[str, Any],
-    selection: Mapping[str, Any] | None,
-    identity: dict[str, str] | None,
-    models: list[dict[str, Any]],
-    models_result: list[dict[str, Any]],
-    pricing_resolution: dict[str, Any],
-    discovery_notes: list[dict[str, str]],
-    control: RunControl,
+    profile_selector: str | None = None,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    selection: Mapping[str, Any] | None = None,
+    control: RunControl | None = None,
 ) -> dict[str, Any]:
-    """The redacted result of a finished or stopped run: totals, evidence and decision."""
-    summaries = [
+    """Run the benchmark and return its result.
+
+    `selection` names the run flags that shaped `config`: `prompt`, `tests`,
+    `environment`, `migration_check` and `smoke`. The result records it, with
+    how many times each prompt was sent, so a gate can tell which selection the
+    run checked; it holds names only, never values. The result also records
+    the GitHub Actions run it ran in, if any.
+
+    `control` is `paid_run`'s; with it, a stop request ends the run early.
+    """
+    identity = _run_identity()
+    setup = _prepare_run(config, profile_selector)
+    stoppable = control is not None
+    control = control or RunControl()
+    control.keep_response = functools.partial(_should_keep_response, config)
+    pricing_resolution, discovery_notes = _price_models(config, control)
+    models_result = _run_models(
+        setup, pricing_resolution["models"], control, progress, stoppable
+    )
+    outcome = _Outcome(models_result, pricing_resolution, discovery_notes)
+    return _build_result(setup, outcome, selection, identity, control)
+
+
+class _Outcome(NamedTuple):
+    """What the run resolved and got back."""
+
+    models_result: list[dict[str, Any]]
+    pricing_resolution: dict[str, Any]
+    discovery_notes: list[dict[str, str]]
+
+
+def _settings(setup: _Setup) -> dict[str, Any]:
+    settings = {
+        "repetitions": setup.repetitions,
+        "warmups": setup.warmups,
+        "concurrency": setup.concurrency,
+        "timeout_seconds": setup.timeout,
+        "request": without_private_fields(setup.request_options),
+        "profiles": [profile["name"] for profile in setup.profiles],
+        "suite_repetitions": setup.suite_repetitions,
+    }
+    if is_preset_limit(setup.request_options, setup.config.get("presets")):
+        settings["preset_output_limit"] = True
+    return settings
+
+
+def _totals(
+    models_result: list[dict[str, Any]], cancelled: dict[str, Any] | None
+) -> dict[str, Any]:
+    """The result's token, cost and coverage totals, warmups included."""
+    every_summary = [
         model[summary]
         for model in models_result
         for summary in ("summary", "warmup_summary")
-        if model[summary]["requests"] > 0
     ]
+    summaries = [summary for summary in every_summary if summary["requests"] > 0]
     costs = [summary["estimated_cost_usd"] for summary in summaries]
     known_costs = [
         summary["priced_cost_usd"]
         for summary in summaries
         if summary["priced_cost_usd"] is not None
-    ]
-    cost_coverage = {
-        field: sum(summary["cost_coverage"][field] for summary in summaries)
-        for field in (
-            "known_requests",
-            "missing_usage_requests",
-            "missing_price_requests",
-            "unobserved_retry_requests",
-        )
-    }
-    unpriced_models = [
-        {
-            "name": model["name"],
-            "provider": model["provider"],
-            "model": model["model"],
-        }
-        for model in models_result
-        if any(
-            model[summary]["cost_coverage"]["missing_price_requests"] > 0
-            for summary in ("summary", "warmup_summary")
-        )
     ]
     cost_confidence = (
         "complete"
@@ -970,13 +965,104 @@ def _build_result(
         if known_costs
         else "unknown"
     )
-    cancelled = control.cancelled()
     if cancelled and cost_confidence == "complete":
         cost_confidence = "partial"  # an unanswered request may still be billed
+    return {
+        "total_input_tokens": sum(summary["input_tokens"] for summary in every_summary),
+        "total_output_tokens": sum(
+            summary["output_tokens"] for summary in every_summary
+        ),
+        "total_estimated_cost_usd": (
+            sum(known_costs) if cost_confidence == "complete" else None
+        ),
+        "priced_cost_usd": sum(known_costs) if known_costs else None,
+        "cost_confidence": cost_confidence,
+        "cost_coverage": {
+            field: sum(summary["cost_coverage"][field] for summary in summaries)
+            for field in (
+                "known_requests",
+                "missing_usage_requests",
+                "missing_price_requests",
+                "unobserved_retry_requests",
+            )
+        },
+        "usage_coverage": {
+            field: sum(summary["usage_coverage"][field] for summary in summaries)
+            for field in ("input_tokens", "output_tokens")
+        },
+        "unpriced_models": [
+            {
+                "name": model["name"],
+                "provider": model["provider"],
+                "model": model["model"],
+            }
+            for model in models_result
+            if any(
+                model[summary]["cost_coverage"]["missing_price_requests"] > 0
+                for summary in ("summary", "warmup_summary")
+            )
+        ],
+    }
+
+
+def _pricing_evidence(setup: _Setup, outcome: _Outcome, today: date) -> dict[str, Any]:
+    """The prices the run used, what they cover and what the fingerprints name."""
+    resolution = outcome.pricing_resolution
+    models = resolution["models"]
+    require_current = bool(setup.config.get("require_current_pricing"))
+    return {
+        "pricing_ledger": resolution["ledger"],
+        "pricing_fingerprint": resolution["fingerprint"],
+        "provenance": provenance(
+            setup.provenance_config,
+            models,
+            resolution["fingerprint"],
+            setup.profiles,
+        ),
+        "pricing_warnings": pricing_freshness_report(
+            models, today, enforce_override_freshness=require_current
+        )["warnings"],
+        "pricing_coverage": pricing_coverage_report(
+            models, today, require_current_pricing=require_current
+        ),
+    }
+
+
+def _source_config(config: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    """The config as the result records it, redacted."""
     source = without_private_fields(config)
     if settings.get("preset_output_limit"):
         # A load of a copy lets the preset fill the limit again, not read it as yours.
         source.get("request", {}).pop("max_output_tokens", None)
+    redacted: dict[str, Any] = redact_secrets(source)
+    return redacted
+
+
+def _selection_sha256(recorded: dict[str, Any]) -> str:
+    return selection_fingerprint(
+        {
+            "prompt": recorded["prompt"],
+            "tests": recorded["tests"],
+            "environment": recorded["environment"],
+            "migrationCheck": recorded["migration_check"],
+            "smoke": recorded["smoke"],
+            "repetitions": recorded["repetitions"],
+        }
+    )
+
+
+def _build_result(
+    setup: _Setup,
+    outcome: _Outcome,
+    selection: Mapping[str, Any] | None,
+    identity: dict[str, str] | None,
+    control: RunControl,
+) -> dict[str, Any]:
+    """The redacted result of a finished or stopped run: totals, evidence and decision."""
+    config = setup.config
+    prompt = setup.prompt
+    settings = _settings(setup)
+    cancelled = control.cancelled()
     result = {
         "schema_version": 1,
         "run_id": control.run_id,
@@ -995,55 +1081,21 @@ def _build_result(
             "migration_check": False,
             "smoke": False,
             **(selection or {}),
-            "repetitions": run_repetitions(config, profiles),
+            "repetitions": run_repetitions(config, setup.profiles),
         },
         "ci": identity,
         "environment": {
             "hostname": platform.node(),
             "python": platform.python_version(),
         },
-        "models": models_result,
-        "pricing_ledger": pricing_resolution["ledger"],
-        "pricing_fingerprint": pricing_resolution["fingerprint"],
-        "provenance": provenance(
-            provenance_config, models, pricing_resolution["fingerprint"], profiles
-        ),
-        "pricing_warnings": pricing_freshness_report(
-            models,
-            control.today,
-            enforce_override_freshness=bool(config.get("require_current_pricing")),
-        )["warnings"],
-        "pricing_coverage": pricing_coverage_report(
-            models,
-            control.today,
-            require_current_pricing=bool(config.get("require_current_pricing")),
-        ),
+        "models": outcome.models_result,
+        **_pricing_evidence(setup, outcome, control.today),
         "configuration_warnings": [
-            *preset_warnings(config, models),
-            *discovery_notes,
+            *preset_warnings(config, outcome.pricing_resolution["models"]),
+            *outcome.discovery_notes,
         ],
-        "source_config": redact_secrets(source),
-        "total_input_tokens": sum(
-            model[summary]["input_tokens"]
-            for model in models_result
-            for summary in ("summary", "warmup_summary")
-        ),
-        "total_output_tokens": sum(
-            model[summary]["output_tokens"]
-            for model in models_result
-            for summary in ("summary", "warmup_summary")
-        ),
-        "total_estimated_cost_usd": (
-            sum(known_costs) if cost_confidence == "complete" else None
-        ),
-        "priced_cost_usd": sum(known_costs) if known_costs else None,
-        "cost_confidence": cost_confidence,
-        "cost_coverage": cost_coverage,
-        "usage_coverage": {
-            field: sum(summary["usage_coverage"][field] for summary in summaries)
-            for field in ("input_tokens", "output_tokens")
-        },
-        "unpriced_models": unpriced_models,
+        "source_config": _source_config(config, settings),
+        **_totals(outcome.models_result, cancelled),
     }
     if cancelled:
         result["cancelled"] = cancelled
@@ -1052,17 +1104,7 @@ def _build_result(
     if config.get("_source_sha256"):
         result["source_config_sha256"] = config["_source_sha256"]
     result["decision"] = build_decision(result)
-    recorded = result["selection"]
-    result["selection_sha256"] = selection_fingerprint(
-        {
-            "prompt": recorded["prompt"],
-            "tests": recorded["tests"],
-            "environment": recorded["environment"],
-            "migrationCheck": recorded["migration_check"],
-            "smoke": recorded["smoke"],
-            "repetitions": recorded["repetitions"],
-        }
-    )
+    result["selection_sha256"] = _selection_sha256(result["selection"])
     return redact_result(result)
 
 
@@ -1073,7 +1115,7 @@ def redact_result(result: dict[str, Any]) -> dict[str, Any]:
     field by field, never a token; redacting it would turn a repository such
     as acme/sk-app into one no record can name.
     """
-    redacted = mask_base_urls(redact_secrets(result))
+    redacted: dict[str, Any] = mask_base_urls(redact_secrets(result))
     if valid_ci_identity(result.get("ci")):
         redacted["ci"] = dict(result["ci"])
     return redacted

@@ -1877,6 +1877,174 @@ def test_fix_pr_edits_a_decorated_block_only_at_its_span(tmp_path):
     assert after == b"model:\r\n  &m >-\r\n    gpt-new\r\nnote: gpt-gone-x\r\n"
 
 
+def _below_lone_dashes(layout, mark):
+    """The layout with `{mark}` set, and the line of its `zeta-9901`."""
+    text = layout.replace("{mark}", mark)
+    return text, text[: text.index("zeta-9901")].count("\n") + 1
+
+
+@pytest.mark.parametrize("mark", [">-", "|"])
+@pytest.mark.parametrize(
+    "layout",
+    [
+        "models:\n  -\n    {mark}\n      zeta-9901\n",
+        "models:\n  -\n    &m\n    {mark}\n      zeta-9901\n",
+        "models:\n  -\n    !!str\n    {mark}\n      zeta-9901\n",
+        "models:\n  -\n    # why\n    {mark}\n      zeta-9901\n",
+        "models:\n  -\n    &m {mark}\n      zeta-9901\n",
+        "models:\n-\n  {mark}\n    zeta-9901\n",
+        "models:\n  - -\n      {mark}\n        zeta-9901\n",
+        "models:\n  - # c\n    {mark}\n      zeta-9901\n",
+        "env:\n  - name: MODEL\n    value:\n      -\n        {mark}\n          zeta-9901\n",
+    ],
+    ids=[
+        "indented",
+        "anchor",
+        "tag",
+        "comment",
+        "anchor-and-mark",
+        "key-column",
+        "nested",
+        "comment-after-dash",
+        "name-value",
+    ],
+)
+def test_a_block_below_a_lone_dash_is_read(tmp_path, layout, mark):
+    text, line = _below_lone_dashes(layout, mark)
+
+    assert _read(tmp_path, "c.yaml", text) == [(line, "zeta-9901")]
+    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "models:\n  -\n    >-\n      zeta-9901\n  -\n    |\n      zeta-9902\n",
+            [(4, "zeta-9901"), (7, "zeta-9902")],
+        ),
+        (
+            "models:\n  - gpt-4\n  -\n    >-\n      zeta-9901\n",
+            [(2, "gpt-4"), (5, "zeta-9901")],
+        ),
+        (
+            "models:\n-\n  gpt-4\n-\n  >-\n    zeta-9901\n",
+            [(3, "gpt-4"), (6, "zeta-9901")],
+        ),
+    ],
+    ids=["two-blocks", "after-item", "after-lone-item-at-key-column"],
+)
+def test_each_block_below_a_lone_dash_is_read(tmp_path, text, expected):
+    assert _read(tmp_path, "c.yaml", text) == expected
+    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "  - - >-\n      zeta-9901\n    - gpt-4\n",
+        "  - - &m >-\n      zeta-9901\n    - gpt-4\n",
+        "  - - &m\n      >-\n      zeta-9901\n    - gpt-4\n",
+        "  - -\n      >-\n        zeta-9901\n    - gpt-4\n",
+        "  - - - >-\n        zeta-9901\n      - gpt-4\n",
+    ],
+    ids=["mark", "anchor-and-mark", "anchor", "lone-dash", "three-dashes"],
+)
+def test_a_block_before_a_sibling_in_a_nested_list_is_read(tmp_path, block):
+    text = "models:\n" + block
+
+    assert sorted(_ids(tmp_path, "c.yaml", text)) == ["gpt-4", "zeta-9901"]
+    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  -\n    >-\n      claude-2.1\n",
+        "models:\n  -\n    &m\n    |\n      claude-2.1\n",
+        "models:\n  - - >-\n      claude-2.1\n    - gpt-4o\n",
+    ],
+    ids=["lone-dash", "anchor-below-dash", "nested-sibling"],
+)
+def test_a_retired_id_below_a_lone_dash_or_in_a_nested_list_fails_ci(
+    tmp_path, monkeypatch, text
+):
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("models:\n  -\n    >-\n      zeta-9901\n      and more words\n", []),
+        (
+            (
+                "models:\n  - - >-\n        zeta-9901\n        and more words\n"
+                "    - gpt-4\n"
+            ),
+            [(5, "gpt-4")],
+        ),
+        ("notes:\n  -\n    >-\n      zeta-9901\n", []),
+        ("models:\n  - name: a\n    notes:\n      -\n        >-\n          x-1\n", []),
+        ("models:\n  -\n  >-\n    zeta-9901\n", []),
+        ("notes: |\n  models:\n    -\n      >-\n        zeta-9901\n", []),
+        ("models:\n  -\n    >-\n      - claude-2.1\n", [(4, "claude-2.1")]),
+        ("models:\n  - - >-\n    claude-2.1\n", [(3, "claude-2.1")]),
+    ],
+    ids=[
+        "several-lines",
+        "several-lines-nested",
+        "not-a-model-key",
+        "notes-in-item",
+        "mark-not-indented",
+        "text-of-a-block",
+        "item-like-text",
+        "text-at-inner-dash",
+    ],
+)
+def test_a_lone_dash_above_no_readable_block_reads_as_before(tmp_path, text, expected):
+    assert _read(tmp_path, "c.yaml", text) == expected
+
+
+def test_a_lone_dash_at_the_key_column_keeps_its_list(tmp_path):
+    text = "models:\n-\n  gpt-4\n- zeta-9901\n"
+
+    assert _read(tmp_path, "c.yaml", text) == [(3, "gpt-4"), (4, "zeta-9901")]
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_a_block_below_a_lone_dash_only_at_its_span(tmp_path):
+    done, failed, after = _apply(
+        tmp_path,
+        "c.yaml",
+        b"models:\r\n  -\r\n    >-\r\n      gpt-gone\r\nnote: gpt-gone-x\r\n",
+    )
+
+    assert [len(done), failed] == [1, []]
+    assert after == (
+        b"models:\r\n  -\r\n    >-\r\n      gpt-new\r\nnote: gpt-gone-x\r\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: "models:\n" + "  -\n" * n,
+        lambda n: "models:\n  -\n" + "    # c\n" * n,
+    ],
+    ids=["dashes", "comments-below-one"],
+)
+def test_many_lone_dashes_take_linear_time(tmp_path, assert_linear_time, build):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 20_000)
+
+
 def test_a_decorated_block_holding_a_pair_is_counted_once(tmp_path):
     text = "models:\n  &m >-\n    a: zeta-9901\n"
 

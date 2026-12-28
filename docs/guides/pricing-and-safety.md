@@ -234,8 +234,10 @@ a live catalog price use the dearest listed rate of each kind (input, output,
 cache write) for every hour and above every prompt size, so the estimate, the
 maximum and the reported cost can be above the bill in cheaper hours. Such a model
 always has `pricing_tiers`, and a cached prompt is priced at the input rate. It
-gets no price when its hour entries do not add up to one week, or an entry cannot
-be read, leaves out a price another states, or adds a request fee.
+gets no price unless its hour entries cover every minute of the week exactly once,
+where a window that passes midnight covers the end and the start of each listed
+day. It also gets none when an entry cannot be read, leaves out a price another
+states, or adds a request fee.
 `pricing_metadata.prompt_sizes` `"all"` says the prices by prompt size and hour
 were read. A price
 labelled `live catalog` or `openrouter routed` without it and without

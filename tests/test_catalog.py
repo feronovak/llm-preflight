@@ -1466,8 +1466,19 @@ _DEAR_OUTPUT = {"prompt": "0.000001", "completion": "0.000004"}
             _window(100, 1030, _DEAR_OUTPUT, _WEEKDAYS),
             _window(1030, 0, _BASE_PRICES, _WEEKDAYS),
         ],
+        # A listed day's window past midnight stays within that day.
+        [
+            {"utc_days": _WEEKEND, **_BASE_PRICES},
+            _window(2200, 200, _DEAR_INPUT, _WEEKDAYS),
+            _window(200, 2200, _DEAR_OUTPUT, _WEEKDAYS),
+        ],
+        [
+            _window(2200, 200, _DEAR_INPUT, ["sunday"]),
+            _window(200, 2200, _DEAR_OUTPUT, ["sunday"]),
+            {"utc_days": [*_WEEKDAYS, "saturday"], **_BASE_PRICES},
+        ],
     ],
-    ids=["over-midnight", "weekdays"],
+    ids=["over-midnight", "weekdays", "weekdays-past-midnight", "sunday"],
 )
 def test_openrouter_hour_prices_use_the_dearest_rate(now, overrides, monkeypatch):
     model = _openrouter_priced(monkeypatch, _hourly(now, *overrides))
@@ -1568,6 +1579,39 @@ _SECOND_HALF = _window(1200, 0, _DEARER)
     ],
 )
 def test_openrouter_unreadable_hour_price_is_unknown(overrides, monkeypatch):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": overrides})
+
+    assert "input_cost_per_million" not in model
+    assert "output_cost_per_million" not in model
+    assert "pricing_tiers" not in model
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        [
+            _window(0, 1300, _BASE_PRICES),
+            _window(1200, 1800, _BASE_PRICES),
+            _window(1900, 0, _DEARER),
+        ],
+        [
+            _window(2200, 200, _BASE_PRICES),
+            _window(100, 1000, _BASE_PRICES),
+            _window(1100, 2200, _DEARER),
+        ],
+        [
+            # Monday 00:00-02:00 is listed twice, Saturday 00:00-02:00 not at all.
+            _window(2200, 200, _BASE_PRICES, _WEEKDAYS),
+            _window(200, 2200, _DEARER, _WEEKDAYS[1:]),
+            _window(0, 2200, _DEARER, ["monday"]),
+            _window(200, 0, _BASE_PRICES, ["saturday"]),
+            {"utc_days": ["sunday"], **_DEARER},
+        ],
+    ],
+    ids=["within-a-day", "over-midnight", "day-limited-past-midnight"],
+)
+def test_openrouter_overlap_with_an_equal_gap_is_unknown(overrides, monkeypatch):
+    # The entries' minutes total one week, yet some minutes have no price.
     model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": overrides})
 
     assert "input_cost_per_million" not in model

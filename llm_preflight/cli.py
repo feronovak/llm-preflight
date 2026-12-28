@@ -135,11 +135,21 @@ def _read_json_depth(path: Path) -> tuple[float, object]:
     return depth, value
 
 
+def _trusts_result_routes(argv: list[str]) -> bool:
+    """Whether the arguments give --trust-result-routes, abbreviated or not."""
+    options = argv[: argv.index("--")] if "--" in argv else argv
+    # From `--tr`: a shorter prefix can name another option.
+    return any(
+        a.startswith("--tr") and "--trust-result-routes".startswith(a) for a in options
+    )
+
+
 def _too_deep_file(argv: list[str]) -> str | None:
     """The deepest JSON file named by the arguments or recorded in one of them."""
     from .compare import is_network_path
 
     deepest, found = float(_MAX_JSON_DEPTH), None
+    trusted = _trusts_result_routes(argv)  # the load then reads a relative path
     names = [a.split("=", 1)[1] if a[:2] == "--" and "=" in a else a for a in argv]
     for name in names:  # grows by the source config a saved result records
         depth, value = _read_json_depth(Path(name))
@@ -148,7 +158,7 @@ def _too_deep_file(argv: list[str]) -> str | None:
         source = value.get("source_config_path") if isinstance(value, dict) else None
         if (
             isinstance(source, str)
-            and Path(source).is_absolute()
+            and (trusted or Path(source).is_absolute())
             and not is_network_path(source)
             and source not in names
         ):

@@ -4894,3 +4894,8 @@ def test_a_load_profile_reports_each_concurrency_level():
         sum(entry["summary"]["requests"] for entry in profile["by_concurrency"])
         == (profile["summary"]["requests"])
     )
+
+
+def test_select_test_profiles_rejects_a_custom_prompt_named_like_a_profile_alias():
+    with pytest.raises(ValueError, match="collide with built-in profiles: load"):
+        select_test_profiles({"prompts": [{"name": "load", "prompt": "a"}]}, "all")

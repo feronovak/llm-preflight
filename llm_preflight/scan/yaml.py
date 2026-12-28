@@ -394,6 +394,9 @@ class _State:
     rest: str | None = None  # what to follow of it, when a string reaches into it
     indent: int = 0
     code: str = ""  # without its comment
+    # The column that the text of the open block is beyond, where it is certain.
+    text_beyond: int | None = None
+    in_text: bool = False  # it is that text: no mark in it opens a block
     # It only closes a comment from an earlier line, so it ends no list and no pair.
     closes: bool = False
     # Collected here: passing each up through every phase would slow the scan.
@@ -655,6 +658,7 @@ def _read_line(doc: _Document, state: _State) -> None:
         or (not state.block_scalar and _key_column(code) is not None)
     ):
         state.scalar = None
+    _note_block_text(state)
     # Whether the line may hold a plain value without a key.
     begins = doc.known and state.scalar is None and rest is None and not state.quote
     due = state.value_due
@@ -677,6 +681,22 @@ def _read_line(doc: _Document, state: _State) -> None:
     if state.value_due or state.shape != line:
         _note_due(doc, state, depth_after)
     state.depth = depth_after
+
+
+def _note_block_text(state: _State) -> None:
+    """Say whether the line is text of a block, and note one that it opens.
+
+    A doubtful line leaves it unsaid: a mark below it is then read, which may
+    report block text but hides no model.
+    """
+    ended = state.scalar is None or not state.block_scalar
+    if ended or (state.text_beyond is not None and state.indent <= state.text_beyond):
+        state.text_beyond = None
+    state.in_text = state.text_beyond is not None
+    # Not in a string or a flow, and not templated: a template may hide the column.
+    plain = state.rest is None and not (state.quote or state.depth)
+    if not state.in_text and plain and state.shape == state.raw:
+        state.text_beyond = _text_column(state.code)
 
 
 def _string_end(state: _State) -> tuple[str, str]:
@@ -777,6 +797,7 @@ def _listed_hits(
     column = indent if item else key_indent
     if (
         (item or next_line)
+        and not state.in_text
         and column >= key_indent
         and item_indent in (None, column)
         and (0 < mark == len(alone) or _BLOCK_MARK.fullmatch(alone, mark))
@@ -861,7 +882,11 @@ def _key_hits(
         if state.quote:  # in the text of a string, no block opens
             return
         state.block = column
-        if is_model_key(key) and _BLOCK_MARK.fullmatch(read, start):
+        if (
+            not state.in_text
+            and is_model_key(key)
+            and _BLOCK_MARK.fullmatch(read, start)
+        ):
             state.below, state.item_below = column, 0  # the text is below
             block = _block_value(doc.text, offset + len(state.raw), column, key)
             state.hits.extend(block)
@@ -954,6 +979,34 @@ def _opens_block(code: str) -> bool:
     while words and words[-1].startswith(_DECORATION_MARKS):
         words.pop()
     return not words or words[-1].endswith((":", "?", "-"))
+
+
+# A line that opens a block and leaves no doubt about its column: list markers
+# and the `:` of an explicit value, then a key or not, then the block mark.
+_DECORATIONS = r"(?:[&!][^\s\[\]{},]*[ \t]+)*"
+_BLOCK_OPENING = re.compile(
+    r"(?P<document>---(?=[ \t]))?(?P<lead>[ \t]*(?:[-?:][ \t]+)*)"
+    rf"(?P<key>{_DECORATIONS}(?:(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*')[ \t]*"
+    # A plain key ends at its first colon before a blank, and takes the
+    # blanks before it itself.
+    r"|(?![-?:](?:\s|$))[^\s\"'\[\]{}&!|>][^:]*(?::(?!\s)[^:]*)*):[ \t]+)?"
+    rf"{_DECORATIONS}[|>][-+0-9]*"
+)
+
+
+def _text_column(code: str) -> int | None:
+    """What the text of the block that this line opens is beyond; None in doubt."""
+    if not (_opens_block(code) and (opening := _BLOCK_OPENING.fullmatch(code))):
+        return None
+    if opening["document"]:
+        return 0
+    lead = opening["lead"]
+    if opening["key"]:
+        return len(lead)  # where the key, or its anchor or tag, starts
+    if before := lead.rstrip():
+        return len(before) - 1  # the column of the last marker
+    # A mark alone, or behind only anchors and tags: its key is on an earlier line.
+    return max(len(lead) - 1, 0)
 
 
 def _key_column(code: str) -> int | None:

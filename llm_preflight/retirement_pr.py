@@ -37,9 +37,10 @@ from .migrate import (
     unique_rows,
 )
 from .migrate import load_json_object as _load_config
+from .model_data import catalog_id
 from .private_files import file_sha256
 from .redaction import redact_except_locales, redact_secrets
-from .retirements import is_old_row
+from .retirements import FINDING_STATUSES, is_old_row
 from .scan.audit import VERTEX_DATE, audit_source, scan_source
 from .scan.files import display_path
 from .scan.formats import naming_spans, scan_positions
@@ -65,7 +66,6 @@ _NOT_COVERED = "contract_row_not_covered"
 _CONFIG_OVERRIDES = "config_row_has_overrides"
 _NOT_USED = "not_used_as_model"
 _BLOCKING = {_OVERRIDES, _NOT_COVERED}
-_REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
 _WORKFLOWS = (".github", "workflows")
 _CALL_ROWS = 25
 _SHOWN_PATHS = 3
@@ -82,13 +82,9 @@ def _redact_places(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _catalog(model: str) -> str:
-    return model.rsplit("/", 1)[-1]
-
-
 def _replacement_id(model: str, replacement: str) -> str:
     """The replacement under the same provider prefix the source used."""
-    return model[: len(model) - len(_catalog(model))] + replacement
+    return model[: len(model) - len(catalog_id(model))] + replacement
 
 
 def _in_workflows(target: Path) -> bool:
@@ -178,7 +174,7 @@ def collect_swaps(
         references = audit_source(root, today)["references"]
     for reference in references:
         verdict = reference["retirement"]
-        if verdict["status"] not in _REPORTED:
+        if verdict["status"] not in FINDING_STATUSES:
             continue
         reason = _skip_reason(reference, today, protected, root, submodules)
         if reason:
@@ -406,7 +402,7 @@ def _row_key(row: dict[str, Any]) -> tuple[str, str, str] | None:
     """A row's own provider, catalog ID and effective route; none if malformed."""
     if not isinstance(model_provider(row), str):
         return None
-    return (model_provider(row), _catalog(row["model"]).lower(), model_route(row))
+    return (model_provider(row), catalog_id(row["model"]).lower(), model_route(row))
 
 
 def _smoked_keys(
@@ -447,7 +443,7 @@ def _mark_coverage(
     """A swap outside the contract is covered when its provider and ID were smoked."""
     covered = {key[:2] for key in smoked}
     for swap in swaps:
-        key = (swap["provider"], _catalog(swap["model"]).lower())
+        key = (swap["provider"], catalog_id(swap["model"]).lower())
         swap["covered"] = swap.get("covered", False) or key in covered
 
 

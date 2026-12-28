@@ -21,6 +21,7 @@ from .call_sites import (
     text_lines,
 )
 from .decision import build_decision, legacy_cost_evidence, summary_entries
+from .pricing import lacks_rate_for_possible_write
 from .providers import (
     has_openrouter_suffix,
     on_openrouter,
@@ -29,6 +30,7 @@ from .retirements import (
     DEFAULT_MAX_AGE_DAYS as ROW_MAX_AGE_DAYS,
 )
 from .retirements import (
+    FINDING_STATUSES,
     chain_text,
     ci_decision,
     cleared_retirement,
@@ -801,6 +803,22 @@ def _cost_coverage_keys(model: dict[str, Any]) -> set[str]:
     }
 
 
+def _lacks_a_write_rate(result: Result) -> bool:
+    """Whether a reply with no write count met a price with no write rate."""
+    ledger = result.get("pricing_ledger")
+    prices = {
+        (entry.get("provider"), entry.get("model")): entry
+        for entry in (ledger if isinstance(ledger, list) else [])
+        if isinstance(entry, dict)
+    }
+    return any(
+        lacks_rate_for_possible_write(sample, prices[key])
+        for model in result.get("models", [])
+        if (key := (model.get("provider"), model.get("model"))) in prices
+        for sample in model.get("samples", [])
+    )
+
+
 def _unavailable_reason(result: Result) -> str:
     """Why there is no total cost: the first row that applies."""
     keyed = [(model, _cost_coverage_keys(model)) for model in result.get("models", [])]
@@ -869,6 +887,14 @@ def _unavailable_reason(result: Result) -> str:
                 "write; keep the request from writing to the cache, or set a `user "
                 "override` price with the input and cache-write rates both at the "
                 "write rate"
+            ),
+        ),
+        (
+            _lacks_a_write_rate(result),
+            (
+                "the reply gave no cache-write count and the price states no write "
+                "rate; add `cache_write_input_cost_per_million` to the price or, "
+                "where the model allows it, turn writes off"
             ),
         ),
     )
@@ -1912,8 +1938,7 @@ def _audit_unpriced_lines(findings: list[AuditReference], show_all: bool) -> lis
     unpriced = [
         item
         for item in findings
-        if item["retirement"]["status"]
-        not in {"retired", "retiring", "stale", "alias_unmapped", "unknown"}
+        if item["retirement"]["status"] not in FINDING_STATUSES | {"unknown"}
     ]
     if not unpriced:
         return []
@@ -2103,11 +2128,7 @@ def _plan_coverage_lines(coverage: dict[str, Any]) -> list[str]:
 def _plan_retirement_lines(
     retirements: dict[str, Any], verdicts: list[dict[str, Any]]
 ) -> list[str]:
-    flagged = [
-        entry
-        for entry in verdicts
-        if entry["status"] in {"retired", "retiring", "stale", "alias_unmapped"}
-    ]
+    flagged = [entry for entry in verdicts if entry["status"] in FINDING_STATUSES]
     if not flagged:
         return []
     counts = retirements.get("summary", {})
@@ -2159,7 +2180,7 @@ def format_verify(report: dict[str, Any]) -> str:
         age = freshness["age_days"]
         lines.append(
             f"Freshness: {freshness['state']} — checked {freshness['checked_at'][:10]}, "
-            f"{age} day{'' if age == 1 else 's'} ago; fresh until "
+            f"{counted(age, 'day')} ago; fresh until "
             f"{freshness['valid_until']} (limit {freshness['max_age_days']} days)"
         )
     for route in freshness["retired_routes"]:

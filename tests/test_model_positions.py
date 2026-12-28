@@ -3942,3 +3942,236 @@ def test_a_lone_anchor_above_no_readable_block_reads_as_before(tmp_path, text, s
 )
 def test_many_lone_anchors_take_linear_time(tmp_path, assert_linear_time, build):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  |\n    - >-\n      codestral-2405\n",
+        "notes:\n  |\n    model: >-\n      codestral-2405\n",
+        "notes:\n  |\n    model:\n    >-\n      codestral-2405\n",
+        "models:\n  |\n    - &m >-\n      codestral-2405\n",
+        "models:\n  |\n    - &m\n      >-\n        codestral-2405\n",
+        "models:\n  &a |\n    - >-\n      codestral-2405\n",
+        "models:\n  &a\n  |\n    - >-\n      codestral-2405\n",
+        "models:\n  - |\n    - >-\n      codestral-2405\n",
+        "--- |\n  model: >-\n    codestral-2405\n",
+        "my notes: |\n  model: >-\n    codestral-2405\n",
+        "env:\n  |\n    - name: MODEL\n      value: >-\n        codestral-2405\n",
+    ],
+    ids=[
+        "item",
+        "key",
+        "two-lines",
+        "decorated-item",
+        "lone-anchor-item",
+        "anchor-before-mark",
+        "anchor-above-mark",
+        "block-item",
+        "document",
+        "spaced-key",
+        "name-value",
+    ],
+)
+def test_a_block_mark_in_the_text_of_a_block_opens_none(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  |\n    - >-\n      claude-2.1\n",
+        "notes:\n  |\n    model: >-\n      claude-2.1\n",
+    ],
+    ids=["item", "key"],
+)
+def test_a_block_mark_in_the_text_of_a_block_passes_ci(tmp_path, monkeypatch, text):
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    assert cli.main() is None  # no SystemExit: exit 0
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("notes:\n  |\n    model: codestral-2405\n", 3),
+        ('notes:\n  |\n    "codestral-2405"\n', 3),
+        ('notes:\n  |\n    model: >-\n      "codestral-2405"\n', 4),
+        ("models:\n  |\n    - codestral-2405\n", 3),
+    ],
+    ids=["model-line", "quoted", "quoted-below-a-mark", "item"],
+)
+def test_single_lines_in_a_block_are_still_read(tmp_path, text, line):
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("notes:\n  |\n    - >-\n      text\nmodel: >-\n  codestral-2405\n", 6),
+        (
+            "models:\n  - |\n    - >-\n      text\n  - &m\n    >-\n    codestral-2405\n",
+            7,
+        ),
+    ],
+    ids=["key-after", "next-item"],
+)
+def test_a_block_after_a_block_with_a_mark_in_its_text_is_read(tmp_path, text, line):
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+# A block mark after an explicit `:` or a template, then what stands beside it.
+_BESIDE_A_MARK = {
+    "explicit-value": "a:\n  ? foo\n  : |\n    text\n  model: >-\n    codestral-2405\n",
+    "explicit-item": "- ? foo\n  : |\n    text\n  model: >-\n    codestral-2405\n",
+    "list-sibling": "a:\n  ? foo\n  : |\n    text\n  models:\n    - >-\n      codestral-2405\n",
+    "explicit-list": "? foo\n: - |\n    text\n  - model: >-\n      codestral-2405\n",
+    "explicit-mapping": (
+        "? foo\n: notes: |\n    text\n  model: >-\n    codestral-2405\n"
+    ),
+    "templated-item": (
+        "x:\n  {{ if a }}- |\n    text\n  {{ end }}\n  - model: >-\n"
+        "      codestral-2405\n"
+    ),
+    "templated-nested-item": (
+        "x:\n  {{ if a }}- - |\n        text\n  {{ end }}\n    - model: >-\n"
+        "        codestral-2405\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("text", _BESIDE_A_MARK.values(), ids=list(_BESIDE_A_MARK))
+def test_a_block_beside_a_block_after_a_marker_is_read(tmp_path, text):
+    line = len(text.splitlines())
+
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+@pytest.mark.parametrize("name", ["explicit-value", "templated-item"])
+def test_a_retired_id_beside_a_block_after_a_marker_fails_ci(
+    tmp_path, monkeypatch, name
+):
+    text = _BESIDE_A_MARK[name].replace("codestral-2405", "claude-2.1")
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+# A block mark after an anchored or tagged key, or a template and blanks, then
+# the real block beside it.
+_BESIDE_A_KEY = {
+    "anchored-key": "a:\n  &k notes: |\n    text\n  model: >-\n    codestral-2405\n",
+    "tagged-key-item": (
+        "a:\n  - !!str notes: |\n        text\n    model: >-\n      codestral-2405\n"
+    ),
+    "explicit-anchored-key": (
+        "a:\n  ? foo\n  : &k notes: |\n        text\n    model: >-\n"
+        "      codestral-2405\n"
+    ),
+    "anchored-quoted-key": (
+        'a:\n  &k "b #c": |\n    text\n  model: >-\n    codestral-2405\n'
+    ),
+    "templated-item-after-blanks": (
+        "x:\n  {{ if a }}  - |\n        text\n    - model: >-\n        codestral-2405\n"
+    ),
+    "templated-explicit-key": (
+        '? foo\n: {{ if a }}!!str "b #c": |\n      text\n  model: >-\n    codestral-2405\n'
+    ),
+    "templated-key-after-blanks": (
+        "x:\n  {{ if a }}  notes: |\n        text\n    model: >-\n"
+        "      codestral-2405\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("text", _BESIDE_A_KEY.values(), ids=list(_BESIDE_A_KEY))
+def test_a_block_beside_a_block_at_a_decorated_or_templated_key_is_read(tmp_path, text):
+    line = len(text.splitlines())
+
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+@pytest.mark.parametrize("name", ["anchored-key", "tagged-key-item"])
+def test_a_retired_id_beside_a_block_at_a_decorated_key_fails_ci(
+    tmp_path, monkeypatch, name
+):
+    text = _BESIDE_A_KEY[name].replace("codestral-2405", "claude-2.1")
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+def test_a_plain_value_that_ends_like_a_block_mark_opens_no_key(tmp_path):
+    # One plain value in YAML: `foo - | codestral-2405`.
+    assert _ids(tmp_path, "c.yaml", "- foo - |\n  codestral-2405\n") == []
+
+
+# A block whose column the reader cannot tell, then the real block beside it.
+_BESIDE_AN_UNSURE_COLUMN = {
+    "two-line-template-key": (
+        "data:\n  {{ .Values.noteKey |\n     lower }}: |\n    text\n"
+        "  model: >-\n    codestral-2405\n"
+    ),
+    "two-line-comment-item": (
+        "data:\n  {{/* a\n  b */}}- |\n    text\n  - model: >-\n      codestral-2405\n"
+    ),
+    "two-line-comment-key": (
+        "data:\n  {# a\n  b #}notes: |\n    text\n  model: >-\n    codestral-2405\n"
+    ),
+    "templated-key-over-two-lines": (
+        "a:\n  {{ k\n  }}: |\n    text\n  model: >-\n    codestral-2405\n"
+    ),
+    "flow-list-key": "a:\n  [b, c]: |\n    text\n  model: >-\n    codestral-2405\n",
+    "flow-mapping-key": "a:\n  {b: c}: |\n    text\n  model: >-\n    codestral-2405\n",
+    "nested-below-a-sibling": (
+        "a:\n  ? foo\n  : |\n    text\n  other:\n    model: >-\n      codestral-2405\n"
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "text", _BESIDE_AN_UNSURE_COLUMN.values(), ids=list(_BESIDE_AN_UNSURE_COLUMN)
+)
+def test_a_block_beside_a_block_of_an_unsure_column_is_read(tmp_path, text):
+    line = len(text.splitlines())
+
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+@pytest.mark.parametrize(
+    ("head", "tail"),
+    [("a", ": b: |"), ("a", ": b - |")],
+    ids=["second-colon", "before-a-marker"],
+)
+def test_blanks_on_a_line_that_is_no_block_opening_take_linear_time(
+    tmp_path, assert_linear_time, head, tail
+):
+    # With no model ID in the file, the reader does not run.
+    assert_linear_time(
+        lambda text: audit_source_text(tmp_path / "c.yaml", text, today=TODAY),
+        lambda size: head + " " * size + tail + "\n  text\nmodel: codestral-2405\n",
+        16_000,
+    )
+
+
+def test_blanks_after_a_document_mark_take_linear_time(tmp_path, assert_linear_time):
+    assert_linear_time(
+        lambda text: audit_source_text(tmp_path / "c.yaml", text, today=TODAY),
+        lambda size: "---" + " " * size + "a: b - |\n  text\nmodel: codestral-2405\n",
+        1_600,
+    )

@@ -6121,13 +6121,13 @@ def test_a_limit_given_twice_keeps_the_last_value(tmp_path):
     assert _model_properties(tmp_path, line)["a"]["minimum"] == 0
 
 
-def _enum_report(tmp_path, *body):
+def _enum_report(tmp_path, *body, name="Kind"):
     source = (
         "from enum import Enum\n"
         "from pydantic import BaseModel\n\n"
-        "class Kind(str, Enum):\n"
+        f"class {name}(str, Enum):\n"
         + "".join(f"    {line}\n" for line in body)
-        + "\nclass M(BaseModel):\n    kind: Kind\n    n: int\n"
+        + f"\nclass M(BaseModel):\n    kind: {name}\n    n: int\n"
     )
     return build_report(_app(tmp_path, source), "app.py:M")
 
@@ -6151,6 +6151,43 @@ def test_enum_settings_are_not_drafted_as_values(tmp_path, body, values):
 
 def test_an_ignored_name_built_at_run_time_leaves_the_enum_not_inferred(tmp_path):
     report = _enum_report(tmp_path, '_ignore_ = "P"', "P = vars()", 'A = "a"')
+
+    assert "kind" not in _schema(report)["properties"]
+    assert [i["reason"] for i in report["not_inferred"]] == [
+        "enum values are not literals"
+    ]
+
+
+@pytest.mark.parametrize(
+    "line", ['__p = "x"', '__p_ = "x"', '___p = "x"', '__p = __q = "x"']
+)
+def test_enum_private_names_are_not_drafted_as_values(tmp_path, line):
+    report = _enum_report(tmp_path, line, 'A = "a"')
+
+    assert _schema(report)["properties"]["kind"]["enum"] == ["a"]
+
+
+def test_a_private_name_built_at_run_time_keeps_the_enum_members(tmp_path):
+    report = _enum_report(tmp_path, "__p = dict(a=1)", 'A = "a"')
+
+    assert _schema(report)["properties"]["kind"]["enum"] == ["a"]
+
+
+@pytest.mark.parametrize("line", ['_x = "x"', '___p__ = "x"', '__p = B = "x"'])
+def test_enum_names_python_makes_members_are_still_drafted(tmp_path, line):
+    report = _enum_report(tmp_path, line, 'A = "a"')
+
+    assert _schema(report)["properties"]["kind"]["enum"] == ["x", "a"]
+
+
+def test_a_private_name_in_an_underscored_enum_is_drafted(tmp_path):
+    report = _enum_report(tmp_path, '__p = "x"', 'A = "a"', name="_Kind")
+
+    assert _schema(report)["properties"]["kind"]["enum"] == ["x", "a"]
+
+
+def test_an_enum_of_only_private_names_is_not_inferred(tmp_path):
+    report = _enum_report(tmp_path, '__p = "x"')
 
     assert "kind" not in _schema(report)["properties"]
     assert [i["reason"] for i in report["not_inferred"]] == [

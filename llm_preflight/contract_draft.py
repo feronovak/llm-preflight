@@ -819,8 +819,23 @@ def _is_enum_setting(item: ast.Assign, ignored: set[str]) -> bool:
     )
 
 
+def _is_enum_private(item: ast.Assign, owner: str) -> bool:
+    """Private names only, which `Enum` makes no members of from Python 3.11.
+
+    In a class named `_...` Python still makes them members.
+    """
+    return not owner.startswith("_") and all(
+        isinstance(t, ast.Name) and t.id.startswith("__") and not t.id.endswith("__")
+        for t in item.targets
+    )
+
+
 def _enum_class(cls: Class, ctx: _Context) -> _Mapped:
-    assigns = [item for item in cls.node.body if isinstance(item, ast.Assign)]
+    assigns = [
+        item
+        for item in cls.node.body
+        if isinstance(item, ast.Assign) and not _is_enum_private(item, cls.node.name)
+    ]
     ignored = _ignored_names(assigns)
     members = [item for item in assigns if not _is_enum_setting(item, ignored)]
     values = [

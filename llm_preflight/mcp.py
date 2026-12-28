@@ -426,13 +426,17 @@ def _readonly_config(path: Path) -> dict[str, Any]:
 def _gate_selection(arguments: dict[str, Any]) -> dict[str, Any]:
     """The gate's selection, refusing the combinations a run refuses."""
     from .config import canonical_test_selector
+    from .decision import exclusion_text, selection_conflict
 
-    if arguments.get("migration_check") and (
-        "tests" in arguments or "prompt" in arguments
-    ):
-        raise ValueError("migration_check cannot be combined with tests or prompt")
-    if "tests" in arguments and "prompt" in arguments:
-        raise ValueError("tests cannot be combined with prompt")
+    # Each record key a selection rule names, and the argument that sets it.
+    names = {
+        "migrationCheck": "migration_check",
+        "tests": "tests",
+        "prompt": "prompt",
+    }
+    rule = selection_conflict({key: arguments.get(name) for key, name in names.items()})
+    if rule:
+        raise ValueError(exclusion_text(rule, names))
     return {
         "prompt": arguments.get("prompt"),
         "tests": canonical_test_selector(arguments["tests"])

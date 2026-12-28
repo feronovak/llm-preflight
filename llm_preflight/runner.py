@@ -1035,19 +1035,6 @@ def _source_config(config: dict[str, Any], settings: dict[str, Any]) -> dict[str
     return redacted
 
 
-def _selection_sha256(recorded: dict[str, Any]) -> str:
-    return selection_fingerprint(
-        {
-            "prompt": recorded["prompt"],
-            "tests": recorded["tests"],
-            "environment": recorded["environment"],
-            "migrationCheck": recorded["migration_check"],
-            "smoke": recorded["smoke"],
-            "repetitions": recorded["repetitions"],
-        }
-    )
-
-
 def _build_result(
     setup: _Setup,
     outcome: _Outcome,
@@ -1102,7 +1089,9 @@ def _build_result(
     if config.get("_source_sha256"):
         result["source_config_sha256"] = config["_source_sha256"]
     result["decision"] = build_decision(result)
-    result["selection_sha256"] = _selection_sha256(result["selection"])
+    result["selection_sha256"] = selection_fingerprint(
+        decisions.selection_record(result["selection"])
+    )
     return redact_result(result)
 
 

@@ -2,10 +2,12 @@ import pytest
 
 from llm_preflight.commands.common import result_exit_code
 from llm_preflight.decision import (
+    SELECTION_RULES,
     build_decision,
     model_failed,
     model_has_api_error,
     result_failed,
+    selection_conflict,
 )
 from llm_preflight.pricing import pricing_coverage_report
 
@@ -141,3 +143,22 @@ def test_a_failed_request_in_any_profile_is_an_api_error(failed, errored):
     model = {"profiles": [{"summary": {"failed": 0}}, {"summary": {"failed": failed}}]}
 
     assert bool(model_has_api_error(model)) is errored
+
+
+@pytest.mark.parametrize(
+    ("selection", "rule"),
+    [
+        ({}, None),
+        ({"migrationCheck": True}, None),
+        ({"tests": "json", "prompt": None, "migrationCheck": False}, None),
+        ({"prompt": "json"}, None),
+        ({"migrationCheck": True, "tests": "json"}, 0),
+        ({"migrationCheck": True, "prompt": "json"}, 0),
+        ({"migrationCheck": True, "tests": "json", "prompt": "json"}, 0),
+        ({"tests": "json", "prompt": "json"}, 1),
+    ],
+)
+def test_selection_conflict_names_the_first_broken_rule(selection, rule):
+    expected = None if rule is None else SELECTION_RULES[rule]
+
+    assert selection_conflict(selection) == expected

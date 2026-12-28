@@ -1,10 +1,12 @@
 import json
 import re
-from datetime import date
+import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
+from llm_preflight import cli
 from llm_preflight.catalog import discover_models, resolve_models
 from llm_preflight.model_data import BUNDLED_PRICES, BUNDLED_REQUEST_LISTS
 from llm_preflight.plan import estimate_budget
@@ -3498,5 +3500,118 @@ def test_ergo_reply_cost_reaches_but_does_not_pass_the_all_written_cost():
     all_written = {**_ERGO_USAGE, "cache_write_input_tokens": 2000}
 
     assert estimate_sample_cost(_ERGO_USAGE, model) == pytest.approx(
+        estimate_sample_cost(all_written, model)
+    )
+
+
+def _refresh(tmp_path, monkeypatch, capsys, days_after, *flags):
+    """The stale warnings `pricing-refresh` gives a bundled price of that age."""
+    today = date.fromisoformat(PUBLIC_PRICING[("openai", "gpt-4.1")][2])
+    monkeypatch.setattr(
+        "llm_preflight.clock.today_utc", lambda: today + timedelta(days=days_after)
+    )
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {"prompt": "hi", "models": [{"provider": "openai", "model": "gpt-4.1"}]}
+        )
+    )
+    argv = ["llm-preflight", "pricing-refresh", str(config), "--offline", "--json"]
+    monkeypatch.setattr(sys, "argv", [*argv, *flags])
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+    out = capsys.readouterr().out
+    return code, [w["code"] for w in json.loads(out)["pricing_warnings"]] if out else []
+
+
+@pytest.mark.parametrize(("days", "warned"), [(30, False), (31, True)])
+def test_pricing_refresh_warns_after_30_days_by_default(
+    tmp_path, monkeypatch, capsys, days, warned
+):
+    code, warnings = _refresh(tmp_path, monkeypatch, capsys, days)
+
+    assert code == 0
+    assert bool(warnings) is warned
+
+
+@pytest.mark.parametrize(("age", "code"), [("0", 0), ("-1", 2)])
+def test_pricing_refresh_accepts_a_maximum_age_of_zero(
+    tmp_path, monkeypatch, capsys, age, code
+):
+    assert _refresh(tmp_path, monkeypatch, capsys, 0, "--max-age-days", age)[0] == code
+
+
+_GPT_USAGE = {"input_tokens": 2000, "output_tokens": 100, "possible_cache_write": True}
+
+
+def _bundled_openai(model_id="gpt-6.2-sol"):
+    return apply_public_pricing({"provider": "openai", "model": model_id})
+
+
+@pytest.mark.parametrize(
+    ("written", "cost"),
+    [({"cache_write_input_tokens": 0}, 0.005), ({}, 0.006)],
+    ids=["reported zero", "absent"],
+)
+def test_gpt_reported_write_count_is_priced_as_before(written, cost):
+    sample = {**_GPT_USAGE, **written}
+
+    assert estimate_sample_cost(sample, _bundled_openai()) == pytest.approx(cost)
+
+
+@pytest.mark.parametrize(("tokens", "cost"), [(1023, 0.003046), (1024, 0.00356)])
+def test_gpt_unreported_writes_need_1024_tokens(tokens, cost):
+    sample = {**_GPT_USAGE, "input_tokens": tokens}
+
+    assert estimate_sample_cost(sample, _bundled_openai()) == pytest.approx(cost)
+
+
+@pytest.mark.parametrize(("cached", "cost"), [(1500, 0.0024), (2000, 0.0012)])
+def test_gpt_unreported_writes_leave_cached_tokens_at_the_read_rate(cached, cost):
+    sample = {**_GPT_USAGE, "cached_input_tokens": cached}
+
+    assert estimate_sample_cost(sample, _bundled_openai()) == pytest.approx(cost)
+
+
+def test_gpt_unreported_writes_use_the_long_prompt_rate():
+    sample = {**_GPT_USAGE, "input_tokens": 300_000}
+
+    assert estimate_sample_cost(sample, _bundled_openai()) == pytest.approx(1.5015)
+
+
+_OWN_GPT_PRICE = {
+    "provider": "openai",
+    "model": "gpt-6.2-sol",
+    "input_cost_per_million": 2.0,
+    "output_cost_per_million": 10.0,
+    "cache_write_input_cost_per_million": 2.5,
+}
+
+
+@pytest.mark.parametrize(
+    "model",
+    [_OWN_GPT_PRICE, {"provider": "openai", "model": "gpt-5.5"}],
+    ids=["owner price", "gpt-5.5"],
+)
+def test_gpt_unreported_write_rule_skips_other_prices(model):
+    priced = apply_public_pricing(model)
+    sample = dict(_GPT_USAGE)
+    # A GPT-5.5 reply never carries the mark; an owner's price ignores it.
+    if model["model"] == "gpt-5.5":
+        del sample["possible_cache_write"]
+    ordinary = estimate_sample_cost({**sample, "cache_write_input_tokens": 0}, priced)
+
+    assert ordinary is not None
+    assert estimate_sample_cost(sample, priced) == pytest.approx(ordinary)
+
+
+def test_gpt_reply_cost_stays_within_the_planned_maximum():
+    model = _bundled_openai()
+    all_written = {**_GPT_USAGE, "cache_write_input_tokens": 2000}
+
+    assert estimate_sample_cost(_GPT_USAGE, model) == pytest.approx(
         estimate_sample_cost(all_written, model)
     )

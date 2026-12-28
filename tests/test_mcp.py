@@ -4449,11 +4449,11 @@ def test_tools_list_stays_small(tmp_path):
     [
         (
             {},
-            "6ae81d565a66cdad40c1b7c260f04c38379d44b62cdb502c052a4fa3e0bbf731",  # pragma: allowlist secret
+            "ea35811225560022c712ed79176f764cbddb291b2f9495a69a12d0f6da328db7",  # pragma: allowlist secret
         ),
         (
             {"_meta": META},
-            "4adc1ec420972f85cbaa150cf393fdd83989bedfb2bd06630479f141428645f7",  # pragma: allowlist secret
+            "78c213b5ae3ff66c91da863a84e7f5b82bb378f809b64b78318738f89fba5ea0",  # pragma: allowlist secret
         ),
     ],
     ids=["standard", "modern"],
@@ -5663,3 +5663,110 @@ def test_run_preflight_is_inconclusive_without_an_ergo_write_rate(
     assert content["decision"]["state"] == "inconclusive"
     coverage = content["models"][0]["summary"]["cost_coverage"]
     assert coverage["missing_price_requests"] == 1
+
+
+def test_mcp_dry_run_carries_the_unknown_cost_reason(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "request": {"provider_options": {"service_tier": "flex"}},
+                "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+            }
+        )
+    )
+    params = {"name": "dry_run_plan", "arguments": {"config": "benchmark.json"}}
+
+    content = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+        tmp_path,
+    )["result"]["structuredContent"]
+    tools = mcp._response({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, tmp_path)
+
+    (tool,) = [t for t in tools["result"]["tools"] if t["name"] == "dry_run_plan"]
+    assert content["ok"] is True
+    assert content["unknown_cost_reason"] == (
+        "the cost is unknown because of request.provider_options.service_tier"
+    )
+    assert "unknown_cost_reason" in tool["outputSchema"]["properties"]
+
+
+def test_an_unknown_method_is_answered_with_method_not_found(tmp_path):
+    response = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/unknown"}, tmp_path
+    )
+
+    assert response["error"] == {"code": -32601, "message": "method not found"}
+
+
+def test_run_preflight_is_inconclusive_without_a_gpt_write_rate(monkeypatch, tmp_path):
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    usage = {"prompt_tokens": 2000, "completion_tokens": 100}
+    body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    overlay = tmp_path / ".llm-preflight" / "models.json"
+    overlay.parent.mkdir()
+    row = {
+        "input_cost_per_million": 7.0,
+        "output_cost_per_million": 9.0,
+        "as_of": "2026-12-20",
+        "source_url": "https://example.com/models",
+    }
+    prices = {"openai": {"gpt-6.9-sol": row}}
+    overlay.write_text(json.dumps({"schema_version": 1, "prices": prices}))
+    model = {
+        "provider": "openai",
+        "model": "gpt-6.9-sol",
+        "adapter": "openai_compatible_chat",
+    }
+    config = {"prompt": "hi", "repetitions": 1, "warmups": 0, "models": [model]}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    result = _tool_call(
+        tmp_path,
+        "run_preflight",
+        {"config": "benchmark.json", "confirm_paid_run": True},
+    )["result"]
+
+    assert result["isError"] is False, result["content"]
+    content = result["structuredContent"]
+    assert content["decision"]["state"] == "inconclusive"
+    assert (
+        content["models"][0]["summary"]["cost_coverage"]["missing_price_requests"] == 1
+    )
+
+
+@pytest.mark.parametrize(
+    ("selection", "error"),
+    [
+        (
+            {"migration_check": True, "tests": "json"},
+            "migration_check cannot be combined with tests or prompt",
+        ),
+        (
+            {"migration_check": True, "prompt": "json"},
+            "migration_check cannot be combined with tests or prompt",
+        ),
+        (
+            {"migration_check": True, "tests": "json", "prompt": "json"},
+            "migration_check cannot be combined with tests or prompt",
+        ),
+        (
+            {"tests": "json", "prompt": "json"},
+            "tests cannot be combined with prompt",
+        ),
+    ],
+)
+def test_gate_names_the_excluded_arguments(proof_workspace, selection, error):
+    arguments = {"repository": "acme/app", "records": ["results"], **selection}
+
+    result = _tool(proof_workspace, "gate", arguments)["result"]
+
+    assert result["structuredContent"]["error"] == error

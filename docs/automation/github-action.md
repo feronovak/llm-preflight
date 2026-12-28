@@ -50,6 +50,13 @@ your calls against one, run
 your own with a package that has `--to` (3.0.0 or later), or use the
 [MCP server](mcp.md)'s `audit_source` tool with `to`.
 
+## No change plan or contract check
+
+In 3.0.0 the Action makes no [change plan](change-plans.md) and has no
+contract check step. Run `llm-preflight CONFIG --change-plan` and
+`llm-preflight CONFIG --contract-check` in a step of your own that installs the
+package.
+
 ## Keep the pin current
 
 The bundled retirement rows go stale 30 days after their review date, and

@@ -81,6 +81,9 @@ provider fallback, alternative routes or additional paid probes were made.
 | Z.ai | `glm-5.3-flash` | 7/8 | 8/8 | 1.832s | $0.000162 |
 | Moonshot/Kimi | `kimi-k3.1-pro` | 3/8 | 3/8 | 2.217s | $0.001668 known; total unknown |
 
+The `grok-4.7` cost was computed without the reasoning tokens xAI reports
+separately, so the real cost may be higher.
+
 The [machine-readable aggregates](../data/model-comparison-2026-10-29.json)
 retain all 19 rows, request settings, reported identities, token/cost coverage,
 case and private-result hashes. The known token-cost subtotal is **$0.06902127**
@@ -716,6 +719,9 @@ October 7. The October 14 run above is separate and does not erase failures.
 | OpenRouter | `deepseek/deepseek-v4.1-flash` | 2026-09-28 | 16 | 0.963s | $0.001863 |
 | OpenRouter | `moonshotai/kimi-k3` | 2026-09-28 | 16 | 3.916s | $0.034866 |
 | OpenRouter | `moonshotai/kimi-k2.6` | 2026-09-28 | 15 | 3.005s | $0.012846 |
+
+The `grok-4.7` and `grok-4.6` costs were computed without the reasoning tokens
+xAI reports separately, so the real cost may be higher.
 
 ## Anthropic 5.5 live checks
 

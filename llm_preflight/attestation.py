@@ -1401,7 +1401,7 @@ def _explain_selection_changed(
         return (
             (
                 f"The latest record ({_described(newest)}) ran {ran} with "
-                f"{_counted(newest['selection']['repetitions'], 'repetition')} "
+                f"{reporting.counted(newest['selection']['repetitions'], 'repetition')} "
                 f"per prompt; {asked.config} now asks for "
                 f"{asked.required['repetitions']} under the same selection."
             ),
@@ -1535,7 +1535,7 @@ def _explain_failed_record(
 def _explain_inconclusive_record(
     newest: dict[str, Any], asked: _Asked
 ) -> tuple[str, list[str]]:
-    warnings = _counted(newest["blocking_warnings"], "blocking warning")
+    warnings = reporting.counted(newest["blocking_warnings"], "blocking warning")
     return (
         (
             f"{_latest(newest)} is WARNED: the run was inconclusive with {warnings}, "
@@ -1627,7 +1627,7 @@ def describe_selection(selection: Mapping[str, Any]) -> str:
 
 def _with_depth(selection: Mapping[str, Any]) -> str:
     """The selection and how many times it sends each prompt."""
-    repetitions = _counted(selection["repetitions"], "repetition")
+    repetitions = reporting.counted(selection["repetitions"], "repetition")
     return f"{describe_selection(selection)} ({repetitions} per prompt)"
 
 
@@ -1641,11 +1641,7 @@ def _described(entry: Mapping[str, Any]) -> str:
 def _age(days: int) -> str:
     if days == 0:
         return "checked today"
-    return f"{_counted(days, 'day')} old"
-
-
-def _counted(count: int, noun: str) -> str:
-    return f"{count} {noun}{'' if count == 1 else 's'}"
+    return f"{reporting.counted(days, 'day')} old"
 
 
 def _short(digest: str | None) -> str:
@@ -1918,14 +1914,7 @@ def _result_selection(result: Mapping[str, Any]) -> Any:
     selection = result.get("selection")
     if not isinstance(selection, dict):
         return selection
-    return {
-        "prompt": selection.get("prompt"),
-        "tests": selection.get("tests"),
-        "environment": selection.get("environment"),
-        "migrationCheck": selection.get("migration_check"),
-        "smoke": selection.get("smoke"),
-        "repetitions": selection.get("repetitions"),
-    }
+    return decisions.selection_record(selection)
 
 
 def _valid_selection(value: Any) -> bool:
@@ -1960,8 +1949,7 @@ def _valid_selection(value: Any) -> bool:
         for name in (value["prompt"], value["tests"], value["environment"])
     ):
         return False
-    exclusive = (value["migrationCheck"], value["prompt"], value["tests"])
-    return sum(bool(item) for item in exclusive) <= 1
+    return decisions.selection_conflict(value) is None
 
 
 def _is_state(value: Any) -> TypeGuard[str]:

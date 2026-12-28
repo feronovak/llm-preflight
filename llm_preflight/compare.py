@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .config import LIMIT_KEYS, validate_config_shape
 from .decision import legacy_cost_evidence, result_model_name
-from .model_data import OVERLAY_SOURCE
+from .model_data import OVERLAY_SOURCE, is_finite_number
 from .pricing import PRICE_FIELDS
 from .providers import PROVIDER_DEFAULTS, unsupported_provider
 from .redaction import REDACTED, mask_base_url, mask_unlisted_base_url, printable
@@ -38,20 +38,40 @@ _DEFAULT_THRESHOLDS = {
 }
 
 
+_INCONCLUSIVE_WARNING = "the current result's own decision is inconclusive"
+_STOPPED_WARNING = "a stopped run is incomplete and cannot pass a comparison"
+_NOTHING_COMPARED_WARNING = "nothing was compared: no model is in both results"
+
+
 def compare_results(
     baseline: Result,
     current: Result,
     thresholds: dict[str, float] | None = None,
 ) -> dict[str, Any]:
+    return judge_comparison(baseline, current, thresholds)[0]
+
+
+def judge_comparison(
+    baseline: Result,
+    current: Result,
+    thresholds: dict[str, float] | None = None,
+) -> tuple[dict[str, Any], int]:
+    """The comparison report and the exit code that gates on it: 0 when ok, 3 when
+    only the current result's inconclusive decision stands in the way, else 1."""
     thresholds = {**_DEFAULT_THRESHOLDS, **(thresholds or {})}
     comparability, warnings, incompatibility = _comparison_evidence(baseline, current)
     decision = current.get("decision")
-    current_failed = isinstance(decision, dict) and decision.get("state") == "fail"
+    state = decision.get("state") if isinstance(decision, dict) else None
+    current_failed = state == "fail"
+    # A decision that cannot be read proves no more than an inconclusive one.
+    unproven = "decision" in current and state not in ("pass", "fail")
     if current_failed:
         warnings.append("the current result's own decision is fail")
+    if unproven:
+        warnings.append(_INCONCLUSIVE_WARNING)
     cancelled = bool(baseline.get("cancelled") or current.get("cancelled"))
     if cancelled:
-        warnings.append("a stopped run is incomplete and cannot pass a comparison")
+        warnings.append(_STOPPED_WARNING)
     cost_unknown = any(map(_unverified_cost, (baseline, current)))
     if cost_unknown:
         warnings.append(
@@ -61,9 +81,9 @@ def compare_results(
     current_names = _models_by_name(current).keys()
     compared = previous.keys() & current_names
     if not compared:
-        warnings.append("nothing was compared: no model is in both results")
+        warnings.append(_NOTHING_COMPARED_WARNING)
     if comparability == "incompatible":
-        return {
+        report = {
             "ok": False,
             "comparability": comparability,
             "cost_comparability": "incompatible",
@@ -77,6 +97,7 @@ def compare_results(
                 for name in sorted(previous.keys() | current_names)
             ],
         }
+        return report, 1
     rows: list[dict[str, Any]] = [
         {"name": name, "status": "removed", "regressions": ["removed"]}
         for name in previous
@@ -89,15 +110,35 @@ def compare_results(
             continue
         old, new = previous[name]["summary"], model["summary"]
         rows.append(_compared_row(name, old, new, thresholds, cost_unknown))
-    return {
-        "ok": bool(compared)
-        and not (current_failed or cancelled)
-        and not any(row["regressions"] for row in rows),
+    failed = (
+        not compared
+        or current_failed
+        or cancelled
+        or any(row["regressions"] for row in rows)
+    )
+    exit_code = 1 if failed else 3 if unproven else 0
+    report = {
+        "ok": exit_code == 0,
         "cost_comparability": "unknown" if cost_unknown else comparability,
         "comparability": comparability,
         "warnings": warnings,
         "models": rows,
     }
+    return report, exit_code
+
+
+def only_inconclusive(report: Mapping[str, Any]) -> bool:
+    """Whether a saved comparison report is not ok for the current result's
+    inconclusive decision alone."""
+    warnings, rows = report.get("warnings"), report.get("models", [])
+    return (
+        report.get("ok") is False
+        and isinstance(warnings, list)
+        and _INCONCLUSIVE_WARNING in warnings
+        and _STOPPED_WARNING not in warnings
+        and _NOTHING_COMPARED_WARNING not in warnings
+        and not any(row.get("regressions") for row in rows if isinstance(row, dict))
+    )
 
 
 def _models_by_name(result: Result) -> dict[Any, dict[str, Any]]:
@@ -870,10 +911,6 @@ def _replay_result_problem(result: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
 def _comparison_field_problem(model: dict[str, Any]) -> str | None:
     """Name the first field `compare_results` reads that has the wrong type."""
     for key in ("name", "model"):
@@ -891,9 +928,9 @@ def _comparison_field_problem(model: dict[str, Any]) -> str | None:
     }
     required = {"success_rate": summary.get("success_rate", 0)}
     for field, value in required.items():
-        if not _is_number(value):
-            return f"has a summary '{field}' that is not a number"
+        if not is_finite_number(value):
+            return f"has a summary '{field}' that is not a finite number"
     for field, value in optional.items():
-        if value is not None and not _is_number(value):
-            return f"has a summary '{field}' that is not a number"
+        if value is not None and not is_finite_number(value):
+            return f"has a summary '{field}' that is not a finite number"
     return None

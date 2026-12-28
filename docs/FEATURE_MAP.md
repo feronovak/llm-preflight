@@ -5,8 +5,7 @@
 What this tool does today. Present tense only — what is open belongs in the
 maintainer's private planning, what shipped belongs in [`CHANGELOG.md`](../CHANGELOG.md).
 
-Every row was read against the source at the version above, not inferred from
-module names.
+Every row was read against the source, not inferred from module names.
 
 | Feature | State | Verified against |
 |---|---|---|

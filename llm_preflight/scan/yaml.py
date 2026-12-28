@@ -394,6 +394,9 @@ class _State:
     rest: str | None = None  # what to follow of it, when a string reaches into it
     indent: int = 0
     code: str = ""  # without its comment
+    # The column that the text of the open block is beyond, where it is certain.
+    text_beyond: int | None = None
+    in_text: bool = False  # it is that text: no mark in it opens a block
     # It only closes a comment from an earlier line, so it ends no list and no pair.
     closes: bool = False
     # Collected here: passing each up through every phase would slow the scan.
@@ -655,6 +658,7 @@ def _read_line(doc: _Document, state: _State) -> None:
         or (not state.block_scalar and _key_column(code) is not None)
     ):
         state.scalar = None
+    _note_block_text(state)
     # Whether the line may hold a plain value without a key.
     begins = doc.known and state.scalar is None and rest is None and not state.quote
     due = state.value_due
@@ -677,6 +681,22 @@ def _read_line(doc: _Document, state: _State) -> None:
     if state.value_due or state.shape != line:
         _note_due(doc, state, depth_after)
     state.depth = depth_after
+
+
+def _note_block_text(state: _State) -> None:
+    """Say whether the line is text of a block, and note one that it opens.
+
+    A doubtful line leaves it unsaid: a mark below it is then read, which may
+    report block text but hides no model.
+    """
+    ended = state.scalar is None or not state.block_scalar
+    if ended or (state.text_beyond is not None and state.indent <= state.text_beyond):
+        state.text_beyond = None
+    state.in_text = state.text_beyond is not None
+    # Not in a string or a flow, and not templated: a template may hide the column.
+    plain = state.rest is None and not (state.quote or state.depth)
+    if not state.in_text and plain and state.shape == state.raw:
+        state.text_beyond = _text_column(state.code)
 
 
 def _string_end(state: _State) -> tuple[str, str]:
@@ -771,21 +791,36 @@ def _listed_hits(
     assert state.listing  # nosec B101  # the caller asked
     key, key_indent, item_indent = state.listing
     code, indent, offset = state.code, state.indent, state.offset
-    if (item or next_line) and _BLOCK_MARK.fullmatch(alone):
-        column = indent if item else key_indent
-        if column >= key_indent and item_indent in (None, column):
-            block = _block_value(doc.text, offset + len(state.raw), column, key)
+    block: list[Hit] = []
+    # The pattern can match nothing, so `match` never returns None.
+    mark = _YAML_DECORATION.match(alone).end()  # type: ignore[union-attr]
+    column = indent if item else key_indent
+    if (
+        (item or next_line)
+        and not state.in_text
+        and column >= key_indent
+        and item_indent in (None, column)
+        and (0 < mark == len(alone) or _BLOCK_MARK.fullmatch(alone, mark))
+    ):
+        line_end = offset + len(state.raw)
+        # Below an anchor or tag alone, the block mark is on a later line.
+        lone = mark == len(alone)
+        end = _mark_below(doc.text, line_end, column) if lone else line_end
+        if end is not None:
+            block += _block_value(doc.text, end, column, key)
             state.hits.extend(block)
     if item and indent >= key_indent:
         if item_indent in (None, indent):
             state.listing = (key, key_indent, indent)
-            if not _YAML_MAPPING.match(item["item"]):
+            # A block that was read is not counted at its mark too.
+            if not block and not _YAML_MAPPING.match(item["item"]):
                 rest = _DECORATED.sub("", item["item"])
                 start = offset + item.end("item") - len(rest)
                 dash = code.rfind("-", 0, item.start("item"))
                 state.hits.extend(_yaml_value(doc.text, start, rest, key, dash))
     elif (
         next_line
+        and not block
         and (state.depth or indent > key_indent)
         and _is_next_line_value(code[indent:], in_flow=state.depth > 0)
     ):
@@ -847,7 +882,11 @@ def _key_hits(
         if state.quote:  # in the text of a string, no block opens
             return
         state.block = column
-        if is_model_key(key) and _BLOCK_MARK.fullmatch(read, start):
+        if (
+            not state.in_text
+            and is_model_key(key)
+            and _BLOCK_MARK.fullmatch(read, start)
+        ):
             state.below, state.item_below = column, 0  # the text is below
             block = _block_value(doc.text, offset + len(state.raw), column, key)
             state.hits.extend(block)
@@ -903,6 +942,24 @@ def _note_due(doc: _Document, state: _State, depth_after: int) -> None:
         state.below = min(state.below, limit)  # a deeper key above is no longer it
 
 
+def _mark_below(text: str, end: int, column: int) -> int | None:
+    """Where the line of a lone block mark ends, below an anchor or tag alone.
+
+    Only comments and more anchors and tags may stand between the two.
+    """
+    for line in _CONTENT_LINE.finditer(text, end):
+        code = _without_comment(line[2]).rstrip()
+        if not code:
+            continue
+        # The pattern can match nothing, so `match` never returns None.
+        mark = _YAML_DECORATION.match(code).end()  # type: ignore[union-attr]
+        if len(line[1]) <= column:
+            return None
+        if mark < len(code):
+            return line.end() if _BLOCK_MARK.fullmatch(code, mark) else None
+    return None
+
+
 def _block_value(text: str, end: int, column: int, key: str) -> Iterator[Hit]:
     """The value of the block string below `end`, if it is a single line."""
     lines = _CONTENT_LINE.finditer(text, end)
@@ -922,6 +979,34 @@ def _opens_block(code: str) -> bool:
     while words and words[-1].startswith(_DECORATION_MARKS):
         words.pop()
     return not words or words[-1].endswith((":", "?", "-"))
+
+
+# A line that opens a block and leaves no doubt about its column: list markers
+# and the `:` of an explicit value, then a key or not, then the block mark.
+_DECORATIONS = r"(?:[&!][^\s\[\]{},]*[ \t]+)*"
+_BLOCK_OPENING = re.compile(
+    r"(?P<document>---(?=[ \t]))?(?P<lead>[ \t]*(?:[-?:][ \t]+)*)"
+    rf"(?P<key>{_DECORATIONS}(?:(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*')[ \t]*"
+    # A plain key ends at its first colon before a blank, and takes the
+    # blanks before it itself.
+    r"|(?![-?:](?:\s|$))[^\s\"'\[\]{}&!|>][^:]*(?::(?!\s)[^:]*)*):[ \t]+)?"
+    rf"{_DECORATIONS}[|>][-+0-9]*"
+)
+
+
+def _text_column(code: str) -> int | None:
+    """What the text of the block that this line opens is beyond; None in doubt."""
+    if not (_opens_block(code) and (opening := _BLOCK_OPENING.fullmatch(code))):
+        return None
+    if opening["document"]:
+        return 0
+    lead = opening["lead"]
+    if opening["key"]:
+        return len(lead)  # where the key, or its anchor or tag, starts
+    if before := lead.rstrip():
+        return len(before) - 1  # the column of the last marker
+    # A mark alone, or behind only anchors and tags: its key is on an earlier line.
+    return max(len(lead) - 1, 0)
 
 
 def _key_column(code: str) -> int | None:

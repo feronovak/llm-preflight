@@ -62,11 +62,14 @@ A model is found by where it is, not only by its name:
   elsewhere it is not reported. A list inside a list
   (`- - ID`, `- [ID]`, `[[ID], ID]`) is read too.
   In a `[...]` list an item in brackets, such as `{id: a}`, is passed over when
-  there is a `]` on the list's first line. A block of several lines is not read,
-  also one that lists an ID on each line under `models: |`. An anchor or tag before a value (`&a`, `!!str`) is
-  not part of it. In YAML, `value:` beside `name: MODEL` (a name of one word that
-  is a model key, as in a Kubernetes `env` entry, with `name` first) is read as
-  the value of that key, also as a block of one line.
+  there is a `]` on the list's first line. A block of several lines is not read
+  as one value, so IDs listed on unquoted lines under `models: |` are not
+  read. Single lines in it can still be read, such as a quoted bundled ID or a
+  `model: ID` line, but a `>` or `|` in its text opens no block. An anchor or
+  tag before a value (`&a`, `!!str`) is not part of it. In YAML, `value:` beside
+  `name: MODEL` (a name of one word that is a model key, as in a Kubernetes
+  `env` entry, with `name` first) is read as the value of that key, also as a
+  block of one line.
 - JavaScript and TypeScript: the same keys, with a quoted or backtick value,
   also in parentheses or `{...}`, after `||`, `??`, `&&` or a nested call such
   as `pick(f(x)) || "..."`, or as a branch of `? :`, also behind a condition with
@@ -244,7 +247,13 @@ It can also report too much. In YAML, the first line of a value that goes on is
 still reported when the next line looks like something else: a comment or a key;
 a line that starts with `<`, `%` or a template; inside `[...]` or `{...}`, a line
 that starts with `- `, `[`, `{` or `:`. So is an ID on the second line of a value
-below its key when that line is indented less than the first. In an env template,
+below its key when that line is indented less than the first, and an ID below a
+`>` or `|` in block text that is indented less than the block's own `>` or `|`,
+or that follows a template line at the start of a line. Block text is also still
+read so where the block's column is in doubt: its `>` or `|` shares a line with a
+template or follows a flow key such as `[a, b]:`, and in rarer layouts, such as a
+second `? :` pair in one mapping or a `>` or `|` below a quoted key that holds
+` #` and has an anchor or tag. In an env template,
 a quoted sentence with a comma, such as `NOTE="gpt-4, really"`, is read as a
 list, so `gpt-4` is reported. In TypeScript, type arguments are read as
 comparisons, so `t<string>(x ? "label-1" : "label-2")` at a model key reports
@@ -564,12 +573,13 @@ from the ID.
   [deprecations page](https://developers.openai.com/api/docs/deprecations).
   OpenAI publishes no active list, so an OpenAI ID absent from that page is
   `unknown`, not `active`.
-- Gemini: nine targeted rows from Google's
+- Gemini: ten targeted rows from Google's
   [deprecations page](https://aistudio.google.com/docs/deprecations) and
   [Gemini 4 Argon model page](https://aistudio.google.com/docs/models/gemini-4-argon).
-  Gemini 4 Neon, 3.6 Flash and 3.8 Flash are active. `gemini-4-argon` is
-  deprecated and shuts down on 2026-12-15; its requests then route to
-  `gemini-4-carbon` at Carbon rates, which Google names as the replacement
+  Gemini 4 Neon, `gemini-helium`, 3.6 Flash and 3.8 Flash are active.
+  `gemini-4-argon` is deprecated. Its listed shutdown date, 2026-12-15, has
+  passed; Google's page said that its requests would then route to
+  `gemini-4-carbon` at Carbon rates, and named it as the replacement
   (`gemini-4-neon` is its alternative for faster responses). Google's page
   says shutdown dates are the earliest possible dates and that it announces
   the exact date in advance, so a model can keep serving after its listed

@@ -1785,3 +1785,154 @@ def test_replay_refuses_a_key_beside_provider_sections(
     assert code == 2
     assert "request.provider_options.top_p' is written beside" in error
     assert sent == []
+
+
+def test_a_rate_exactly_at_its_minimum_loads(tmp_path):
+    config = _base()
+    smallest = -int(sys.float_info.max)
+    config["models"][0]["input_cost_per_million"] = smallest
+
+    loaded = load_config(_write(tmp_path, config))
+
+    assert loaded["models"][0]["input_cost_per_million"] == smallest
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"aliases": {"_why": {"note": "kept for the next switch"}}},
+        {"environments": {"_why": {"note": "kept for the next switch"}}},
+        {"environments": {"ci": {"aliases": {"_why": {"note": "kept"}}}}},
+    ],
+    ids=["aliases", "environments", "aliases in an environment"],
+)
+def test_a_note_object_under_aliases_or_environments_is_not_checked(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    extra: dict[str, Any],
+) -> None:
+    # CI sets it, and `gate` then exits 1 for want of a record.
+    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
+    path = _write(tmp_path, {**_base(), **extra})
+
+    load_prepared_config(path)
+    migrate.load_json_object(path)
+    with pytest.raises(SystemExit) as caught:
+        cli("gate", str(path), "--records", str(tmp_path), "--json")
+    assert caught.value.code == 3
+    assert "unknown setting" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("extra", "env", "setting"),
+    [
+        (
+            {"aliases": {"_a": {"model": "m", "typo": 1}}, "models": ["_a"]},
+            None,
+            "aliases._a.typo",
+        ),
+        ({"environments": {"_e": {"typo": 1}}}, "_e", "environments._e.typo"),
+        (
+            {
+                "aliases": {"_a": {"model": "m", "typo": 1}},
+                "environments": {"ci": {"models": ["_a"]}},
+            },
+            "ci",
+            "aliases._a.typo",
+        ),
+    ],
+    ids=["alias", "environment", "alias of the chosen environment"],
+)
+def test_a_used_underscore_alias_or_environment_is_checked(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: dict[str, Any],
+    env: str | None,
+    setting: str,
+) -> None:
+    path = _write(tmp_path, {**_base(), **extra})
+    argv = [str(path), "--dry-run", *(["--env", env] if env else [])]
+
+    code, error = _exit_and_error(argv, capsys)
+
+    assert code == 2
+    assert f"unknown setting '{setting}'" in error
+
+
+@pytest.mark.parametrize(
+    ("environment", "message"),
+    [
+        ({"max_requsts": 0}, "unknown setting 'environments._e.max_requsts'"),
+        ({"max_requests": "0"}, "'environments._e.max_requests' must be"),
+        (5, "'environments._e' must be an object"),
+    ],
+    ids=["misspelt limit", "limit as text", "not an object"],
+)
+def test_a_quick_run_checks_the_underscore_environment_it_names(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    environment: object,
+    message: str,
+) -> None:
+    path = _write(tmp_path, {**_base(), "environments": {"_e": environment}})
+    quick = ["--quick", "hi", "--models", "mock:m", "--no-env-file"]
+
+    code, error = _exit_and_error(
+        [str(path), *quick, "--env", "_e", "--dry-run"], capsys
+    )
+
+    assert code == 2
+    assert message in error
+
+
+def test_migrate_checks_a_used_underscore_alias(tmp_path: Path) -> None:
+    config = _base()
+    config["aliases"] = {"_a": {"model": "m", "typo": 1}}
+    config["models"] = ["_a"]
+
+    with pytest.raises(ValueError, match=r"unknown setting 'aliases\._a\.typo'"):
+        migrate.load_json_object(_write(tmp_path, config))
+
+
+def _prompts(*names: str) -> dict[str, Any]:
+    config = _base()
+    del config["prompt"]
+    config["prompts"] = [{"name": name, "prompt": "hi"} for name in names]
+    return config
+
+
+@pytest.mark.parametrize(
+    ("config", "environment", "message"),
+    [
+        (_prompts("a", "a"), None, "custom prompt names must be unique"),
+        (
+            {
+                **_prompts("a"),
+                "environments": {"ci": {"prompts": _prompts("b", "b")["prompts"]}},
+            },
+            "ci",
+            "duplicate custom prompt names: b",
+        ),
+        (
+            _prompts("numeric-instruction-check"),
+            None,
+            (
+                "custom prompt names collide with built-in profiles: "
+                "numeric-instruction-check"
+            ),
+        ),
+        (
+            _prompts("support", "load"),
+            None,
+            "custom prompt names collide with built-in profiles: load, support",
+        ),
+    ],
+    ids=["file duplicate", "environment duplicate", "built-in name", "alias name"],
+)
+def test_refused_prompt_names_keep_their_text(
+    tmp_path: Path, config: dict[str, Any], environment: str | None, message: str
+) -> None:
+    with pytest.raises(ValueError) as caught:
+        load_prepared_config(_write(tmp_path, config), environment)
+    assert str(caught.value) == message

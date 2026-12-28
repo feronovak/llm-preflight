@@ -182,6 +182,10 @@ def tools() -> list[dict[str, Any]]:
             "estimated_cost_usd": _NULLABLE_NUMBER,
             "maximum_estimated_cost_usd": _NULLABLE_NUMBER,
             "budget_limits": _OBJECT,
+            "unknown_cost_reason": {
+                "type": "string",
+                "description": "Why the cost is unknown; absent when the cost is known or only a price is missing.",
+            },
             "pricing_ledger": _ARRAY,
             "pricing_fingerprint": _STRING,
             "pricing_warnings": _ARRAY,
@@ -204,7 +208,13 @@ def tools() -> list[dict[str, Any]]:
     )
     diff_output = _output_schema(
         "Comparison of two saved local result artifacts.",
-        {"ok": _BOOLEAN, "models": _ARRAY},
+        {
+            "ok": _BOOLEAN,
+            "models": _ARRAY,
+            "comparability": _STRING,
+            "cost_comparability": _STRING,
+            "warnings": _ARRAY,
+        },
     )
     record_results = {"enum": ["PASSED", "WARNED", "FAILED", None]}
     verify_output = _output_schema(

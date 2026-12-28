@@ -4469,3 +4469,136 @@ def test_attest_reads_catalog_tiers_as_catalog(monkeypatch, capsys, tmp_path):
     record = _priced_record(monkeypatch, capsys, tmp_path, _ledger(model))
 
     assert _price_sources(record) == [("acme/long", "catalog")]
+
+
+class _AnsweringClient:
+    model = {"base_url": "https://example.test/v1"}  # noqa: RUF012
+
+    def run(self, prompt, options):
+        return {
+            "ok": True,
+            "latency_seconds": 1,
+            "input_tokens": 10,
+            "output_tokens": 2,
+            "response_chars": 2,
+            "response": "{}",
+            "error": None,
+            "observed_model": OBSERVED,
+        }
+
+
+@pytest.mark.parametrize(
+    ("repetitions", "selection", "digest"),
+    [
+        (
+            5,
+            None,
+            "22c6e172ac55da4645d50da7ab92d24d094e277b4796370fc35c08ed1e8828b7",  # pragma: allowlist secret
+        ),
+        (
+            1,
+            {"tests": "a,b", "environment": "ci", "smoke": True},
+            "3aeef5637f1c402b25848a0cb2b4eada8102ffe520506e6630c87ec482c50435",  # pragma: allowlist secret
+        ),
+    ],
+    ids=["no-flags", "tests-environment-smoke"],
+)
+def test_selection_digest_is_pinned(
+    monkeypatch, tmp_path, repetitions, selection, digest
+):
+    monkeypatch.setattr(
+        runner, "create_client", lambda model, timeout: _AnsweringClient()
+    )
+    config = load_config(_config(tmp_path, {**CONFIG, "repetitions": repetitions}))
+
+    result = runner.run_benchmark(config, selection=selection)
+
+    assert result["selection_sha256"] == digest
+
+
+# Key-like names are stored redacted; the others are not ASCII.
+NAMED_CONFIG = {
+    "validation": {"json_object": True},
+    "prompts": [{"name": "sk-SK", "prompt": "Answer in žltá."}],
+    "models": [{"provider": "openai", "model": "gpt-4.1-mini"}],
+    "environments": {"sk-žltá": {"repetitions": 1}},
+}
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ("--env", "sk-žltá", "--smoke", "--prompt", "sk-SK"),
+        ("--env", "sk-žltá", "--smoke", "--tests", "sk-SK"),
+        ("--env", "sk-žltá", "--smoke", "--migration-check"),
+    ],
+    ids=["prompt", "tests", "migration-check"],
+)
+def test_attest_records_the_selection_the_run_hashed(
+    monkeypatch, capsys, tmp_path, flags
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        runner, "create_client", lambda model, timeout: _AnsweringClient()
+    )
+    config = _config(tmp_path, NAMED_CONFIG)
+    _run(monkeypatch, capsys, config, *flags, "--output-dir", "saved")
+    (path,) = (tmp_path / "saved").glob("*.json")
+    result = json.loads(path.read_text())
+
+    code, _, err = _run(monkeypatch, capsys, "attest", path, "--config", config)
+
+    assert code == 0, err
+    (record,) = (tmp_path / "saved").glob("*.preflight.json")
+    evidence = _evidence(json.loads(record.read_text()))
+    stored = result["selection"]
+    assert evidence["selectionSha256"] == result["selection_sha256"]
+    assert list(evidence["selection"].items()) == [
+        ("prompt", stored["prompt"]),
+        ("tests", stored["tests"]),
+        ("environment", stored["environment"]),
+        ("migrationCheck", stored["migration_check"]),
+        ("smoke", True),
+        ("repetitions", 1),
+    ]
+    assert "sk-žltá" not in record.read_text()
+
+
+def test_attest_refuses_a_result_whose_selection_is_not_an_object(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    path = _result(tmp_path, _config(tmp_path))
+    path.write_text(json.dumps({**json.loads(path.read_text()), "selection": "json"}))
+
+    code, _, err = _run(monkeypatch, capsys, "attest", path)
+
+    assert code == 2
+    assert "carries a malformed selection" in err
+    assert not list(path.parent.glob("*.preflight.json"))
+
+
+@pytest.mark.parametrize(
+    ("count", "text"), [(0, "0 repetitions"), (1, "1 repetition"), (2, "2 repetitions")]
+)
+def test_selection_depth_counts_repetitions(count, text):
+    selection = {"repetitions": count}
+    assert attestation._with_depth(selection) == f"a default run ({text} per prompt)"
+
+
+@pytest.mark.parametrize(
+    ("count", "text"),
+    [(0, "0 blocking warnings"), (1, "1 blocking warning"), (2, "2 blocking warnings")],
+)
+def test_inconclusive_record_counts_blocking_warnings(count, text):
+    newest = {"blocking_warnings": count, "path": "run.preflight.json"}
+    why, _ = attestation._explain_inconclusive_record(newest, None)
+    assert f"the run was inconclusive with {text}, and" in why
+
+
+@pytest.mark.parametrize(
+    ("days", "text"),
+    [(0, "checked today"), (1, "1 day old"), (2, "2 days old")],
+)
+def test_record_age_counts_days(days, text):
+    assert attestation._age(days) == text

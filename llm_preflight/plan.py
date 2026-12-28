@@ -40,6 +40,7 @@ from .pricing import (
     cache_writes_unread,
     estimate_sample_cost,
     hours_unread,
+    inference_geo_unpriced,
     is_bedrock_ergo,
     owner_price_warnings,
     pricing_coverage_report,
@@ -51,7 +52,7 @@ from .pricing import (
     valid_token_count,
 )
 from .providers import bedrock_region, require_supported_providers
-from .redaction import mask_base_url, without_credentials
+from .redaction import mask_base_url, without_credentials, without_private_fields
 from .retirements import output_fields, retirement_report, unique_next_commands
 from .runner import profile_request_breakdown, profile_requests
 
@@ -178,6 +179,10 @@ def dry_run_plan(
         "save_responses": config.get("save_responses", False),
         "stop_on": config.get("stop_on", "none"),
     }
+    if plan["maximum_estimated_cost_usd"] is None:
+        reason = _unknown_maximum_reason(budget_config, models, today)
+        if reason:
+            plan["unknown_cost_reason"] = reason
     if pricing_evidence:
         plan["pricing_ledger"] = budget["pricing_ledger"]
         plan["pricing_fingerprint"] = budget["pricing_fingerprint"]
@@ -222,6 +227,13 @@ def dry_run_output(plan: Plan, today: date | None = None) -> Plan:
         }
     if "pricing_coverage" in plan:
         output["pricing_coverage"] = annotate_coverage(plan["pricing_coverage"], today)
+    images = plan.get("request", {}).get("input_images")
+    if images:
+        # Only this list: elsewhere in the request a `_` key is the user's note.
+        output["request"] = {
+            **plan["request"],
+            "input_images": without_private_fields(images),
+        }
     if "models" in output:
         output["models"] = [
             {**row, "base_url": mask_base_url(row["base_url"])}
@@ -427,6 +439,9 @@ def _unknown_cost_settings(
     if not (is_output_limit(limit) and valid_token_count(limit)):
         legacy = "max_tokens" in options and "max_output_tokens" not in options
         settings.append(f"request.{'max_tokens' if legacy else 'max_output_tokens'}")
+    geo = requested_inference_geo(model, options)
+    if geo and inference_geo_unpriced(geo, model):
+        settings.append("request.provider_options.inference_geo")
     return settings + unseen_cost_settings(model, options, today)
 
 
@@ -682,6 +697,18 @@ def _cap(key: str, value: Any, kind: type[int | float]) -> Any:
     return number
 
 
+def _unknown_maximum_reason(
+    config: dict[str, Any], models: list[dict[str, Any]], today: date | None
+) -> str | None:
+    """Why the maximum cost is unknown; None when only a price is missing."""
+    return (
+        unknown_cost_reason(config, models, today)
+        or _unread_hours_reason(models)
+        or _unread_cache_write_reason(models)
+        or _unread_prompt_size_reason(config, models, today)
+    )
+
+
 def budget_limits(
     config: dict[str, Any],
     budget: dict[str, Any],
@@ -717,11 +744,7 @@ def budget_limits(
                 models if models is not None else resolve_models(config, today=today)
             )
             reason = (
-                unknown_cost_reason(config, priced, today)
-                or _unread_hours_reason(priced)
-                or _unread_cache_write_reason(priced)
-                or _unread_prompt_size_reason(config, priced, today)
-                or "pricing is unknown"
+                _unknown_maximum_reason(config, priced, today) or "pricing is unknown"
             )
             violations.append(f"{reason}; cannot enforce max_estimated_cost_usd")
         elif cost > cost_cap:

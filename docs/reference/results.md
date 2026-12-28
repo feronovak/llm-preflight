@@ -84,7 +84,19 @@ incomplete pricing under `require_current_pricing`, possible requests above
 above the cap. With a violation, `--dry-run` prints the plan, then exits 2 with
 the first one's message, and writes no approval receipt; the MCP
 `dry_run_plan` tool returns the plan with `ok: false`. `budget_limits` is part of the plan an approval
-receipt hashes. The plan's `pricing_warnings` list also carries `owner_price_ignored`, one entry per model whose owner price field the bundled official snapshot replaced (the same warning appears in `--doctor`); a saved run result's `pricing_warnings` does not.
+receipt hashes.
+
+`unknown_cost_reason` is a string that names what leaves the cost unknown, such
+as a setting (`request.provider_options.service_tier`) or a saved price that
+does not say what cache writes cost. It is present only when
+`maximum_estimated_cost_usd` is `null` and a cause is known, with or without a
+cost limit; when only a price is missing the key is absent. An approval receipt
+does not hash it, so receipts recorded before the key existed still match. The
+hash does not include a prompt's own `request`, so a receipt notices a setting
+there only when it changes something else in the plan, such as a cost figure or
+a limit violation.
+
+The plan's `pricing_warnings` list also carries `owner_price_ignored`, one entry per model whose owner price field the bundled official snapshot replaced (the same warning appears in `--doctor`); a saved run result's `pricing_warnings` does not.
 
 Each `models[].base_url` in this JSON prints
 only scheme and host[:port]. A path, query, userinfo or `;` parameter prints as
@@ -187,7 +199,7 @@ entry that holds it and did not run in the saved run, also when `--prompt` or
 | `models` | One result object per attempted model, in run order. |
 | `total_input_tokens`, `total_output_tokens`, `total_estimated_cost_usd` | Reported token subtotals including warmups. Total cost is `null` whenever any represented request lacks usable usage or pricing. |
 | `priced_cost_usd`, `cost_confidence`, `unpriced_models` | Known cost subtotal (`null` if none is known), coverage (`complete`, `partial`, or `unknown`), and models with missing usable prices. Missing usage alone does not make a model unpriced. |
-| `cost_coverage` | Additive counts across measured and warmup samples: `known_requests`, `missing_usage_requests`, `missing_price_requests`, and `unobserved_retry_requests`. Missing usage includes malformed counts. A request for a service tier that is not priced has `unpriced_tier: true` on its sample and counts in `missing_price_requests`; a summary with such requests also counts them in `unpriced_tier_requests`. A request that used [hosted search or a tool the provider runs](../guides/pricing-and-safety.md#fair-comparisons-and-retries) has `unpriced_hosted_tool: true` and is counted the same way, in `unpriced_hosted_tool_requests`. A request that asked for a longer cache lifetime than its [write rate](../guides/pricing-and-safety.md#pricing-confidence) covers, and did not report zero written tokens, has `unpriced_cache_lifetime: true` and is counted the same way, in `unpriced_cache_lifetime_requests`. A Qwen request that asked for a cache write and got no write count has `unreported_cache_write: true` on its sample; where that leaves the cost unknown (see [pricing confidence](../guides/pricing-and-safety.md#pricing-confidence)), it counts in `missing_price_requests` and `unreported_cache_write_requests`. The two missing-evidence counts can overlap on one request. Retry attempts have no retained usage and prevent a complete total; known final-response cost remains in the subtotal. |
+| `cost_coverage` | Additive counts across measured and warmup samples: `known_requests`, `missing_usage_requests`, `missing_price_requests`, and `unobserved_retry_requests`. Missing usage includes malformed counts. A request for a service tier that is not priced has `unpriced_tier: true` on its sample and counts in `missing_price_requests`; a summary with such requests also counts them in `unpriced_tier_requests`. A request that used [hosted search or a tool the provider runs](../guides/pricing-and-safety.md#fair-comparisons-and-retries) has `unpriced_hosted_tool: true` and is counted the same way, in `unpriced_hosted_tool_requests`. A request that asked for a longer cache lifetime than its [write rate](../guides/pricing-and-safety.md#pricing-confidence) covers, and did not report zero written tokens, has `unpriced_cache_lifetime: true` and is counted the same way, in `unpriced_cache_lifetime_requests`. A Qwen request that asked for a cache write and got no write count has `unreported_cache_write: true` on its sample; where that leaves the cost unknown (see [pricing confidence](../guides/pricing-and-safety.md#pricing-confidence)), it counts in `missing_price_requests` and `unreported_cache_write_requests`. A GPT-5.6 or later reply with no write count, to a request that could write, has `possible_cache_write: true` on its sample; [pricing confidence](../guides/pricing-and-safety.md#pricing-confidence) says how it is priced. The two missing-evidence counts can overlap on one request. Retry attempts have no retained usage and prevent a complete total; known final-response cost remains in the subtotal. |
 | `usage_coverage` | Counts of requests reporting usable `input_tokens` and `output_tokens`, separately. Compare each with the sum of measured and warmup request counts before treating its token subtotal as complete. |
 | `pricing_warnings` | Pricing freshness or availability warnings. |
 | `pricing_coverage` | Coverage for every selected direct model and OpenRouter route, including `priced`, `undated`, `stale`, or `unknown` status, source, source URL, as-of date, stable warning code, remediation, and whether a mock fixture is pricing-exempt. The summary separates all `selected` rows from `billable` rows and `exempt` mock fixtures, so `priced` never counts a mock. `ok` is false for stale or unknown pricing; `enforcement_ok` additionally becomes false for undated pricing when `require_current_pricing` is enabled. It is the paid-run gate under that setting. `--pricing-check` exits on it only with `require_current_pricing` or `--require-fresh-data`; otherwise a stale bundled or models data file price leaves `enforcement_ok` false and exits 0. |
@@ -260,14 +272,20 @@ Missing or invalid input/output counts make cost unavailable; an explicitly
 reported invalid cache read/write count, or a combined cache count above total
 input, also makes it unavailable. Reported writes need a known write price.
 Missing optional cache
-counts use the ordinary uncached rate, except a missing Qwen
+counts use the ordinary uncached rate, except a missing GPT-5.6 or later
+[write count](../guides/pricing-and-safety.md#pricing-confidence) with a bundled
+or overlay price, a missing Qwen
 [write count](../guides/pricing-and-safety.md#pricing-confidence) after the
 request asked for a write, which can leave the cost unknown, and a missing
 Amazon Ergo [write count](../guides/native-providers.md#amazon-bedrock) on
 `bedrock`: with a bundled or overlay price, uncached input then costs the write
 rate, or the cost is unknown. Gemini requires a reported candidate
 count and adds a valid reported reasoning count; an omitted optional reasoning
-count adds nothing.
+count adds nothing. On `provider: xai`, `total_tokens` decides for each reply:
+when it equals input plus output, the output count already holds the reasoning;
+when it equals input plus output plus reasoning, the reasoning count is added to
+`output_tokens`. A reply with no total and no reasoning count keeps its output
+count. Any other combination leaves the output count unknown.
 
 A billable run that passes its output contract but lacks complete cost evidence
 is `inconclusive`. Request or contract failures retain their failure verdict
@@ -364,6 +382,17 @@ regression. Removed models come first in `models`, in the order of the baseline'
 model failed: `ok` is then `false` and `warnings` says so. When no model is in
 both results, `warnings` holds `nothing was compared: no model is in both
 results` and `ok` is `false`.
+
+A current result whose own decision is `inconclusive` is not `ok` either:
+`warnings` holds `the current result's own decision is inconclusive`, and `--ci`
+exits 3 when nothing else is wrong, or 1 when something above also applies. A
+`decision` that is not an object, or holds no known `state`, counts as
+`inconclusive`. A result without a `decision` key, from an older version, is
+compared on its metrics alone. A mock-only run is always `inconclusive`.
+
+`NaN`, an infinite number or one too large for a float in `success_rate`,
+`valid_output_rate`, `estimated_cost_usd` or `latency_seconds.p95`, in either
+file, is refused: exit 2, or a tool error over MCP, and nothing is compared.
 
 ## Source audit JSON
 

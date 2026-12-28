@@ -1141,3 +1141,46 @@ def test_a_path_is_masked_once_for_all_its_references(tmp_path, monkeypatch, cap
 
     assert len(json.loads(out)["references"]) > 1
     assert sorted(masked) == sorted([str(tmp_path), "app.py"])
+
+
+@pytest.mark.parametrize(
+    ("recorded", "status"), [("retired", "retired"), ("deprecated", "retiring")]
+)
+def test_a_priced_model_that_is_going_away_is_a_finding(
+    tmp_path, monkeypatch, recorded, status
+):
+    row = {
+        "status": recorded,
+        "date": "2027-06-01",
+        "as_of": TODAY.isoformat(),
+        "source_url": "https://example.com/models",
+    }
+    monkeypatch.setitem(retirements.PUBLIC_RETIREMENTS, ("openai", "gpt-5.4-mini"), row)
+    (tmp_path / "app.py").write_text('model = "gpt-5.4-mini"\n')
+
+    report = audit_source(tmp_path, today=TODAY)
+
+    (reference,) = report["references"]
+    assert reference["status"] == "pricing_known"
+    assert reference["retirement"]["status"] == status
+    assert report["findings"] == [reference]
+
+
+def test_git_paths_outside_the_folder_are_not_read(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "app.py").write_text('model = "gpt-5.4-mini"\n')
+    (tmp_path / "outside.py").write_text('model = "gpt-5.4-mini"\n')
+    listed = f"app.py\0../outside.py\0{tmp_path / 'outside.py'}\0"
+
+    def run_git(path, *arguments, **kwargs):
+        output = listed if "--cached" in arguments else ""
+        if "--show-prefix" in arguments:
+            output = "\n"
+        return subprocess.CompletedProcess(arguments, 0, output, "")
+
+    monkeypatch.setattr("llm_preflight.scan.files.run_git", run_git)
+
+    report = audit_source(root, today=TODAY)
+
+    assert [item["path"] for item in report["references"]] == ["app.py"]

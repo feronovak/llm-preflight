@@ -355,13 +355,17 @@ def test_frontier_candidates_include_current_flagships_and_are_priced(
 
     from llm_preflight.pricing import pricing_coverage_report, resolve_pricing
 
-    candidates = json.loads(Path("examples/frontier-candidates.json").read_text())
+    candidates = [
+        model
+        for name in ("frontier-candidates", "xai-candidates")
+        for model in json.loads(Path(f"examples/{name}.json").read_text())["models"]
+    ]
     report = pricing_coverage_report(
-        resolve_pricing(candidates["models"])["models"],
+        resolve_pricing(candidates)["models"],
         require_current_pricing=True,
     )
-    by_provider = Counter(model["provider"] for model in candidates["models"])
-    ids = {model["model"] for model in candidates["models"]}
+    by_provider = Counter(model["provider"] for model in candidates)
+    ids = {model["model"] for model in candidates}
 
     assert by_provider["openai"] >= 3
     assert by_provider["anthropic"] >= 3
@@ -555,6 +559,13 @@ def test_source_distribution_manifest_keeps_only_public_release_material():
     assert "legacy-pypi-shim" not in manifest
 
 
+def test_starter_workflow_baseline_step_accepts_an_inconclusive_comparison():
+    workflow = Path("examples/github-actions/preflight.yml").read_text()
+    step = workflow.split("- name: Compare a baseline")[1].split("- name:")[0]
+
+    assert 'test "$status" -eq 0 || test "$status" -eq 3\n' in step
+
+
 def test_first_run_starters_and_github_workflow_are_safe_and_documented():
     mock = json.loads(Path("examples/starter/mock-benchmark.json").read_text())
     assert mock["models"][0]["provider"] == "mock"
@@ -669,6 +680,7 @@ def test_release_build_runs_the_real_clock_freshness_gate_before_building():
         "approved-smoke",
         "cross-provider-run",
         "frontier-candidates",
+        "xai-candidates",
         "flagship-comparison",
         "gpt-6.1-sol-comparison",
         "anthropic-5.5-comparison",
@@ -778,3 +790,12 @@ def test_platform_classifiers_match_lock_support():
     assert "Operating System :: POSIX :: Linux" in pyproject
     assert "Operating System :: MacOS" in pyproject
     assert "Linux and macOS" in Path("README.md").read_text()
+
+
+def test_the_shipped_example_config_plans(monkeypatch, capsys):
+    example = Path(__file__).parents[1] / "benchmark.example.json"
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(example), "--dry-run"])
+
+    cli.main()
+
+    assert "Traceback" not in capsys.readouterr().err

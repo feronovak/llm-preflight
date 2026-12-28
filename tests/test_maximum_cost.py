@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp, pricing
+from llm_preflight import cli, mcp, pricing, reporting
 from llm_preflight.catalog import discover_models, resolve_models
 from llm_preflight.client import (
     PROVIDER_DEFAULTS,
@@ -20,6 +20,7 @@ from llm_preflight.client import (
 from llm_preflight.config import load_config
 from llm_preflight.plan import (
     check_budget,
+    dry_run_plan,
     estimate_budget,
     estimate_prompt_tokens,
 )
@@ -32,6 +33,13 @@ from llm_preflight.pricing import (
 
 # One dollar per input or output token, so a cost reads as a token count.
 PER_TOKEN = 1_000_000
+
+# The one xAI model that does not reason, so its cost has a maximum.
+XAI_MODEL = "grok-4.20-0309-non-reasoning"
+
+
+def _model_for(provider, other):
+    return {"model": XAI_MODEL if provider == "xai" else other}
 
 
 def _config(request, prompt="hello", *, output_rate=PER_TOKEN, **model):
@@ -112,7 +120,11 @@ BASE_URLS = {
     ],
 )
 def test_estimate_and_request_use_one_limit(route, request_options, sent):
-    model = {**PROVIDER_DEFAULTS[route["provider"]], **route, "model": "some-model"}
+    model = {
+        **PROVIDER_DEFAULTS[route["provider"]],
+        **route,
+        **_model_for(route["provider"], "some-model"),
+    }
     model["base_url"] = BASE_URLS.get(
         route["provider"], model.get("base_url", "https://llm.example.test/v1")
     )
@@ -303,6 +315,7 @@ def test_maximum_covers_recorded_provider_input(provider):
         output_rate=0,
         provider=provider,
         base_url=PROVIDER_DEFAULTS[provider]["base_url"],
+        **_model_for(provider, "priced-model"),
     )
 
     allowance = estimate_budget(config)["maximum_estimated_cost_usd"]
@@ -526,7 +539,11 @@ def test_openrouter_allows_for_what_the_models_author_adds(model_id, author):
         model=model_id,
         base_url=PROVIDER_DEFAULTS["openrouter"]["base_url"],
     )
-    direct = allowance(provider=author, base_url=PROVIDER_DEFAULTS[author]["base_url"])
+    direct = allowance(
+        provider=author,
+        base_url=PROVIDER_DEFAULTS[author]["base_url"],
+        **_model_for(author, "priced-model"),
+    )
 
     assert routed == direct
 
@@ -815,6 +832,7 @@ def test_maximum_allows_for_what_each_provider_adds(provider, allowance):
         output_rate=0,
         provider=provider,
         base_url=base_url,
+        **_model_for(provider, "priced-model"),
     )
 
     budget = estimate_budget(config)
@@ -837,7 +855,7 @@ def _route_model(route):
     model = {
         **PROVIDER_DEFAULTS.get(route["provider"], {}),
         **route,
-        "model": "some-model",
+        **_model_for(route["provider"], "some-model"),
     }
     model["base_url"] = BASE_URLS.get(
         route["provider"], model.get("base_url", "https://llm.example.test/v1")
@@ -1971,3 +1989,251 @@ def test_saved_price_that_is_not_time_priced_stays_known(extra):
 
     assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
     assert estimate_sample_cost({"input_tokens": 1, "output_tokens": 0}, saved) == 1
+
+
+def _refusal_and_reason(config, profile=None):
+    plan = dry_run_plan(config, profile)
+    return plan["budget_limits"]["violations"], plan.get("unknown_cost_reason")
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        _config({"provider_options": {"service_tier": "flex"}}),
+        _config({"max_output_tokens": None}),
+        _config({}, model="vendor/model:online", provider="openrouter"),
+        _config({}, model="openai/long", pricing_metadata={"source": "live catalog"}),
+    ],
+    ids=["flex", "null-limit", "online", "saved-price-without-write-rate"],
+)
+def test_dry_run_reason_matches_the_refusal(config):
+    violations, reason = _refusal_and_reason(config)
+
+    assert reason is not None
+    assert violations == [f"{reason}; cannot enforce max_estimated_cost_usd"]
+
+
+def test_dry_run_reason_covers_a_setting_in_the_selected_profile():
+    config = _config({})
+    del config["prompt"]
+    config["prompts"] = [{"name": "flex", "prompt": "hi"}]
+    config["profiles"] = ["flex"]
+    config["prompts"][0]["request"] = {"provider_options": {"service_tier": "flex"}}
+
+    _, reason = _refusal_and_reason(config)
+
+    assert reason is not None
+    assert "request.provider_options.service_tier" in reason
+
+
+def _geo_config(geo, **model):
+    config = _config({"provider_options": {"inference_geo": geo}})
+    config["models"] = [{"provider": "anthropic", "model": "claude-opus-5-6", **model}]
+    return config
+
+
+def test_dry_run_names_an_inference_geo_without_a_price():
+    config = _geo_config("eu")
+    reason = "the cost is unknown because of request.provider_options.inference_geo"
+
+    violations, named = _refusal_and_reason(config)
+    del config["max_estimated_cost_usd"]
+    text = reporting.format_dry_run_plan(dry_run_plan(config))
+
+    assert named == reason
+    assert violations == [f"{reason}; cannot enforce max_estimated_cost_usd"]
+    assert f"Cost: unavailable; {reason}" in text.splitlines()
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        _geo_config("us"),
+        _geo_config("global"),
+        _geo_config(""),
+        _geo_config("eu", input_cost_per_million=1, output_cost_per_million=1),
+    ],
+    ids=["us", "global", "empty", "owner-price"],
+)
+def test_a_priced_inference_geo_keeps_the_cost_known(config):
+    plan = dry_run_plan(config)
+
+    assert plan["maximum_estimated_cost_usd"] is not None
+    assert "unknown_cost_reason" not in plan
+
+
+def test_dry_run_keeps_the_reason_when_only_the_maximum_is_unknown():
+    config = _config({"max_output_tokens": 1}, "word " * 8000)
+    del config["max_estimated_cost_usd"]
+    config["models"] = [_saved_openrouter()]
+
+    plan = dry_run_plan(config)
+
+    assert plan["estimated_cost_usd"] is not None
+    assert plan["maximum_estimated_cost_usd"] is None
+    assert plan["unknown_cost_reason"].startswith("the cost of model 'vendor/long'")
+    (line,) = [
+        x
+        for x in reporting.format_dry_run_plan(plan).splitlines()
+        if x.startswith("Cost:")
+    ]
+    assert line.endswith(" nominal")
+
+
+def _xai(model_id, request=None, **model):
+    return _config(
+        {"max_output_tokens": 1, **(request or {})},
+        provider="xai",
+        model=model_id,
+        base_url=PROVIDER_DEFAULTS["xai"]["base_url"],
+        **model,
+    )
+
+
+def _effort_none(adapter):
+    if adapter:
+        return {"provider_options": {"reasoning": {"effort": "none"}}}
+    return {"provider_options": {"reasoning_effort": "none"}}
+
+
+@pytest.mark.parametrize("adapter", [{}, {"adapter": "openai_responses"}])
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "grok-4.7",
+        "grok-4.3",
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-multi-agent-0309",
+        "grok-unlisted",
+    ],
+)
+def test_xai_reasoning_model_has_no_maximum_cost(model_id, adapter):
+    config = _xai(model_id, **adapter)
+
+    _assert_cost_unknown(config)
+    with pytest.raises(ValueError, match=rf"reasoning of xAI model '{model_id}'"):
+        check_budget(config)
+
+
+@pytest.mark.parametrize(
+    "model_id,request_options,adapter",
+    [
+        ("grok-4.20-0309-non-reasoning", {}, {}),
+        (
+            "grok-4.20-0309-non-reasoning",
+            {},
+            {"adapter": "openai_responses"},
+        ),
+        ("grok-4.3", _effort_none(None), {}),
+        ("grok-4.3", _effort_none("responses"), {"adapter": "openai_responses"}),
+    ],
+)
+def test_xai_with_reasoning_off_keeps_its_maximum(model_id, request_options, adapter):
+    budget = check_budget(_xai(model_id, request_options, **adapter))
+
+    assert budget["maximum_estimated_cost_usd"] is not None
+
+
+@pytest.mark.parametrize(
+    "model_id,request_options,adapter",
+    [
+        # Only grok-4.3 accepts "none"; the others answer it with HTTP 400.
+        ("grok-4.7", _effort_none(None), {}),
+        ("grok-4.3", {"provider_options": {"reasoning_effort": "low"}}, {}),
+        # Each route reads its own spelling.
+        ("grok-4.3", _effort_none("responses"), {}),
+        ("grok-4.3", _effort_none(None), {"adapter": "openai_responses"}),
+    ],
+)
+def test_xai_effort_that_does_not_turn_reasoning_off(
+    model_id, request_options, adapter
+):
+    _assert_cost_unknown(_xai(model_id, request_options, **adapter))
+
+
+@pytest.mark.parametrize("surface", ["cli", "mcp"])
+def test_cost_limit_refuses_xai_reasoning_and_sends_nothing(
+    tmp_path, monkeypatch, capsys, surface
+):
+    sent = []
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *a, **k: sent.append(1)
+    )
+    monkeypatch.setenv("XAI_API_KEY", "test")
+    monkeypatch.chdir(tmp_path)
+    config = {
+        "prompt": "hello",
+        "max_estimated_cost_usd": 1,
+        "models": [{"provider": "xai", "model": "grok-4.7"}],
+    }
+    Path("preflight.json").write_text(json.dumps(config))
+
+    if surface == "cli":
+        monkeypatch.setattr(
+            "sys.argv", ["llm-preflight", "preflight.json", "--no-env-file"]
+        )
+        with pytest.raises(SystemExit) as exit_:
+            cli.main()
+        assert exit_.value.code == 2
+        message = capsys.readouterr().err
+    else:
+        arguments = {"config": "preflight.json", "confirm_paid_run": True}
+        params = {"name": "run_preflight", "arguments": arguments}
+        response = mcp._response(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+            tmp_path,
+        )
+        message = json.dumps(response).replace("\\'", "'")
+
+    assert "reasoning of xAI model 'grok-4.7'" in message
+    assert sent == []
+
+
+def _init_xai(tmp_path, monkeypatch, capsys, model_id):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            *("llm-preflight", "init", "grok.json", "--template", "provider"),
+            *("--provider", "xai", "--model", model_id, "--api-key-env", "XAI_KEY"),
+        ],
+    )
+    cli.main()
+    return capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "model_id,fix",
+    [
+        ("grok-4.7", "Remove max_estimated_cost_usd from this starter."),
+        (
+            "grok-4.3",
+            (
+                "Remove max_estimated_cost_usd from this starter, or set "
+                'reasoning_effort "none" in request.provider_options.'
+            ),
+        ),
+    ],
+)
+def test_init_warns_that_its_cost_limit_refuses_xai_reasoning(
+    tmp_path, monkeypatch, capsys, model_id, fix
+):
+    err = _init_xai(tmp_path, monkeypatch, capsys, model_id)
+
+    assert err == (
+        "Warning: the cost limit in this starter refuses it: "
+        f"xai:{model_id} bills reasoning beyond any output limit. {fix}\n"
+    )
+
+
+def test_init_does_not_warn_for_an_xai_model_that_does_not_reason(
+    tmp_path, monkeypatch, capsys
+):
+    assert _init_xai(tmp_path, monkeypatch, capsys, XAI_MODEL) == ""
+
+
+def test_xai_responses_effort_none_allows_other_reasoning_settings():
+    options = {"reasoning": {"effort": "none", "summary": "auto"}}
+    config = _xai("grok-4.3", {"provider_options": options}, adapter="openai_responses")
+
+    assert check_budget(config)["maximum_estimated_cost_usd"] is not None

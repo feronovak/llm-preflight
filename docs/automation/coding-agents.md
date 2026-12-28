@@ -204,7 +204,9 @@ each model's id, base URL and mock response. It does not cover the prompt body, 
 in the plan. Printed plans stay redacted. No CLI or MCP command accepts the
 receipt as paid-run authorization; the user must still explicitly authorize a
 live run. `migrate --run` is the one command that requires a recorded receipt first, and it
-still only runs because you passed `--run`.
+still only runs because you passed `--run`. A receipt is unsigned and reusable
+until it expires: a record of a review,
+[not an authorisation control](change-plans.md#what-a-receipt-does-not-protect).
 
 The example below expires one hour from now; choose a duration matching the
 reviewed plan. The timestamp is computed, not a historical date to copy.
@@ -291,7 +293,8 @@ llm-preflight --diff baseline.json current.json --json --ci > comparison.json
 
 The comparison gate uses fixed default thresholds. Missing validation evidence, a model removed from the current run,
 no model in both results or a current result whose own decision is `fail` fails
-the comparison. Keep catalog discovery and new-model approval separate
+the comparison. An `inconclusive` current result is not a pass either: with
+nothing else wrong, the command exits 3. Keep catalog discovery and new-model approval separate
 from a benchmark gate; discovery is not compatibility evidence, and a passing
 run is not approval unless a user explicitly records it.
 

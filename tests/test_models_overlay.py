@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import shlex
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, clock, mcp, model_data, pricing, retirements
+from llm_preflight import cli, clock, mcp, model_data, pricing, reporting, retirements
 from llm_preflight import compare as comparison
 from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
@@ -2124,10 +2125,12 @@ def _on(monkeypatch, day):
     monkeypatch.setattr(clock, "today_utc", lambda: day)
 
 
-def _overlaid(project, provider, model, row):
+def _overlaid(project, provider, model, row, **extra):
     path = _overlay(project, prices={provider: {model: row}})
     with model_data.applied(model_data.find_overlay(path)):
-        return pricing.apply_public_pricing({"provider": provider, "model": model})
+        return pricing.apply_public_pricing(
+            {"provider": provider, "model": model, **extra}
+        )
 
 
 def _capped(project, model):
@@ -2419,3 +2422,139 @@ def test_overlay_nova_reply_ignores_an_unreported_write_count(project):
     priced, _, _ = _overlay_reply_cost(project, "amazon.nova-pro-v1:0", row)
 
     assert priced == pytest.approx(0.007)
+
+
+def test_expiry_notice_does_not_name_an_overlay_that_is_not_the_oldest(
+    project, monkeypatch, capsys
+):
+    bundled = retirements.PUBLIC_RETIREMENTS[("anthropic", "claude-fable-5-2")]
+    today = date.fromisoformat(bundled["as_of"]) + timedelta(days=28)
+    monkeypatch.setattr(clock, "today_utc", lambda: today)
+    _overlay(
+        project,
+        retirements={"openai": {"my-model": _retirement(as_of=today.isoformat())}},
+    )
+    config = _config(
+        project, _model("claude-fable-5-2", "anthropic"), _model("my-model")
+    )
+
+    _, out, _ = _run(monkeypatch, capsys, config, "--dry-run")
+
+    assert "The bundled retirement rows for these models are valid until" in out
+
+
+# --- GPT-5.6 and later: a reply that reports no write count ----------------------
+
+_GPT_REPLY = {"input_tokens": 2000, "output_tokens": 100, "possible_cache_write": True}
+
+
+@pytest.mark.parametrize(
+    ("rates", "cost"),
+    [
+        ({"cache_write_input_cost_per_million": 8.75}, 0.0184),
+        ({"cache_write_input_cost_per_million": 5.0}, 0.0149),
+        ({"cache_write_input_cost_per_million": None}, None),
+        ({}, None),
+        (
+            {"pricing_tiers": [_price_tier(cache_write_input_cost_per_million=8.75)]},
+            0.0177,
+        ),
+    ],
+    ids=["rate", "rate below input", "null rate", "no rate", "rate in a tier"],
+)
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [
+        ("openai", "gpt-6.9-sol"),
+        ("openrouter", "openai/gpt-6.9-sol"),
+        ("bedrock", "us.openai.gpt-6.9-sol"),
+    ],
+)
+def test_overlay_gpt_reply_without_a_write_count(project, provider, model, rates, cost):
+    route = {"base_url": _RUNTIME} if provider == "bedrock" else {}
+    priced = _overlaid(project, provider, model, _price(**rates), **route)
+
+    assert pricing.estimate_sample_cost(_GPT_REPLY, priced) == (
+        cost and pytest.approx(cost)
+    )
+
+
+def test_overlay_claude_reply_is_not_priced_as_a_gpt_write(project):
+    priced = _overlaid(
+        project,
+        "openrouter",
+        "anthropic/claude-next",
+        _price(cache_write_input_cost_per_million=8.75),
+    )
+    sample = {k: v for k, v in _GPT_REPLY.items() if k != "possible_cache_write"}
+
+    assert pricing.estimate_sample_cost(sample, priced) == pytest.approx(0.0149)
+
+
+def test_gpt_run_under_a_cost_limit_costs_the_write_rate(project, monkeypatch, capsys):
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    usage = {"prompt_tokens": 2000, "completion_tokens": 100}
+    body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    config = _capped(project, _model("gpt-6.2-sol", adapter="openai_compatible_chat"))
+
+    code, out, err = _run(monkeypatch, capsys, config, "--json")
+
+    assert code == 0, err
+    result = json.loads(out)
+    assert result["cost_confidence"] == "complete"
+    assert result["total_estimated_cost_usd"] == pytest.approx(6 * 0.006)
+
+
+_NO_WRITE_RATE_REASON = (
+    "unavailable; the reply gave no cache-write count and the price states no "
+    "write rate; add `cache_write_input_cost_per_million`"
+)
+
+
+@pytest.mark.parametrize(
+    ("provider", "key_env", "model", "route"),
+    [
+        (
+            "openai",
+            "OPENAI_API_KEY",
+            "gpt-6.9-sol",
+            {"adapter": "openai_compatible_chat"},
+        ),
+        (
+            "bedrock",
+            "AWS_BEARER_TOKEN_BEDROCK",
+            "eu.amazon.ergo-1.0",
+            {"base_url": _RUNTIME},
+        ),
+    ],
+    ids=["gpt", "ergo"],
+)
+def test_report_names_the_missing_write_rate(
+    project, monkeypatch, capsys, provider, key_env, model, route
+):
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    usage = {"prompt_tokens": 2000, "completion_tokens": 100}
+    body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
+    monkeypatch.setenv(key_env, "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    _overlay(project, prices={provider: {model: _price()}})
+    config = _config(project, _model(model, provider, **route))
+
+    code, out, err = _run(monkeypatch, capsys, config, "--json")
+
+    assert code == 3, err
+    assert _NO_WRITE_RATE_REASON in reporting.report(json.loads(out))

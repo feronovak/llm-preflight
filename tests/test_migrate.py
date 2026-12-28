@@ -1,6 +1,7 @@
 import json
 import shlex
 import signal
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -2131,3 +2132,50 @@ def test_next_step_is_unchanged_when_a_prompt_is_selected(rows, tmp_path, select
     entry = migrate.build_report(config, TODAY)["models"][0]
 
     assert entry["next_step"].endswith("run --dry-run on this config")
+
+
+def _in_git_work_tree(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    monkeypatch.chdir(tmp_path)
+
+
+def test_migrate_scans_the_work_tree_by_default(priced, tmp_path, monkeypatch, capsys):
+    path = _write(tmp_path, [_m("oldp")])
+    _in_git_work_tree(tmp_path, monkeypatch)
+
+    _, out = _migrate(monkeypatch, capsys, path, "--json")
+
+    assert json.loads(out.out)["call_sites_scan"]["files_scanned"] == 1
+
+
+def test_migrate_scans_nothing_by_default_outside_a_work_tree(
+    priced, tmp_path, monkeypatch, capsys
+):
+    path = _write(tmp_path, [_m("oldp")])
+    monkeypatch.chdir(tmp_path)
+
+    _, out = _migrate(monkeypatch, capsys, path, "--json")
+
+    assert json.loads(out.out)["call_sites_scan"] is None
+
+
+@pytest.mark.parametrize("option", ["--run", "--verify-approval-receipt"])
+def test_a_receipt_step_does_not_look_for_a_work_tree(
+    priced, spend, tmp_path, monkeypatch, capsys, option
+):
+    path, target, receipt = _setup(monkeypatch, capsys, tmp_path, [_m("oldp")])
+    _record(spend, monkeypatch, capsys, target, receipt)
+    _in_git_work_tree(tmp_path, monkeypatch)
+    asked = []
+    monkeypatch.setattr(
+        "llm_preflight.commands.migrate.run_git",
+        lambda *arguments: asked.append(arguments),
+    )
+    flags = ["--output", str(target), option]
+    if option == "--verify-approval-receipt":
+        flags.append(str(receipt))
+
+    _, out = _migrate(monkeypatch, capsys, path, *flags, "--json")
+
+    assert json.loads(out.out)["call_sites_scan"] is None
+    assert asked == []

@@ -66,10 +66,10 @@
       "model": "grok-4.3"
     },
     {
-      "name": "local-or-other-compatible-model",
+      "name": "other-compatible-model",
       "provider": "openai_compatible",
       "model": "replace-with-model-id",
-      "base_url": "http://localhost:11434/v1",
+      "base_url": "https://llm.example.com/v1",
       "api_key_env": null
     }
   ]

@@ -30,6 +30,7 @@ from ..config import (
     apply_migration_check,
     apply_smoke_mode,
     canonical_test_selector,
+    check_environment,
     load_config,
     load_run_config,
     prepare_config,
@@ -210,7 +211,7 @@ def _load_quick_env_file(args: argparse.Namespace) -> None:
     env.load_env_file(env_file)
 
 
-def _quick_limits(path: Path) -> dict[str, Any]:
+def _quick_limits(path: Path, environment: str | None) -> dict[str, Any]:
     """The spend limits of a config given with `--quick`, and those its
     environments set. Nothing else in the config applies to a quick run."""
 
@@ -222,6 +223,9 @@ def _quick_limits(path: Path) -> dict[str, Any]:
     config = load_config(path)
     environments = config.get("environments", {})
     if isinstance(environments, dict):
+        if environment and environment in environments:
+            # Before the trim below, which would drop a misspelt limit.
+            check_environment(environments, environment)
         environments = {name: limits(value) for name, value in environments.items()}
     return {**limits(config), "environments": environments}
 
@@ -262,7 +266,9 @@ def _load_quick(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Lo
     _load_quick_env_file(args)
     return Loaded(
         {
-            **(_quick_limits(args.config) if args.config else {}),
+            **(
+                _quick_limits(args.config, args.environment_name) if args.config else {}
+            ),
             "name": "quick",
             "prompt": args.quick,
             "models": _models_from_cli(args.models),
@@ -365,13 +371,13 @@ def _apply_environment(
 
 
 def _diff(args: argparse.Namespace) -> None:
-    diff = comparison.compare_results(
+    diff, exit_code = comparison.judge_comparison(
         comparison.load_saved_result(args.diff[0], "--diff BASELINE"),
         comparison.load_saved_result(args.diff[1], "--diff CURRENT"),
     )
     print(json.dumps(diff, indent=2) if args.json else _format_diff(diff))
-    if args.ci and not diff["ok"]:
-        raise SystemExit(1)
+    if args.ci and exit_code:
+        raise SystemExit(exit_code)
 
 
 def _show_change_plan(args: argparse.Namespace, config: dict[str, Any]) -> None:
@@ -667,8 +673,9 @@ def report(
     baseline_diff: dict[str, Any] | None = None
     ci_failed = False
     if baseline_result is not None:
-        baseline_diff = comparison.compare_results(baseline_result, result)
-        ci_failed = args.ci and not baseline_diff["ok"]
+        baseline_diff, exit_code = comparison.judge_comparison(baseline_result, result)
+        # An inconclusive run (3) keeps its own exit code and line below.
+        ci_failed = args.ci and exit_code == 1
         if args.json:
             result["baseline_diff"] = baseline_diff
     print(

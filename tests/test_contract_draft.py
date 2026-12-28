@@ -6460,3 +6460,23 @@ def test_an_enum_of_only_private_names_is_not_inferred(tmp_path):
     assert [i["reason"] for i in report["not_inferred"]] == [
         "enum values are not literals"
     ]
+
+
+@pytest.mark.parametrize(("files", "drafted"), [(1, True), (2, False)])
+def test_a_class_named_without_an_import_is_read_only_when_one_has_the_name(
+    tmp_path, files, drafted
+):
+    model = "from pydantic import BaseModel\nclass Item(BaseModel):\n    name: str\n"
+    for number in range(files):
+        (tmp_path / f"items{number}.py").write_text(model)
+
+    (tmp_path / "app.py").write_text(
+        'from pydantic import BaseModel\nclass M(BaseModel):\n    item: "Item"\n'
+    )
+
+    report = build_report(tmp_path, "app.py:M")
+
+    if drafted:
+        assert "name" in _schema(report)["properties"]["item"]["properties"]
+    else:
+        assert report["config"] is None

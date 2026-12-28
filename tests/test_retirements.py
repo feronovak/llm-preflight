@@ -5,7 +5,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from llm_preflight import clock, retirements
+from llm_preflight import clock, model_data, retirements
+from llm_preflight.doctor import doctor_report
 from llm_preflight.migrate import build_report
 from llm_preflight.model_data import provider_for
 from llm_preflight.pricing import PUBLIC_PRICING
@@ -30,6 +31,7 @@ from llm_preflight.retirements import (
     unique_next_commands,
     worst_decision,
 )
+from llm_preflight.scan import audit
 from llm_preflight.scan.positions import MODEL_PREFIX as _MODEL_PREFIX
 
 URL = "https://example.test/deprecations"
@@ -1150,3 +1152,76 @@ def test_retirement_pr_still_swaps_refreshed_rows(tmp_path):
 def test_codestral_2508_keeps_its_own_review_date():
     row = PUBLIC_RETIREMENTS[("mistral", "codestral-2508")]
     assert (row["status"], row["as_of"]) == ("deprecated", "2026-12-19")
+
+
+# The six verdict statuses, split by what the retirement check does with each.
+UNSETTLED = ("retiring", "stale", "alias_unmapped")
+FINDINGS = ("retired", *UNSETTLED)
+STATUSES = (*FINDINGS, "active", "unknown")
+
+
+@pytest.mark.parametrize("status", STATUSES)
+def test_ci_decision_blocks_on_the_unsettled_statuses_only(status):
+    warned = {"status": "stale", "data_age_days": 0}
+    # Too old to be a warning, so a stale row of its own blocks.
+    other = {"status": status, "data_age_days": 1000}
+
+    decision = retirements.ci_decision("inconclusive", [warned, other], False, TODAY)
+
+    assert decision == ("inconclusive" if status in UNSETTLED else "pass")
+
+
+@pytest.mark.parametrize("status", STATUSES)
+def test_doctor_report_checks_each_finding_status(monkeypatch, status):
+    entry = {
+        "provider": "openai",
+        "model": "gpt-x",
+        "status": status,
+        "reason": "why",
+        "next_step": "then",
+    }
+    monkeypatch.setattr(
+        "llm_preflight.doctor.retirement_report",
+        lambda models, today: {"models": [dict(entry)]},
+    )
+    config = {"models": [{"provider": "openai", "model": "gpt-x"}]}
+
+    report = doctor_report(config, today=TODAY)
+
+    found = [
+        (check["ok"], check.get("severity"))
+        for check in report["checks"]
+        if check.get("message") == "why; then"
+    ]
+    expected = [(False, None)] if status == "retired" else [(True, "warning")]
+    assert found == (expected if status in FINDINGS else [])
+
+
+@pytest.mark.parametrize("status", STATUSES)
+def test_source_audit_and_retirement_pr_list_each_finding_status(tmp_path, status):
+    reference = {
+        "path": "app.py",
+        "line": 1,
+        "model": "gpt-x",
+        "provider": "openai",
+        "status": "pricing_known",
+        "retirement": {"status": status, "as_of": "2026-10-01"},
+    }
+
+    swaps, skipped = collect_swaps(tmp_path, TODAY, set(), [reference])
+
+    assert audit._is_finding(reference) is (status in FINDINGS)
+    assert len(swaps) + len(skipped) == (status in FINDINGS)
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("gpt-x", "gpt-x"),
+        ("openai/gpt-x", "gpt-x"),
+        ("openrouter/openai/GPT-x", "GPT-x"),
+        ("openai/gpt-x/", ""),
+    ],
+)
+def test_catalog_id_is_the_text_after_the_last_slash(model, expected):
+    assert model_data.catalog_id(model) == expected

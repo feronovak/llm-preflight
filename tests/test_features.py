@@ -1098,6 +1098,33 @@ def test_provider_presets_do_not_override_explicit_request_options():
     }
 
 
+_NON_FINITE = ["NaN", "Infinity", "-Infinity", "1e999", "9" * 400]
+
+
+@pytest.mark.parametrize("number", _NON_FINITE, ids=["nan", "inf", "-inf", "e", "int"])
+@pytest.mark.parametrize(
+    ("field", "summary"),
+    [
+        ("success_rate", '{{"success_rate": {}}}'),
+        ("valid_output_rate", '{{"valid_output_rate": {}}}'),
+        ("estimated_cost_usd", '{{"estimated_cost_usd": {}}}'),
+        ("latency_seconds.p95", '{{"latency_seconds": {{"p95": {}}}}}'),
+    ],
+)
+def test_load_saved_result_refuses_a_non_finite_number(
+    tmp_path, field, summary, number
+):
+    path = tmp_path / "result.json"
+    path.write_text(
+        f'{{"models": [{{"name": "a", "summary": {summary.format(number)}}}]}}'
+    )
+
+    with pytest.raises(ValueError, match="not a finite number") as exc_info:
+        load_saved_result(path, "--baseline")
+
+    assert f"'{field}'" in str(exc_info.value)
+
+
 def test_v1_result_fixture_remains_comparable_and_replayable():
     fixture = json.loads(Path("tests/fixtures/v1-result.json").read_text())
 
@@ -1474,17 +1501,17 @@ def test_load_saved_result_accepts_legacy_and_empty_results(tmp_path, content):
         (
             '{"models": [{"name": "a", "summary": {"success_rate": "x"}}]}',
             False,
-            "'success_rate' that is not a number",
+            "'success_rate' that is not a finite number",
         ),
         (
             '{"models": [{"name": "a", "summary": {"estimated_cost_usd": "1"}}]}',
             False,
-            "'estimated_cost_usd' that is not a number",
+            "'estimated_cost_usd' that is not a finite number",
         ),
         (
             '{"models": [{"name": "a", "summary": {"latency_seconds": {"p95": "fast"}}}]}',
             False,
-            "'latency_seconds.p95' that is not a number",
+            "'latency_seconds.p95' that is not a finite number",
         ),
         ('{"models": [{"summary": {}}]}', False, "has no string 'name' or 'model'"),
         ('{"models": [{"model": 5, "summary": {}}]}', False, "'model' that is not"),
@@ -1506,7 +1533,7 @@ def test_load_saved_result_accepts_legacy_and_empty_results(tmp_path, content):
         (
             '{"models": [{"name": "a", "summary": {"success_rate": true}}]}',
             False,
-            "'success_rate' that is not a number",
+            "'success_rate' that is not a finite number",
         ),
     ],
 )
@@ -2199,3 +2226,33 @@ def test_a_preset_leaves_unrelated_sections_as_before():
 def test_a_preset_error_names_the_option_under_all(preset, written, path):
     with pytest.raises(ValueError, match=rf"provider_options\.all\.{path}' must be"):
         expand_presets({"provider_options": {"all": written}}, [preset])
+
+
+@pytest.mark.parametrize(
+    ("metric", "old", "new"),
+    [
+        ("valid_output_rate", {"valid_output_rate": 1}, {"valid_output_rate": 0.5}),
+        (
+            "latency_p95",
+            {"latency_seconds": {"p95": 0}},
+            {"latency_seconds": {"p95": 0.5}},
+        ),
+        (
+            "latency_p95",
+            {"latency_seconds": {"p95": 1}},
+            {"latency_seconds": {"p95": 1.5}},
+        ),
+        ("cost", {"estimated_cost_usd": 0}, {"estimated_cost_usd": 0.5}),
+        ("cost", {"estimated_cost_usd": 1}, {"estimated_cost_usd": 1.5}),
+    ],
+)
+def test_compare_results_accepts_a_change_exactly_at_its_threshold(metric, old, new):
+    def result(changed):
+        summary = {**_summary(1.0, 0.01), "valid_output_rate": 1, **changed}
+        return {"models": [{"name": "model", "summary": summary}]}
+
+    thresholds = {"valid_output_rate": -0.5, "latency_p95": 0.5, "cost": 0.5}
+
+    diff = compare_results(result(old), result(new), thresholds)
+
+    assert metric not in diff["models"][0]["regressions"]

@@ -1,9 +1,10 @@
+import hashlib
 import os
 import stat
 
 import pytest
 
-from llm_preflight.private_files import write_private_text
+from llm_preflight.private_files import file_sha256, write_private_text
 
 
 def test_write_private_text_creates_an_owner_only_file(tmp_path):
@@ -52,3 +53,11 @@ def test_write_private_text_keeps_the_mode_of_an_existing_parent(tmp_path):
     write_private_text(directory / "state.json", "data\n", label="state")
 
     assert stat.S_IMODE(directory.stat().st_mode) == 0o755
+
+
+@pytest.mark.parametrize("size", [0, 1, (1 << 16) + 1])
+def test_file_sha256_matches_the_digest_of_the_whole_file(tmp_path, size):
+    path = tmp_path / "data.bin"
+    path.write_bytes(b"\xff" * size)
+
+    assert file_sha256(path) == hashlib.sha256(b"\xff" * size).hexdigest()

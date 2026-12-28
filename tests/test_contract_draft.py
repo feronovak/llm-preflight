@@ -6061,3 +6061,98 @@ def test_a_wrapper_under_the_name_of_a_validator_is_followed(tmp_path, header):
     body = f"@{_AFTER_TAGS}{_METHOD}"
 
     _drops_tags(_two_fields(tmp_path, header, body))
+
+
+def _model_properties(tmp_path, line):
+    source = (
+        "from typing import Annotated\n"
+        "from pydantic import BaseModel, Field\n\n"
+        f"class M(BaseModel):\n    {line}\n"
+    )
+    return _schema(build_report(_app(tmp_path, source), "app.py:M"))["properties"]
+
+
+@pytest.mark.parametrize(
+    ("limits", "target", "expected"),
+    [
+        ("ge=10, gt=0", "minimum", 10),
+        ("gt=0, ge=10", "minimum", 10),
+        ("ge=0, gt=10", "minimum", 11),
+        ("le=5, lt=100", "maximum", 5),
+        ("lt=100, le=5", "maximum", 5),
+        ("le=100, lt=5", "maximum", 4),
+        ("ge=10, gt=9.5", "minimum", 10),
+    ],
+)
+def test_the_stricter_of_two_limits_on_one_side_is_drafted(
+    tmp_path, limits, target, expected
+):
+    drafted = _model_properties(tmp_path, f"a: int = Field({limits})")
+
+    assert drafted["a"][target] == expected
+
+
+@pytest.mark.parametrize(
+    ("line", "target", "expected"),
+    [
+        ("a: Annotated[int, Field(gt=20), Field(ge=10)]", "minimum", 21),
+        ("a: Annotated[int, Field(ge=10), Field(gt=20)]", "minimum", 21),
+        ("a: Annotated[int, Field(ge=10)] = Field(gt=0)", "minimum", 10),
+        ("a: Annotated[int, Field(gt=20)] = Field(ge=10)", "minimum", 21),
+        ("a: Annotated[int, Field(lt=5), Field(le=100)]", "maximum", 4),
+        ("a: Annotated[int, Field(le=5)] = Field(lt=100)", "maximum", 5),
+    ],
+)
+def test_two_limits_from_separate_field_metadata_draft_the_stricter(
+    tmp_path, line, target, expected
+):
+    assert _model_properties(tmp_path, line)["a"][target] == expected
+
+
+def test_two_limits_on_a_list_item_draft_the_stricter(tmp_path):
+    line = "a: list[Annotated[int, Field(ge=10), Field(gt=0)]]"
+
+    assert _model_properties(tmp_path, line)["a"]["items"]["minimum"] == 10
+
+
+def test_a_limit_given_twice_keeps_the_last_value(tmp_path):
+    line = "a: Annotated[int, Field(ge=10), Field(ge=0)]"
+
+    assert _model_properties(tmp_path, line)["a"]["minimum"] == 0
+
+
+def _enum_report(tmp_path, *body):
+    source = (
+        "from enum import Enum\n"
+        "from pydantic import BaseModel\n\n"
+        "class Kind(str, Enum):\n"
+        + "".join(f"    {line}\n" for line in body)
+        + "\nclass M(BaseModel):\n    kind: Kind\n    n: int\n"
+    )
+    return build_report(_app(tmp_path, source), "app.py:M")
+
+
+@pytest.mark.parametrize(
+    ("body", "values"),
+    [
+        (('_ignore_ = "tmp"', 'tmp = "x"', 'A = "a"'), ["a"]),
+        (('_ignore_ = "tmp, u"', 'tmp = "x"', 'u = "y"', 'A = "a"'), ["a"]),
+        (('_ignore_ = "tmp"', 'tmp = B = "x"', 'A = "a"'), ["x", "a"]),
+        (('_order_ = "A B"', 'A = "a"', 'B = "b"'), ["a", "b"]),
+        (('__version__ = "1"', 'A = "a"'), ["a"]),
+        (('__version__ = B = "1"', 'A = "a"'), ["1", "a"]),
+    ],
+)
+def test_enum_settings_are_not_drafted_as_values(tmp_path, body, values):
+    report = _enum_report(tmp_path, *body)
+
+    assert _schema(report)["properties"]["kind"]["enum"] == values
+
+
+def test_an_ignored_name_built_at_run_time_leaves_the_enum_not_inferred(tmp_path):
+    report = _enum_report(tmp_path, '_ignore_ = "P"', "P = vars()", 'A = "a"')
+
+    assert "kind" not in _schema(report)["properties"]
+    assert [i["reason"] for i in report["not_inferred"]] == [
+        "enum values are not literals"
+    ]

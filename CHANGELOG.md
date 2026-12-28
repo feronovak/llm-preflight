@@ -178,6 +178,7 @@ All notable changes to this project are documented here.
 - `draft-contract` and the MCP tool `draft_contract` read a long chain of classes, each based on the one before, much faster.
 - `draft-contract` and the MCP tool `draft_contract` no longer end in a `RecursionError` traceback on a chain of over a thousand such classes.
 - `--audit-source` and the MCP `audit_source` tool scan some large YAML files faster.
+- `--audit-source` and the MCP `audit_source` tool scan many YAML files with template placeholders, such as Helm charts, and most files with very long key lines faster. What they find is unchanged.
 - The source scan uses less CPU on Python code, so `--audit-source`, `migrate` and the MCP tools `audit_source` and `migrate_plan` finish sooner. What it finds is unchanged.
 - The maintainer source-watch script now treats price wordings such as "$0.04 per generated image", "/ generation", "/images" and "per 5 seconds" as image or video prices, and reports a token price that starts with a media word, such as "$8 / image input tokens", again.
 - The maintainer source-watch script now reports a token price written as a list, such as "$8 / image, audio and video tokens", and no longer reports an image or video price only because "text" follows a "|" or a 3 or 4 digit token count follows in brackets, as in "$0.039 per image (1290 tokens)"; a count of 1000 is still reported.
@@ -278,6 +279,7 @@ All notable changes to this project are documented here.
 - In a request option, a string under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
 - The source scan gives no verdict behind `azure/`, `openrouter/` etc. and misses YAML list IDs that are dated or follow some quoted, paired or deep items, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
+- The source scan reads some templated YAML layouts, such as a placeholder inside a list (`k: [{{ x }}]`), slower than 2.34.1.
 - 14 retired-model rows go stale on 2027-01-15 and 2027-01-16; `migrate` and `retirement-pr` then skip them (since 2.32.6).
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).
 - The Action's `preflight` mode with a models data file is not verified on a real runner.

@@ -520,6 +520,13 @@ def _require_settings(config: dict[str, Any]) -> None:
             raise ValueError(f"{where} requires 'model'")
 
 
+def _repeated_names(names: list[str | None]) -> list[str]:
+    """The names given more than once, sorted; a missing name is not one."""
+    return sorted(
+        {name for name in names if name is not None and names.count(name) > 1}
+    )
+
+
 def load_config(path: Path, text: str | None = None) -> dict[str, Any]:
     """The config at `path`, or in `text` when the file was already read."""
     if text is None:
@@ -532,7 +539,7 @@ def load_config(path: Path, text: str | None = None) -> dict[str, Any]:
             prompt["prompt"] = _read_prompt_file(prompt, index, config_dir)
     _require_settings(config)
     names = [prompt["name"] for prompt in config.get("prompts", [])]
-    if len(names) != len(set(names)):
+    if _repeated_names(names):
         raise ValueError("custom prompt names must be unique")
     _prepare_config_image_inputs(config, config_dir)
     return config
@@ -696,16 +703,7 @@ def _require_known_profiles(requested: list[str], custom_names: list[str]) -> No
 def select_test_profiles(config: dict[str, Any], selector: str) -> list[dict[str, Any]]:
     requested = list(dict.fromkeys(normalize_profile_selector(selector).split(",")))
     builtins_all = select_profiles("all")
-    builtin_names = [profile["name"] for profile in builtins_all]
-    prompt_names = [prompt["name"] for prompt in config.get("prompts", [])]
-    duplicates = sorted({name for name in prompt_names if prompt_names.count(name) > 1})
-    collisions = sorted(set(prompt_names) & set(builtin_names))
-    if duplicates:
-        raise ValueError(f"duplicate custom prompt names: {', '.join(duplicates)}")
-    if collisions:
-        raise ValueError(
-            f"custom prompt names collide with built-in profiles: {', '.join(collisions)}"
-        )
+    _require_distinct_prompt_names(config)
     custom_profiles = {
         prompt["name"]: custom_prompt_profile(prompt, config.get("validation"))
         for prompt in config.get("prompts", [])
@@ -963,13 +961,7 @@ def _validate_rules(validation: Any, location: str) -> None:
 
 def _require_distinct_prompt_names(config: dict[str, Any]) -> None:
     prompt_names = [prompt.get("name") for prompt in config.get("prompts", [])]
-    duplicates = sorted(
-        {
-            str(name)
-            for name in prompt_names
-            if name is not None and prompt_names.count(name) > 1
-        }
-    )
+    duplicates = _repeated_names(prompt_names)
     if duplicates:
         raise ValueError(f"duplicate custom prompt names: {', '.join(duplicates)}")
     builtin_names = {profile["name"] for profile in select_profiles("all")}

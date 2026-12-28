@@ -94,7 +94,7 @@ max-complexity = 15
 "llm_preflight/scan/formats.py" = ["PLR0911", "PLR2004"]
 "llm_preflight/scan/positions.py" = ["PLR0911"]
 "llm_preflight/scan/python.py" = ["B905", "PERF401"]
-"llm_preflight/scan/yaml.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "RUF021"]
+"llm_preflight/scan/yaml.py" = ["PLR0912"]
 "llm_preflight/security.py" = ["B904", "PLR0913", "PLR0917"]
 
 [tool.mypy]

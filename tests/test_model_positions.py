@@ -4175,3 +4175,12 @@ def test_blanks_after_a_document_mark_take_linear_time(tmp_path, assert_linear_t
         lambda size: "---" + " " * size + "a: b - |\n  text\nmodel: codestral-2405\n",
         1_600,
     )
+
+
+@pytest.mark.parametrize("end", list("\r\n\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"))
+def test_each_line_end_ends_a_plain_value_and_survives_a_template(end):
+    value = f"a\n  b{end}c: 1\n"
+    template = f"{{# a{end}b #}}"
+
+    assert yaml_reader._value_end(value, 1, 0) == len("a\n  b")
+    assert yaml_reader._without_templates(template)[0] == f"xxxx{end}xxxx"

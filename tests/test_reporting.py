@@ -6,10 +6,13 @@ from pathlib import Path
 import pytest
 
 from llm_preflight.reporting import (
+    _AUDIT_SECTIONS,
     _audit_verdicts,
+    format_verify,
     render_job_summary,
     render_report_html,
 )
+from llm_preflight.retirements import FINDING_STATUSES
 
 
 @pytest.mark.parametrize(
@@ -498,3 +501,32 @@ def test_report_html_on_an_ascii_stdout_uses_character_references(tmp_path):
     assert completed.returncode == 0
     assert completed.stdout.isascii()
     assert b"&#8226; &#233; &#128512;" in completed.stdout
+
+
+def test_audit_sections_list_every_finding_status_once():
+    listed = [status for statuses in _AUDIT_SECTIONS.values() for status in statuses]
+    assert sorted(listed) == sorted(FINDING_STATUSES)
+
+
+@pytest.mark.parametrize(
+    ("age", "text"), [(0, "0 days ago"), (1, "1 day ago"), (2, "2 days ago")]
+)
+def test_verify_counts_the_days_since_the_check(age, text):
+    report = {
+        "record": "run.preflight.json",
+        "result": None,
+        "integrity": {"ok": True, "problems": [], "subjects": []},
+        "freshness": {
+            "state": "fresh",
+            "checked_at": "2026-10-10T00:00:00+00:00",
+            "age_days": age,
+            "valid_until": "2026-11-09",
+            "max_age_days": 30,
+            "retired_routes": [],
+        },
+        "routes": [],
+        "origin": "local",
+        "retirement_snapshot": "2026-12-23",
+        "signature": "not checked here",
+    }
+    assert f"checked 2026-10-10, {text}; fresh until" in format_verify(report)

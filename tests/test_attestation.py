@@ -4576,3 +4576,29 @@ def test_attest_refuses_a_result_whose_selection_is_not_an_object(
     assert code == 2
     assert "carries a malformed selection" in err
     assert not list(path.parent.glob("*.preflight.json"))
+
+
+@pytest.mark.parametrize(
+    ("count", "text"), [(0, "0 repetitions"), (1, "1 repetition"), (2, "2 repetitions")]
+)
+def test_selection_depth_counts_repetitions(count, text):
+    selection = {"repetitions": count}
+    assert attestation._with_depth(selection) == f"a default run ({text} per prompt)"
+
+
+@pytest.mark.parametrize(
+    ("count", "text"),
+    [(0, "0 blocking warnings"), (1, "1 blocking warning"), (2, "2 blocking warnings")],
+)
+def test_inconclusive_record_counts_blocking_warnings(count, text):
+    newest = {"blocking_warnings": count, "path": "run.preflight.json"}
+    why, _ = attestation._explain_inconclusive_record(newest, None)
+    assert f"the run was inconclusive with {text}, and" in why
+
+
+@pytest.mark.parametrize(
+    ("days", "text"),
+    [(0, "checked today"), (1, "1 day old"), (2, "2 days old")],
+)
+def test_record_age_counts_days(days, text):
+    assert attestation._age(days) == text

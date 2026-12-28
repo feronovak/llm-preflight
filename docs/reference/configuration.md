@@ -381,6 +381,26 @@ All native providers use a safe default output limit of 256 tokens when neither
 `max_output_tokens` nor `max_tokens` is set. Set an explicit limit for tasks
 that need longer responses; this makes cost comparisons intentional and fair.
 
+### Provider option sections
+
+`provider_options` is either one object of request body fields, sent to every
+route, or a map of sections: `all` and provider names such as `openai` or
+`gemini`. With sections, a route is sent `all` and then its own section. A key in
+the route's section replaces the same key under `all` as a whole object; the two
+are not merged. So with `all.generationConfig.topP` and
+`gemini.generationConfig.seed`, Gemini is sent `seed` and not `topP`.
+
+A preset starts from what you wrote. Where `all` holds a key a preset fills
+(`response_format`, `generationConfig`, `reasoning` or `include_reasoning`) and
+the route's section does not, your whole value is sent and the preset only adds
+what is still unset inside it. For example, `all.generationConfig.topP` with
+`json` sends `topP` and `responseMimeType`, and `all.reasoning.effort` with
+`no-reasoning` sends your effort, not `{"enabled": false}`. A key in the route's
+section still replaces the one under `all`, with or without presets.
+
+A key beside sections, such as `top_p` next to `all`, is refused before any
+request. Names starting with `_` are yours, for notes.
+
 ### Structured contracts by provider
 
 Use the same JSON Schema contract for every candidate model, but keep the

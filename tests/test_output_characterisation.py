@@ -120,8 +120,10 @@ def test_audit_text_in_full_with_every_flag(tmp_path, table, monkeypatch, capsys
     )
 
 
-def test_audit_json_under_ci_names_every_cause_on_stderr(tmp_path, monkeypatch, capsys):
-    """An unreadable file and a breaking call, under `--ci --json`."""
+def test_audit_json_under_ci_keeps_stderr_empty_for_a_breaking_call(
+    tmp_path, monkeypatch, capsys
+):
+    """With an unreadable file beside it: the exit code and the JSON say both."""
     monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 12, 26))
     (tmp_path / "app.py").write_text(

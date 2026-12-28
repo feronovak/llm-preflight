@@ -1282,6 +1282,19 @@ STALE_NOTE = "a stale snapshot row on an active model is a warning"
 STALE_WARNING = f"{STALE_NOTE}; add --require-fresh-data to exit 3"
 
 
+def stale_exit_line(ci: bool, notes: list[str] | None = None) -> str:
+    """The exit line when `--ci` only warns about a stale row."""
+    flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
+    return f"Exit 0 {flag}: {'; '.join([STALE_WARNING, *(notes or [])])}."
+
+
+def without_ci_exit_line(code: int) -> str:
+    """The exit line of a report run without `--ci`; `code` is what it would add."""
+    if code:
+        return f"Exit 0 — add --ci to exit {code} on this decision."
+    return "Exit 0 — --ci also exits 0 on this decision."
+
+
 def _old_row_note(verdict: dict[str, Any]) -> str:
     """`retiring` does not say that its row is old, so text adds it."""
     age = verdict.get("data_age_days") or 0
@@ -1447,9 +1460,7 @@ def _audit_exit_line(
     """`exits_on` is the decision `--ci` exits on when stale rows only warn."""
     code = constants.EXIT_CODES.get(exits_on or decision, 0)
     if exits_on == "pass" != decision:
-        notes = [STALE_WARNING, *_unverified_notes(unknown_ids, runtime_built)]
-        flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
-        return f"Exit 0 {flag}: {'; '.join(notes)}."
+        return stale_exit_line(ci, _unverified_notes(unknown_ids, runtime_built))
     if ci:
         reason = (
             _audit_ci_reason(
@@ -1464,9 +1475,7 @@ def _audit_exit_line(
             else _AUDIT_CI_NOTHING_READ
         )
         return f"Exit {code} (--ci): {reason}"
-    if code:
-        return f"Exit 0 — add --ci to exit {code} on this decision."
-    return "Exit 0 — --ci also exits 0 on this decision."
+    return without_ci_exit_line(code)
 
 
 def _audit_groups(references: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:

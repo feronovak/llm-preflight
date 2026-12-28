@@ -2604,6 +2604,40 @@ def test_dry_run_plan_tool_reports_ignored_owner_price(tmp_path):
     ]
 
 
+def test_dry_run_plan_tool_refuses_an_unrated_bedrock_gpt_under_a_cost_limit(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 12, 28))
+    model = "us.openai.gpt-6-sol"
+    route = "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"
+    overlay = tmp_path / ".llm-preflight" / "models.json"
+    overlay.parent.mkdir()
+    price = {
+        "input_cost_per_million": 7.0,
+        "output_cost_per_million": 9.0,
+        "as_of": "2026-12-20",
+        "source_url": "https://example.com/pricing",
+    }
+    overlay.write_text(
+        json.dumps({"schema_version": 1, "prices": {"bedrock": {model: price}}})
+    )
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "max_estimated_cost_usd": 1,
+                "models": [{"provider": "bedrock", "model": model, "base_url": route}],
+            }
+        )
+    )
+
+    response = _tool(tmp_path, "dry_run_plan", {"config": "benchmark.json"})
+
+    content = response["result"]["structuredContent"]
+    assert content["ok"] is False
+    assert "a cache write the model makes" in json.dumps(content)
+
+
 def test_run_tool_agent_smoke_on_mistral_large_4_with_top_p_one(tmp_path, monkeypatch):
     monkeypatch.setenv("MISTRAL_API_KEY", "test")
     (tmp_path / "benchmark.json").write_text(

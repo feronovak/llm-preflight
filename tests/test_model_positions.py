@@ -2013,6 +2013,12 @@ def test_a_lone_dash_above_no_readable_block_reads_as_before(tmp_path, text, exp
     assert _read(tmp_path, "c.yaml", text) == expected
 
 
+def test_a_block_below_a_lone_dash_keeps_a_later_mapping_counted(tmp_path):
+    text = "models:\n  -\n    >-\n      gpt-4\n  -\n    default: zeta-9901\n"
+
+    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 1
+
+
 def test_a_lone_dash_at_the_key_column_keeps_its_list(tmp_path):
     text = "models:\n-\n  gpt-4\n- zeta-9901\n"
 

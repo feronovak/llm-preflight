@@ -818,7 +818,7 @@ def _listed_hits(
             if lone_dash and block and _MARKERS.match(block[0].value):
                 block.clear()
             state.hits.extend(block)
-    if lone_dash and (block or indent == key_indent) and item_indent in (None, indent):
+    if lone_dash and indent == key_indent and item_indent in (None, indent):
         state.listing = (key, key_indent, indent)
     elif item and indent >= key_indent:
         if item_indent in (None, indent):
@@ -831,7 +831,7 @@ def _listed_hits(
                 state.hits.extend(_yaml_value(doc.text, start, rest, key, dash))
     elif (
         next_line
-        and not block
+        and (lone_dash or not block)  # a lone dash is not the block's line
         and (state.depth or indent > key_indent)
         and _is_next_line_value(code[indent:], in_flow=state.depth > 0)
     ):

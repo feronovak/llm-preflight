@@ -91,6 +91,9 @@ llm-preflight benchmark.json --dry-run --no-env-file \
   --verify-approval-receipt .llm-preflight/approvals/checkout.json --json
 ```
 
+Verification reports `mismatch` when the plan hash differs, and also when the
+receipt's request and cost bounds differ from the plan's or are missing.
+
 ### What the plan hash covers
 
 A receipt records a hash of the no-spend plan. It covers
@@ -102,6 +105,15 @@ verdicts. It also leaves out `unknown_cost_reason`, the
 [wording of why a cost is unknown](../reference/results.md#dry-run-plan-fields).
 A `stale` status counts as `active`. So a release that only re-dates
 rows keeps your approvals, and a changed price or retirement date voids them.
+
+A prompt run through `profiles` or `--tests` is also bound by its own `request`,
+`presets` and `system_prompt`, as
+[`test_breakdown[].request_sha256`](../reference/results.md#dry-run-plan-fields):
+a change to one of them voids the approval. The exceptions are a `_` note and a
+changed string under a credential-like key, which still verifies;
+[the field's description](../reference/results.md#dry-run-plan-fields) says which
+`_` keys are notes. Under `--prompt` they are part of the plan's `request`. Prompt text and validation rules are not covered, so a change
+to them is noticed only when it changes something else in the plan.
 
 The same plan has the same hash on every supported Python version.
 

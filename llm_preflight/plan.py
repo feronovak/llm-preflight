@@ -31,7 +31,11 @@ from .config import (
     run_counts,
     select_test_profiles,
 )
-from .contracts import DEFAULT_REQUEST, profile_request_options
+from .contracts import (
+    DEFAULT_REQUEST,
+    profile_request_options,
+    request_fingerprint,
+)
 from .eligibility import text_smoke_warnings
 from .presets import preset_warnings
 from .pricing import (
@@ -77,10 +81,9 @@ def _test_breakdown(
     config: dict[str, Any], profile_selector: str | None
 ) -> list[dict[str, Any]]:
     if profile_selector:
-        return profile_request_breakdown(
-            select_test_profiles(config, profile_selector),
-            run_counts(config)[2],
-        )
+        profiles = select_test_profiles(config, profile_selector)
+        rows = profile_request_breakdown(profiles, run_counts(config)[2])
+        return _with_request_fingerprints(config, profiles, rows)
     repetitions = run_counts(config)[1]
     return [
         {
@@ -88,6 +91,42 @@ def _test_breakdown(
             "requests_per_model": repetitions,
             "details": f"{repetitions} repetitions",
         }
+    ]
+
+
+def _run_request(config: dict[str, Any]) -> dict[str, Any]:
+    """The request a run starts from. Same default as the runner: presets
+    expand onto an empty request."""
+    return dict(config.get("request", {} if config.get("presets") else DEFAULT_REQUEST))
+
+
+def _has_own_settings(profile: dict[str, Any]) -> bool:
+    """Whether a custom prompt sets anything; a `request` of notes does not."""
+    return bool(
+        profile.get("presets")
+        or profile.get("system_prompt")
+        or any(not key.startswith("_") for key in profile.get("request") or {})
+    )
+
+
+def _with_request_fingerprints(
+    config: dict[str, Any],
+    profiles: list[dict[str, Any]],
+    rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Add `request_sha256` to the row of each custom prompt with its own request
+    settings. The plan prints none of them, and a receipt hashes the rows."""
+    request = _run_request(config)
+    own = {
+        profile["name"]: request_fingerprint(
+            profile_request_options(request, profile, config.get("presets"))
+        )
+        for profile in profiles
+        if profile.get("_custom_prompt") and _has_own_settings(profile)
+    }
+    return [
+        {**row, "request_sha256": own[row["name"]]} if row["name"] in own else row
+        for row in rows
     ]
 
 
@@ -262,10 +301,7 @@ def budget_work(
     config: dict[str, Any], models: list[dict[str, Any]]
 ) -> list[tuple[str, dict[str, Any]]]:
     """Return every nominal request shape, including warmups, for cost safety."""
-    # Same default as the runner: presets expand onto an empty request.
-    request = dict(
-        config.get("request", {} if config.get("presets") else DEFAULT_REQUEST)
-    )
+    request = _run_request(config)
     warmups, repetitions, suite_repetitions = run_counts(config)
     selector = config.get("profiles")
     if not selector:

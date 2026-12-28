@@ -906,7 +906,7 @@ def _recorded_receipt():
         "expires_at": "2099-01-01T00:00:00+00:00",
         "note": "n",
         "plan_sha256": _RECORDED_PLAN_SHA256,
-        "bounds": {},
+        "bounds": {"possible_requests": 5, "maximum_estimated_cost_usd": 0.01},
         "recorded_human_approval": True,
         "authorizes_paid_run": False,
     }

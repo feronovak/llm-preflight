@@ -464,6 +464,7 @@ def sample_cost_evidence(
     missing_price = (
         multiplier is None
         or sample.get("unpriced_tier") is True
+        or sample.get("unpriced_hosted_tool") is True
         or sample.get("unpriced_cache_lifetime") is True
         or unpriced_one_hour_writes(sample, model)
         or hours_unread(model)

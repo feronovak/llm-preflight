@@ -127,7 +127,8 @@ without a cost limit.
   OpenRouter model. `search_parameters` counts as not set only when it is absent, `null`
   or has `"mode": "off"`, since an empty object can search. `web_search_options`
   counts whenever it is not `null`. The others count as not set when empty or
-  `false`;
+  `false`. The results of such a run report no cost either, because the fee is
+  not known, so the run is `inconclusive`;
 - `request.input_images`;
 - a service tier other than standard: `service_tier`, `serviceTier` or `speed`
   in `request.provider_options` with a value other than `null`, `auto`,

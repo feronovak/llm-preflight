@@ -327,8 +327,21 @@ def unseen_cost_settings(
 ) -> list[str]:
     """The settings that add input or fees whose size cannot be known."""
     sent = sent_provider_options(model, options)
-    keys = [key for key in _UNCOUNTED_INPUT_KEYS if key in sent]
-    keys += [key for key in _HOSTED_KEYS if not _is_switched_off(key, sent.get(key))]
+    settings = [
+        f"request.provider_options.{key}"
+        for key in _UNCOUNTED_INPUT_KEYS
+        if key in sent
+    ]
+    settings += hosted_tool_settings(model, options)
+    settings += longer_cache_settings(model, options, today)
+    settings += unpriced_cache_write_settings(model, options, today)
+    return settings + unpriced_tier_settings(model, options)
+
+
+def hosted_tool_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+    """The settings that let the provider search or run a tool, at its own fee."""
+    sent = sent_provider_options(model, options)
+    keys = [key for key in _HOSTED_KEYS if not _is_switched_off(key, sent.get(key))]
     # An empty object already switches this search on.
     if sent.get("web_search_options") is not None:
         keys.append("web_search_options")
@@ -338,9 +351,7 @@ def unseen_cost_settings(
     settings = [f"request.provider_options.{key}" for key in keys]
     if has_openrouter_suffix(model, "online"):
         settings.append("the :online model suffix")
-    settings += longer_cache_settings(model, options, today)
-    settings += unpriced_cache_write_settings(model, options, today)
-    return settings + unpriced_tier_settings(model, options)
+    return settings
 
 
 # Request fields that carry a cache lifetime in `ttl`, and the lifetimes whose
@@ -1426,6 +1437,11 @@ class ProviderClient(ABC):
             **(
                 {"unpriced_tier": True}
                 if unpriced_tier_settings(self.model, request_options)
+                else {}
+            ),
+            **(
+                {"unpriced_hosted_tool": True}
+                if hosted_tool_settings(self.model, request_options)
                 else {}
             ),
             **(

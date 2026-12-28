@@ -1860,5 +1860,5 @@ def test_migrate_checks_a_used_underscore_alias(tmp_path: Path) -> None:
     config["aliases"] = {"_a": {"model": "m", "typo": 1}}
     config["models"] = ["_a"]
 
-    with pytest.raises(ValueError, match="unknown setting 'aliases._a.typo'"):
+    with pytest.raises(ValueError, match=r"unknown setting 'aliases\._a\.typo'"):
         migrate.load_json_object(_write(tmp_path, config))

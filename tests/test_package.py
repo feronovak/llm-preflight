@@ -355,13 +355,17 @@ def test_frontier_candidates_include_current_flagships_and_are_priced(
 
     from llm_preflight.pricing import pricing_coverage_report, resolve_pricing
 
-    candidates = json.loads(Path("examples/frontier-candidates.json").read_text())
+    candidates = [
+        model
+        for name in ("frontier-candidates", "xai-candidates")
+        for model in json.loads(Path(f"examples/{name}.json").read_text())["models"]
+    ]
     report = pricing_coverage_report(
-        resolve_pricing(candidates["models"])["models"],
+        resolve_pricing(candidates)["models"],
         require_current_pricing=True,
     )
-    by_provider = Counter(model["provider"] for model in candidates["models"])
-    ids = {model["model"] for model in candidates["models"]}
+    by_provider = Counter(model["provider"] for model in candidates)
+    ids = {model["model"] for model in candidates}
 
     assert by_provider["openai"] >= 3
     assert by_provider["anthropic"] >= 3
@@ -669,6 +673,7 @@ def test_release_build_runs_the_real_clock_freshness_gate_before_building():
         "approved-smoke",
         "cross-provider-run",
         "frontier-candidates",
+        "xai-candidates",
         "flagship-comparison",
         "gpt-6.1-sol-comparison",
         "anthropic-5.5-comparison",

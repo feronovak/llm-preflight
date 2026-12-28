@@ -359,6 +359,9 @@ estimate $0.005456 for each.
 
 </details>
 
+The Grok 4.7 cost was computed without the reasoning tokens xAI reports
+separately, so the real cost may be higher.
+
 Your model is not here? Check it against your own contract:
 [use the result in your own project](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/observed-model-comparison.md#use-the-result-in-your-own-project)
 or start with the [first live run](#first-live-run).

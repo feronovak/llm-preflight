@@ -982,6 +982,61 @@ def test_confirmed_live_run_enforces_request_and_cost_caps(monkeypatch, tmp_path
     assert "max_requests" in response["result"]["content"][0]["text"]
 
 
+def test_run_preflight_counts_hosted_tool_requests(monkeypatch, tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "ok",
+                "repetitions": 1,
+                "warmups": 0,
+                "request": {"provider_options": {"plugins": [{"id": "web"}]}},
+                "models": [
+                    {
+                        "provider": "openai",
+                        "model": "priced-model",
+                        "input_cost_per_million": 1,
+                        "output_cost_per_million": 2,
+                    }
+                ],
+            }
+        )
+    )
+    monkeypatch.setenv("OPENAI_API_KEY", "test-value")
+    body = (
+        b'data: {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}], '
+        b'"usage": {"prompt_tokens": 100, "completion_tokens": 20}}\n\n'
+        b"data: [DONE]\n"
+    )
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda request, timeout: io.BytesIO(body),
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "run_preflight",
+                "arguments": {"config": "benchmark.json", "confirm_paid_run": True},
+            },
+        },
+        tmp_path,
+    )
+
+    result = response["result"]["structuredContent"]
+    assert not response["result"]["isError"], result
+    summary = result["models"][0]["summary"]
+    assert result["decision"]["state"] == "inconclusive"
+    assert summary["estimated_cost_usd"] is None
+    assert summary["cost_coverage"]["unpriced_hosted_tool_requests"] == 1
+
+
 def test_tool_schema_rejects_unknown_arguments(tmp_path):
     response = mcp._response(
         {

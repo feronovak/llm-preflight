@@ -1918,14 +1918,7 @@ def _result_selection(result: Mapping[str, Any]) -> Any:
     selection = result.get("selection")
     if not isinstance(selection, dict):
         return selection
-    return {
-        "prompt": selection.get("prompt"),
-        "tests": selection.get("tests"),
-        "environment": selection.get("environment"),
-        "migrationCheck": selection.get("migration_check"),
-        "smoke": selection.get("smoke"),
-        "repetitions": selection.get("repetitions"),
-    }
+    return decisions.selection_record(selection)
 
 
 def _valid_selection(value: Any) -> bool:

@@ -147,24 +147,30 @@ def selection_flags(selection: Mapping[str, Any]) -> list[str]:
     return flags
 
 
+def selection_record(selection: Mapping[str, Any]) -> dict[str, Any]:
+    """A result's selection under the keys a record holds, in the hashed order."""
+    return {
+        "prompt": selection.get("prompt"),
+        "tests": selection.get("tests"),
+        "environment": selection.get("environment"),
+        "migrationCheck": selection.get("migration_check"),
+        "smoke": selection.get("smoke"),
+        "repetitions": selection.get("repetitions"),
+    }
+
+
 def _dry_run_flags(result: Result) -> list[str] | None:
     """The flags that select what `result` ran; None when a name in them is masked."""
     selection = result.get("selection")
     if not isinstance(selection, dict):
         return []
-    named = {key: selection.get(key) for key in ("environment", "prompt", "tests")}
-    for name in named.values():
+    record = selection_record(selection)
+    for name in (record["environment"], record["prompt"], record["tests"]):
         if isinstance(name, str) and (
             REDACTED in name or mask_base_urls(redact_secrets(name)) != name
         ):
             return None
-    return selection_flags(
-        {
-            **named,
-            "smoke": selection.get("smoke"),
-            "migrationCheck": selection.get("migration_check"),
-        }
-    )
+    return selection_flags(record)
 
 
 def _safe_next_command(result: Result, *, contract_failure: bool = False) -> str:

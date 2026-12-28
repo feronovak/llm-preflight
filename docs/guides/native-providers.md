@@ -292,7 +292,10 @@ and no model listing, so the model ID is entered explicitly.
   says `implicit` caching is their default and bills written tokens at 1.25 times
   the uncached input rate (read 2026-12-28). So an overlay row with no
   `cache_write_input_cost_per_million` has an unknown cost, and a run with a cost
-  limit is refused. To keep a known cost, state the rate. For the models below
+  limit is refused. To keep a known cost, state the rate. With the rate stated, a
+  reply with no write count has its uncached input
+  [priced at that rate](pricing-and-safety.md#pricing-confidence) where the
+  request could write and sent at least 1,024 tokens. For the models below
   you can instead set
   `request.provider_options.prompt_cache_options.mode` to `"explicit"` with no
   breakpoint, because their AWS model cards list explicit caching on Chat

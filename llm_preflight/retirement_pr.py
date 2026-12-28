@@ -23,7 +23,7 @@ from typing import Any
 from . import clock, redaction
 from . import compare as comparison
 from . import plan as planning
-from .approval import create_approval_receipt, write_approval_receipt
+from .approval import create_approval_receipt, plan_sha256, write_approval_receipt
 from .call_sites import model_key, uncovered, unplaced_note, using
 from .git import run_git
 from .migrate import (
@@ -64,6 +64,7 @@ _BLOCKING = {_OVERRIDES, _NOT_COVERED}
 _REPORTED = _AFFECTED | {"stale", "alias_unmapped"}
 _WORKFLOWS = (".github", "workflows")
 _CALL_ROWS = 25
+_SHOWN_PATHS = 3
 _LFS_POINTER = re.compile(
     r"version https://git-lfs\.github\.com/spec/v1\n"
     r"oid sha256:([0-9a-f]{64})\nsize ([0-9]+)\n"
@@ -131,7 +132,7 @@ def _skip_reason(
     submodules: list[Path],
 ) -> str | None:
     verdict = reference["retirement"]
-    status = verdict["status"]
+    status: str = verdict["status"]
     if status not in _AFFECTED and status != "stale":
         return status
     if status == "stale" or is_old_row(verdict["as_of"], today):
@@ -154,6 +155,11 @@ def _skip_reason(
     return None
 
 
+def _skip(item: dict[str, Any], reason: str) -> dict[str, Any]:
+    """The record of a place that is left unchanged."""
+    return {key: item[key] for key in ("path", "line", "model")} | {"reason": reason}
+
+
 def collect_swaps(
     root: Path,
     today: date,
@@ -170,19 +176,16 @@ def collect_swaps(
         verdict = reference["retirement"]
         if verdict["status"] not in _REPORTED:
             continue
-        place = {
-            "path": reference["path"],
-            "line": reference["line"],
-            "model": reference["model"],
-        }
         reason = _skip_reason(reference, today, protected, root, submodules)
         if reason:
-            skipped.append({**place, "reason": reason})
+            skipped.append(_skip(reference, reason))
             continue
         unverified = verdict.get("replacement_status") == "unknown"
         swaps.append(
             {
-                **place,
+                "path": reference["path"],
+                "line": reference["line"],
+                "model": reference["model"],
                 **({"replacement_status": "unknown"} if unverified else {}),
                 "provider": reference["provider"],
                 "replacement": _replacement_id(
@@ -273,10 +276,7 @@ def _names_kept(
         reasons = sorted(suffixed.get(place, ()))
         if place in named:
             reasons.insert(0, _NOT_USED)
-        skipped.extend(
-            {k: swap[k] for k in ("path", "line", "model")} | {"reason": reason}
-            for reason in reasons
-        )
+        skipped.extend(_skip(swap, reason) for reason in reasons)
         if place in used or not reasons:
             kept.append(swap)
     return kept
@@ -299,7 +299,7 @@ def apply_swaps(
             failed.extend({**s, "reason": "unreadable_path"} for s in items)
             continue
         changed, applied = _swap_text(text, path.suffix, items)
-        for swap, ok in zip(items, applied):
+        for swap, ok in zip(items, applied, strict=True):
             if ok:
                 done.append(swap)
             else:
@@ -310,9 +310,7 @@ def apply_swaps(
 
 def _plan_prefix(plan: dict[str, Any]) -> str:
     """First 8 hex of the plan fingerprint the approval receipt records."""
-    expiry = (clock.now_utc() + timedelta(minutes=1)).isoformat()
-    receipt = create_approval_receipt(plan, note="plan", expires_at=expiry)
-    return str(receipt["plan_sha256"])[:8]
+    return plan_sha256(plan)[:8]
 
 
 def _usd(value: float) -> str:
@@ -409,27 +407,35 @@ def _row_key(row: dict[str, Any]) -> tuple[str, str, str] | None:
 
 
 def _smoked_keys(
-    config: Path | None, report: dict[str, Any] | None
+    models: list[dict[str, Any]], entries: list[dict[str, Any]]
 ) -> set[tuple[str, str, str]]:
     """Keys of the contract rows the bounded smoke tests, as `migrate` decides."""
-    if config is None or report is None:
-        return set()
-    models = _load_config(config)["models"]
-    entries = report["models"]
     rows, _ = unique_rows(models, entries)
     keys = (_row_key(models[i]) for i in smoked_rows(models, entries, rows))
     return {key for key in keys if key}
 
 
-def _replaced_keys(config: Path, report: dict[str, Any]) -> set[tuple[str, str, str]]:
+def _replaced_keys(
+    models: list[dict[str, Any]], entries: list[dict[str, Any]]
+) -> set[tuple[str, str, str]]:
     """Keys of the contract rows whose replacement is already in the config."""
-    models = _load_config(config)["models"]
     keys = (
         _row_key(model)
-        for model, entry in zip(models, report["models"])
+        for model, entry in zip(models, entries, strict=True)
         if entry["outcome"] == "replacement_in_config"
     )
     return {key for key in keys if key}
+
+
+def _contract_keys(
+    config: Path | None, report: dict[str, Any] | None
+) -> tuple[set[tuple[str, str, str]], set[tuple[str, str, str]]]:
+    """The keys already replaced and the keys smoked; none without a report."""
+    if config is None or report is None:
+        return set(), set()
+    models = _load_config(config)["models"]
+    entries = report["models"]
+    return _replaced_keys(models, entries), _smoked_keys(models, entries)
 
 
 def _mark_coverage(
@@ -451,11 +457,6 @@ def _rows_naming(source: Any, model: str) -> list[dict[str, Any]]:
         and isinstance(row.get("model"), str)
         and row["model"].casefold() == model.casefold()
     ]
-
-
-def _rows_by_literal(config: Path, model: str) -> list[dict[str, Any]]:
-    """Every runnable contract row naming `model`."""
-    return _rows_naming(json.loads(config.read_text(encoding="utf-8")), model)
 
 
 def _has_overrides(row: dict[str, Any]) -> bool:
@@ -481,7 +482,7 @@ def _config_rows_kept(
     swaps: list[dict[str, Any]],
     skipped: list[dict[str, Any]],
     config: Path | None,
-    report: dict[str, Any] | None,
+    keys: tuple[set[tuple[str, str, str]], set[tuple[str, str, str]]],
     root: Path,
 ) -> list[dict[str, Any]]:
     """Leave a contract line alone unless every row naming its ID was smoked.
@@ -490,21 +491,19 @@ def _config_rows_kept(
     row already replaced, with keys the candidate does not copy (overrides,
     prices), or the smoke did not test, is not the row the smoke covered.
     """
-    if config is None or report is None:
+    if config is None:
         return swaps
-    present = _replaced_keys(config, report)
-    smoked = _smoked_keys(config, report)
+    # As written in the file, so environments and unused aliases are seen too.
+    source = json.loads(config.read_text(encoding="utf-8"))
     kept = []
     for swap in swaps:
         if (root / swap["path"]).resolve() != config.resolve():
             kept.append(swap)
             continue
-        rows = _rows_by_literal(config, swap["model"])
-        reason = _contract_reason(rows, present, smoked)
+        rows = _rows_naming(source, swap["model"])
+        reason = _contract_reason(rows, *keys)
         if reason:
-            skipped.append(
-                {k: swap[k] for k in ("path", "line", "model")} | {"reason": reason}
-            )
+            skipped.append(_skip(swap, reason))
         else:
             kept.append(swap | {"covered": True})
     return kept
@@ -537,10 +536,7 @@ def _other_configs_kept(
         if target == own:
             kept.append(swap)
         elif _priced_rows(target, swap["model"]):
-            skipped.append(
-                {k: swap[k] for k in ("path", "line", "model")}
-                | {"reason": _CONFIG_OVERRIDES}
-            )
+            skipped.append(_skip(swap, _CONFIG_OVERRIDES))
         else:
             kept.append(swap)
     return kept
@@ -603,8 +599,11 @@ def _require_committed(root: Path, swaps: list[dict[str, Any]]) -> None:
         ) from exc
     if not names:
         return
-    shown = ", ".join(redaction.printable(display_path(name)) for name in names[:3])
-    more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+    shown = ", ".join(
+        redaction.printable(display_path(name)) for name in names[:_SHOWN_PATHS]
+    )
+    hidden = len(names) - _SHOWN_PATHS
+    more = f" and {hidden} more" if hidden > 0 else ""
     raise ValueError(
         f"--source has uncommitted changes, or files Git does not track or "
         f"watch (untracked, ignored, skip-worktree or assume-unchanged): "
@@ -657,7 +656,7 @@ def _calls_after(
         by_file.setdefault(swap["path"], set()).add(key)
     return [
         site
-        for site, call in zip(sites, read)
+        for site, call in zip(sites, read, strict=True)
         if using([site], [call], by_file.get(site["path"], set()), today)
     ]
 
@@ -825,8 +824,10 @@ def run(
         report = build_report(
             config, today, output=candidate, replace=True, plan_for=plan_for
         )
-    swaps = _config_rows_kept(swaps, skipped, config, report, root)
-    _mark_coverage(swaps, _smoked_keys(config, report))
+    keys = _contract_keys(config, report)
+    if report:
+        swaps = _config_rows_kept(swaps, skipped, config, keys, root)
+    _mark_coverage(swaps, keys[1])
     blocked = any(item["reason"] in _BLOCKING for item in skipped)
     gap = _contract_gap(config, report, swaps, skipped, today)
     plan = report["plan"] if report else None

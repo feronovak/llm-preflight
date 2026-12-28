@@ -235,44 +235,16 @@ def _validate_reference(reference: str) -> None:
 def _changed_files(root: Path, reference: str) -> _Listing:
     # Looking for edits inside a submodule runs git status there, under the
     # submodule's own configuration. A changed submodule commit is still listed.
-    changed = _git(
-        root,
-        "diff",
-        "--name-only",
-        "--diff-filter=ACMRD",
-        "--ignore-submodules=dirty",
-        "-z",
-        reference,
-        "--",
-    )
-    deleted = _git(
-        root,
-        "diff",
-        "--raw",
-        "--diff-filter=D",
-        "--ignore-submodules=dirty",
-        "-z",
-        reference,
-        "--",
-    )
-    staged = _git(
-        root,
-        "diff",
-        "--cached",
-        "--name-only",
-        "--diff-filter=ACMRD",
-        "--ignore-submodules=dirty",
-        "-z",
-        reference,
-        "--",
-    )
+    changed = _diff(root, reference, "--name-only", "--diff-filter=ACMRD")
+    deleted = _diff(root, reference, "--raw", "--diff-filter=D")
+    staged = _diff(root, reference, "--cached", "--name-only", "--diff-filter=ACMRD")
     untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
-    staged_paths = {Path(item).as_posix() for item in staged.stdout.split("\0") if item}
+    staged_paths = {Path(item).as_posix() for item in staged.split("\0") if item}
     paths = [
         Path(item)
         for item in [
-            *changed.stdout.split("\0"),
-            *staged.stdout.split("\0"),
+            *changed.split("\0"),
+            *staged.split("\0"),
             *untracked.stdout.split("\0"),
         ]
         if item
@@ -283,12 +255,12 @@ def _changed_files(root: Path, reference: str) -> _Listing:
             continue
         safe.append(path.as_posix())
     # Each entry is ":<old mode> <new mode> <hashes> D", then its path.
-    fields = deleted.stdout.split("\0")
+    fields = deleted.split("\0")
     modes, names = fields[:-1:2], fields[1::2]
     deleted_paths = [Path(item) for item in names]
     submodules = {
         Path(name).as_posix()
-        for mode, name in zip(modes, names)
+        for mode, name in zip(modes, names, strict=True)
         if mode.startswith(":160000 ")
     }
     safe_deleted = sorted(
@@ -303,6 +275,13 @@ def _changed_files(root: Path, reference: str) -> _Listing:
         unopened_directories(untracked.stderr),
         submodules,
     )
+
+
+def _diff(root: Path, reference: str, *options: str) -> str:
+    """NUL-separated `git diff` output against `reference`."""
+    return _git(
+        root, "diff", *options, "--ignore-submodules=dirty", "-z", reference, "--"
+    ).stdout
 
 
 def _unverified_model_triggers(

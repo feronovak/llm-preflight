@@ -959,3 +959,38 @@ def test_attest_force_keeps_a_default_env_file_no_run_reads(
     assert code == 2
     assert "is not a preflight record; refusing to replace it" in err
     assert default.read_bytes() == before
+
+
+@pytest.mark.parametrize("scope", ["request", "prompts"])
+def test_gate_fingerprints_environment_images_as_the_run_does(
+    monkeypatch, capsys, tmp_path, scope
+):
+    request = {"input_images": [{"path": "staging.png", "mime_type": "image/png"}]}
+    overlay = {"request": request}
+    config = {**PLAIN}
+    if scope == "prompts":
+        overlay = {
+            "prompts": [{"name": "read", "prompt": "Read this.", "request": request}]
+        }
+        # Without this the top-level prompt runs and the list never does.
+        config["profiles"] = "read"
+    (tmp_path / "staging.png").write_bytes(_png(1))
+    _write(tmp_path, {**config, "environments": {"staging": overlay}})
+    result = _ran(monkeypatch, capsys, tmp_path, "--env", "staging")
+    recorded = json.loads(result.read_text())["provenance"]["prompts"]
+    selection = {"environment": "staging"}
+    path = tmp_path / "benchmark.json"
+
+    assert attestation.current_fingerprints(path, selection)["prompts"] == recorded
+    (tmp_path / "staging.png").write_bytes(_png(2))
+    assert attestation.current_fingerprints(path, selection)["prompts"] != recorded
+
+
+def test_loaded_config_without_images_records_no_config_dir(
+    monkeypatch, capsys, tmp_path
+):
+    _write(tmp_path, PLAIN)
+
+    result = _ran(monkeypatch, capsys, tmp_path)
+
+    assert "_config_dir" not in json.loads(result.read_text())["source_config"]

@@ -13,7 +13,7 @@ from . import catalog as model_catalog
 from . import clock, model_data
 from .catalog import resolve_models
 from .client import (
-    is_bedrock_ergo,
+    cannot_turn_writes_off,
     is_output_limit,
     longer_cache_settings,
     needs_mistral_top_p,
@@ -480,11 +480,11 @@ def _unrated_write_advice(
     ]
     # Google reports no written count, so an added write rate would not help.
     gemini = [model for model in unrated if bills_gemini_writes(model, today)]
-    # AWS documents no way to turn Ergo's caching off, so only rates help there.
-    ergo = [model for model in unrated if is_bedrock_ergo(model)]
-    others = [model for model in unrated if model not in gemini + ergo]
+    # Where AWS documents no way to turn the caching off, only rates help.
+    fixed = [model for model in unrated if cannot_turn_writes_off(model)]
+    others = [model for model in unrated if model not in gemini + fixed]
     advice = ""
-    for named, first in ((others, "keep the request from writing, or "), (ergo, "")):
+    for named, first in ((others, "keep the request from writing, or "), (fixed, "")):
         if named:
             advice += (
                 f" (the price of model {_model_names(named)} states no cache-write "

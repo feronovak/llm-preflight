@@ -296,8 +296,9 @@ A price labelled `live catalog` or `openrouter routed` for an `openai`,
 `pricing_metadata.prompt_sizes` `"all"`, does not say what cache writes cost.
 The cost before a run is unknown at any size: a run with a cost limit is refused
 and `--pricing-check` warns (`cache_writes_unread`). A reply that reports no
-written tokens is still priced. `pricing-refresh CONFIG --write` reads the price
-again. The same holds for a `google/gemini-` price with one of these labels
+written tokens is still priced, except a GPT-5.6 or later reply whose request
+could write (see the GPT rule below). `pricing-refresh CONFIG --write` reads the
+price again. The same holds for a `google/gemini-` price with one of these labels
 whose write rate is below its input rate, such as the listed storage price added
 by hand: its written tokens also have no known cost.
 
@@ -373,8 +374,13 @@ prompt these models cache, not all of them read from the cache. The figure can b
 too high, since the provider may have written less or nothing. A count of 0 is a
 stated count and is priced as usual. To turn writes off, set
 `prompt_cache_options.mode` to `"explicit"` with no breakpoint, where the route
-takes it (see above and below). Your own price is used as written. An OpenRouter
-price read from its catalog is not changed by this rule.
+takes it (see above and below). Your own price is used as written.
+
+An OpenRouter price read from its catalog follows the same rule. One case
+differs: where the listing was read at every prompt size and states no write
+rate, the reply is priced at the input rate. A price saved by an earlier version
+that states no write rate does not say what writes cost, so the reply's cost is
+unknown; `pricing-refresh CONFIG --write` reads the price again.
 
 AWS documents no way to turn Amazon Ergo's caching off. An Ergo reply with no
 write count has its uncached input priced at the write rate on a bundled or

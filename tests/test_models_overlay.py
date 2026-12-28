@@ -2558,3 +2558,51 @@ def test_report_names_the_missing_write_rate(
 
     assert code == 3, err
     assert _NO_WRITE_RATE_REASON in reporting.report(json.loads(out))
+
+
+def _saved_openrouter_gpt(project, monkeypatch):
+    """A config with an older saved GPT price, and a reply with no write count."""
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    usage = {"prompt_tokens": 2000, "completion_tokens": 100}
+    body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
+    requests = []
+
+    def send(*_args, **_kwargs):
+        requests.append(1)
+        return io.BytesIO(body)
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fake-key")
+    monkeypatch.setattr("llm_preflight.client.open_public_url", send)
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    saved = _model(
+        "openai/gpt-6.2-sol",
+        "openrouter",
+        input_cost_per_million=2.0,
+        output_cost_per_million=10.0,
+        pricing_metadata={"source": "live catalog"},
+    )
+    return saved, requests
+
+
+def test_cost_limit_refuses_an_older_saved_gpt_price(project, monkeypatch, capsys):
+    saved, requests = _saved_openrouter_gpt(project, monkeypatch)
+    config = _capped(project, saved)
+
+    code, _, err = _run(monkeypatch, capsys, config, "--json")
+
+    assert code == 2, err
+    assert requests == []
+
+
+def test_report_names_the_write_rate_an_older_saved_price_lacks(
+    project, monkeypatch, capsys
+):
+    saved, _requests = _saved_openrouter_gpt(project, monkeypatch)
+
+    code, out, err = _run(monkeypatch, capsys, _config(project, saved), "--json")
+
+    assert code == 3, err
+    assert _NO_WRITE_RATE_REASON in reporting.report(json.loads(out))

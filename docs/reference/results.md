@@ -273,8 +273,8 @@ reported invalid cache read/write count, or a combined cache count above total
 input, also makes it unavailable. Reported writes need a known write price.
 Missing optional cache
 counts use the ordinary uncached rate, except a missing GPT-5.6 or later
-[write count](../guides/pricing-and-safety.md#pricing-confidence) with a bundled
-or overlay price, a missing Qwen
+[write count](../guides/pricing-and-safety.md#pricing-confidence) with a bundled,
+overlay or catalog price, a missing Qwen
 [write count](../guides/pricing-and-safety.md#pricing-confidence) after the
 request asked for a write, which can leave the cost unknown, and a missing
 Amazon Ergo [write count](../guides/native-providers.md#amazon-bedrock) on

@@ -3399,3 +3399,58 @@ def test_a_withdrawn_catalog_price_reports_no_write_rate_change():
             "after": (None, None),
         }
     ]
+
+
+def _unreported_write_cost(model, input_tokens=3000, cached=None):
+    sample = {
+        "input_tokens": input_tokens,
+        "output_tokens": 20,
+        "cached_input_tokens": cached,
+        "unreported_cache_write": True,
+    }
+    return estimate_sample_cost(sample, model)
+
+
+_QWEN_OWNER_PRICE = {
+    "provider": "qwen",
+    "model": "qwen3.8-max",
+    "input_cost_per_million": 2.0,
+    "output_cost_per_million": 6.0,
+    "cached_input_cost_per_million": 0.2,
+}
+
+
+@pytest.mark.parametrize(
+    ("input_tokens", "cached", "priced"),
+    [(1023, None, True), (1024, None, False), (3000, 3000, True), (3000, 2999, False)],
+)
+def test_unreported_write_needs_1024_tokens_not_all_cached(
+    input_tokens, cached, priced
+):
+    cost = _unreported_write_cost(_QWEN_OWNER_PRICE, input_tokens, cached)
+
+    assert (cost is not None) is priced
+
+
+_TIERED_WRITE_RATES = [
+    {"up_to_input_tokens": 2000, "cache_write_input_cost_per_million": 2.5},
+    {"cache_write_input_cost_per_million": 2.0},
+]
+
+
+@pytest.mark.parametrize(
+    ("price", "priced"),
+    [
+        ({"cache_write_input_cost_per_million": 2.0}, True),
+        ({"cache_write_input_cost_per_million": 1.0}, True),
+        ({"cache_write_input_cost_per_million": 2.5}, False),
+        ({"pricing_tiers": _TIERED_WRITE_RATES}, True),
+        ({"pricing_metadata": {"source": "live catalog", "prompt_sizes": "all"}}, True),
+        ({"pricing_metadata": {"source": "live catalog"}}, False),
+        ({}, False),
+    ],
+)
+def test_unreported_write_is_priced_where_writes_cost_no_more_than_input(price, priced):
+    cost = _unreported_write_cost({**_QWEN_OWNER_PRICE, **price})
+
+    assert (cost is not None) is priced

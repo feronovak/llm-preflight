@@ -272,7 +272,10 @@ must come from the account console. The source defaults their cache-hit rate
 to `null`, so reported cache hits leave cost unknown until an explicit reviewed
 override is supplied. `qwen4-max` has no bundled cache-write rate either (it was
 1.875), so writes reported as `cache_write_tokens`, or as Alibaba's
-`prompt_tokens_details.cache_creation_input_tokens`, also leave cost unknown.
+`prompt_tokens_details.cache_creation_input_tokens`, also leave cost unknown,
+as can a reply that
+[leaves out the count](pricing-and-safety.md#pricing-confidence) after the request
+asked for a write.
 Plan estimates price the input of a request that asks for no cache write at the
 standard rate; one that asks for a write has an
 [unknown cost](pricing-and-safety.md#pricing-confidence), and so does one on

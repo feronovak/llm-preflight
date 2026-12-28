@@ -8,6 +8,7 @@ from typing import Any
 from .pricing import (
     sample_cost_evidence,
     unpriced_one_hour_writes,
+    unreported_requested_writes,
     valid_token_count,
 )
 
@@ -168,6 +169,9 @@ def _costs(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str, An
         ),
         "unpriced_cache_lifetime_requests": sum(
             bool(sample.get("unpriced_cache_lifetime")) for sample in samples
+        ),
+        "unreported_cache_write_requests": sum(
+            unreported_requested_writes(sample, model) for sample in samples
         ),
     }
     return {

@@ -98,7 +98,9 @@ local configuration, together with `input_cost_per_million` and
 `output_cost_per_million`, before relying on cached cost figures. Otherwise
 requests that report cache hits, or writes as `cache_write_tokens` or Alibaba's
 `prompt_tokens_details.cache_creation_input_tokens`, retain unknown cost;
-neither OpenRouter nor QwenCloud cache rates are substituted. A request that
+neither OpenRouter nor QwenCloud cache rates are substituted. So does a reply
+that [leaves out the count](pricing-and-safety.md#pricing-confidence) after the
+request asked for a write. A request that
 asks for a cache write on a Qwen model without a write rate has an
 [unknown cost](pricing-and-safety.md#pricing-confidence) before the run.
 
@@ -431,8 +433,11 @@ leaves official pricing unknown, including saved official rows. Explicit
 reviewed owner prices take precedence. Qwen cache prices and regional deployment
 differences retain their documented limitations; OpenRouter prices remain tied
 to the routed host. Qwen cache writes are read from `cache_write_tokens` or
-Alibaba's `cache_creation_input_tokens` in `prompt_tokens_details`, and are
-counted once when both arrive. Where the model has no cache-write rate, a run
+Alibaba's `cache_creation_input_tokens` in `prompt_tokens_details`, or on
+`openai_responses` from `input_tokens_details.cache_write_tokens` or, without it,
+from `x_details`, and are counted once when both arrive. A reply that
+[leaves out the count](pricing-and-safety.md#pricing-confidence) after the request
+asked for a write can have an unknown cost. Where the model has no cache-write rate, a run
 that reports writes has an unknown cost, and a request that asks for a write has
 no cost before the run: see
 [pricing confidence](pricing-and-safety.md#pricing-confidence). See [current snapshots](current-snapshots.md).

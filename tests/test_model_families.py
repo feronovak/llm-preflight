@@ -276,8 +276,11 @@ def test_a_second_provider_with_only_a_price_keeps_the_retirement(
     assert report["decision"] == "fail"
 
 
-def test_mcp_audit_reports_a_vertex_dated_id_as_inconclusive(tmp_path):
-    (tmp_path / "c.yaml").write_text('note: "claude-3-haiku@20240307"\n')
+@pytest.mark.parametrize(
+    "text", ['note: "claude-3-haiku@20240307"\n', "note: claude-3-haiku@20240307\n"]
+)
+def test_mcp_audit_reports_a_vertex_dated_id_as_inconclusive(tmp_path, text):
+    (tmp_path / "c.yaml").write_text(text)
     params = {"name": "audit_source", "arguments": {"path": "."}}
 
     result = mcp._response(

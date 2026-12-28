@@ -493,6 +493,15 @@ def longer_cache_settings(
 # Authors whose cache writes cost more than input; Gemini is one behind OpenRouter.
 _DEARER_WRITE_AUTHORS = ("anthropic", "qwen")
 _GPT_VERSION = re.compile(r"gpt-(\d+)(?:\.(\d+))?")
+# The OpenRouter aliases listed with a write price on 2026-12-28; they name no version.
+_GPT_WRITE_ALIASES = frozenset(
+    (
+        "~openai/gpt-astra-latest",
+        "~openai/gpt-sol-latest",
+        "~openai/gpt-terra-latest",
+        "~openai/gpt-luna-latest",
+    )
+)
 
 
 def _writes_unasked(name: str) -> bool:
@@ -508,6 +517,8 @@ def _dearer_write_family(model: dict[str, Any]) -> str | None:
     if author == "openrouter":
         if lists_write_storage_only(name):
             return "gemini"
+        if name.partition(":")[0] in _GPT_WRITE_ALIASES:
+            return "openai"
         author, _, name = name.lstrip("~").partition("/")
     elif author == "bedrock" and "anthropic" in re.split(r"[./:]", name):
         author = "anthropic"

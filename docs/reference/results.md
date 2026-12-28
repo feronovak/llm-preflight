@@ -162,6 +162,12 @@ must be the provider's default on the default route, or one that the config at
 `source_config_path` names for the same provider and route, else the command
 exits 2 before any env file is read or request is sent.
 
+A replay with `input_images`, in the `request`, in `prompts[].request` or under
+the environment `--env` selects, reads them from the folder of the config at
+`source_config_path`. It exits 2 when the result records no such path, or a
+Windows UNC or `\\\\?\\` path without `--trust-result-routes`. A `_config_dir` in the
+result file is ignored.
+
 ### Replaying masked text
 
 A saved result masks credential-like text, and `--replay` never sends

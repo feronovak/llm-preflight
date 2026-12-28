@@ -320,18 +320,36 @@ writes to the cache has an unknown cost at any lifetime:
 A mark counts in `request.provider_options` or in a `system_prompt` part, a
 breakpoint in a `system_prompt` part. A run with a cost limit is then refused.
 Without one it runs and the dry run shows no estimate or maximum. A run that
-reports written tokens ends `inconclusive`, except on older Qwen models, such as
-`qwen3.8-max`, on `openai_responses` with the session-cache header: they report
-written tokens in a field that is not read yet, so those are priced as input.
+reports written tokens ends `inconclusive`.
+
+A Qwen reply can also leave out its write count. It then has an unknown cost, and
+the run ends `inconclusive`, when all of this holds:
+
+- the request asked for a write, as in the table above
+- at least 1,024 tokens were sent, the smallest prompt Alibaba writes, and not all
+  of them came from the cache
+- a write may cost more than input: the price states a write rate above its input
+  rate, or states none (except a catalog price read at every prompt size, which
+  lists no dearer write price)
+
+This also applies to your own price. To keep a known cost, keep the request from
+writing, or set `input_cost_per_million` and
+`cache_write_input_cost_per_million` both to the write rate, with
+`output_cost_per_million`. A count of 0 is a stated count and is priced as usual.
+On `openai_responses`, older Qwen models such as `qwen3.8-max` report their count
+under `x_details`, which is read when `input_tokens_details` has none.
 
 To keep a known cost, keep the request from writing, or give the model its own
 `input_cost_per_million`, `output_cost_per_million` and
 `cache_write_input_cost_per_million` for the lifetime used, with
 `pricing_tiers` where the price has sizes. The direct OpenAI
 `openai_responses` route does not take `prompt_cache_options`, so only your own
-price keeps it known. `init` writes a starter without that setting, so for such
-an overlay row its own cost limit refuses the starter until you add one of the
-two.
+price keeps it known. For such an OpenAI GPT-5.6 or later row, `init` writes
+`prompt_cache_options.mode: "explicit"` into the starter, so it runs without
+prompt caching. The starter for `gpt-5.6-cyber` or `gpt-6.2-cyber` uses
+`openai_responses` and cannot take the setting: `init` still writes it and warns
+on stderr that its cost limit refuses it. Add the write rate to the row and run
+`init` again with `--force`.
 
 Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`

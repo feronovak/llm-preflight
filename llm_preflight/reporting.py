@@ -856,6 +856,15 @@ def _unavailable_reason(result: dict[str, Any]) -> str:
             "unpriced_one_hour_requests" in keys,
             "1h cache writes cannot be priced at the bundled 5-minute write rate",
         ),
+        (
+            "unreported_cache_write_requests" in keys,
+            (
+                "the reply gave no cache-write count after the request asked for a "
+                "write; keep the request from writing to the cache, or set a `user "
+                "override` price with the input and cache-write rates both at the "
+                "write rate"
+            ),
+        ),
     )
     return next(
         (reason for applies, reason in rows if applies),

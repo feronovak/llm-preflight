@@ -6623,6 +6623,14 @@ def _two_prompts(first, second, profiles):
     return {"prompt": None, "prompts": prompts, "profiles": profiles}
 
 
+def _masked_schema(nested=False):
+    """A schema whose property name the saved result masks."""
+    schema = {"type": "object", "properties": {"token": {"type": "string"}}}
+    if nested:
+        schema = {"type": "array", "items": schema}
+    return {"json_schema": schema}
+
+
 _REPLAY_BASE = {
     "prompt": "Reply with ok",
     "validation": {"exact": "ok"},
@@ -6710,6 +6718,32 @@ def _saved_replay(monkeypatch, tmp_path, capsys, overrides, flags=()):
             "prompts[0].prompt",
             ["--prompt", "config-prompt"],
         ),
+        (
+            {"validation": _masked_schema()},
+            "in validation.json_schema.properties.token,",
+            [],
+        ),
+        (
+            {"validation": _masked_schema(nested=True)},
+            "in validation.json_schema.items.properties.token,",
+            [],
+        ),
+        (
+            {
+                "prompt": None,
+                "prompts": [
+                    {"name": "a", "prompt": "x", "validation": _masked_schema()}
+                ],
+                "profiles": ["a"],
+            },
+            "in prompts[0].validation.json_schema.properties.token,",
+            [],
+        ),
+        (
+            {"validation": _masked_schema()},
+            "in validation.json_schema.properties.token,",
+            ["--dry-run"],
+        ),
     ],
 )
 def test_replay_refuses_masked_text_and_sends_nothing(
@@ -6756,6 +6790,57 @@ def test_replay_env_refuses_masked_text_only_in_the_chosen_environment(
     cli.main()
 
     assert bodies
+
+
+def test_replay_env_refuses_a_masked_schema_only_in_the_chosen_environment(
+    tmp_path, monkeypatch, capsys
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    environments = {"ci": {"validation": _masked_schema()}, "dev": {}}
+    result = _saved_replay(
+        monkeypatch, tmp_path, capsys, {"environments": environments}
+    )
+    bodies.clear()
+    argv = ["--replay", str(result), "--no-env-file", "--no-save"]
+
+    code, captured = _run_main(monkeypatch, capsys, *argv, "--env", "ci")
+
+    assert code == 2
+    assert "in validation.json_schema.properties.token," in captured.err
+    assert bodies == []
+
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv, "--env", "dev"])
+    cli.main()
+
+    assert bodies
+
+
+def test_replay_env_refuses_a_masked_model_behind_an_alias(
+    tmp_path, monkeypatch, capsys
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    model = {**_REPLAY_BASE["models"][0], "model": "sk-" + "a1B2c3D4" * 4}
+    overrides = {
+        "aliases": {"masked": model},
+        "environments": {"ci": {"models": ["masked"]}},
+    }
+    result = _saved_replay(monkeypatch, tmp_path, capsys, overrides)
+    bodies.clear()
+
+    code, captured = _run_main(
+        monkeypatch,
+        capsys,
+        "--replay",
+        str(result),
+        "--env",
+        "ci",
+        "--no-env-file",
+        "--no-save",
+    )
+
+    assert code == 2
+    assert "result holds [REDACTED] in models[0].model," in captured.err
+    assert bodies == []
 
 
 _WRITTEN = "Replace names by [REDACTED], then reply with ok"

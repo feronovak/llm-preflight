@@ -457,7 +457,8 @@ a contract and its routes; it does not certify production behaviour.
 `attest` refuses a result without schema-version-1 provenance, provenance that
 does not match its `evidence_sha256`, and a result it could not attest
 consistently, such as a `pass` decision without complete cost confidence or with
-a failed test. It also refuses a `null` `valid_output_rate`.
+a failed test. It also refuses a `null` `valid_output_rate`, and a result whose
+record would be larger than `verify` and `gate` read (below), writing nothing.
 With `--config`, it also refuses a config
 [the result did not run](../guides/proof-of-preflight.md). Without it, the
 recorded config gets the same check once its `source_config_sha256` no longer
@@ -466,7 +467,8 @@ matches.
 a record is local and is `null` for a GitHub Actions record.
 
 `verify` and `gate` read a record file of at most 1 MiB, nested at
-most 64 levels deep; any other file is refused before it is judged.
+most 64 levels deep; any other file is refused before it is judged. 1 MiB is
+1,048,576 bytes, counted as the file lies on disk.
 
 ### Verify JSON
 

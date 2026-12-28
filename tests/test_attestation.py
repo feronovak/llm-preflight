@@ -15,6 +15,7 @@ import pytest
 from llm_preflight import attestation, cli, clock, model_data, pricing, runner
 from llm_preflight import config as settings
 from llm_preflight.catalog import resolve_models
+from llm_preflight.commands import common
 from llm_preflight.commands import run as run_command
 from llm_preflight.config import load_config
 from llm_preflight.contracts import provenance, selection_fingerprint, value_fingerprint
@@ -718,6 +719,106 @@ def test_attest_never_overwrites_without_force_and_honours_output(
     assert code == 0
     assert "Saved preflight record to proof.json" in out
     assert json.loads((tmp_path / "proof.json").read_text())["_type"] == STATEMENT
+
+
+def _result_for_record_of(monkeypatch, capsys, tmp_path, size):
+    """A saved result whose record is `size` bytes: its prompt name, which the
+    record holds once, is padded from the size of an unpadded record."""
+    result = _result(tmp_path, _config(tmp_path))
+    saved = json.loads(result.read_text())
+
+    def save(prompt_name):
+        result.write_text(json.dumps({**saved, "prompt_name": prompt_name}))
+
+    save("p")
+    probe = ("attest", "results/run.json", "--output", "probe.json")
+    assert _run(monkeypatch, capsys, *probe)[0] == 0
+    measured = tmp_path / "probe.json"
+    save("p" * (1 + size - measured.stat().st_size))
+    measured.unlink()
+
+
+def test_attest_writes_a_record_of_exactly_the_read_limit(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    limit = attestation.MAX_RECORD_BYTES
+    _result_for_record_of(monkeypatch, capsys, tmp_path, limit)
+
+    code, _, err = _run(monkeypatch, capsys, "attest", "results/run.json")
+
+    assert code == 0, err
+    record = "results/run.preflight.json"
+    assert (tmp_path / record).stat().st_size == limit
+    too_large = "the record is larger than"
+    verified = _run(monkeypatch, capsys, "verify", record)
+    assert too_large not in verified[1] + verified[2]
+    report = _gate(monkeypatch, capsys, "benchmark.json", "--records", record)[1]
+    assert too_large not in json.dumps(report)
+    forced = _run(monkeypatch, capsys, "attest", "results/run.json", "--force")
+    assert forced[0] == 0, forced[2]
+
+
+def test_attest_refuses_a_record_one_byte_over_the_read_limit(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    limit = attestation.MAX_RECORD_BYTES
+    _result_for_record_of(monkeypatch, capsys, tmp_path, limit + 1)
+
+    code, out, err = _run(
+        monkeypatch,
+        capsys,
+        "attest",
+        "results/run.json",
+        "--output",
+        "new/proof.json",
+        "--json",
+    )
+
+    assert code == 2
+    assert out == ""
+    assert (
+        f"new/proof.json would be {limit + 1:,} bytes, over the limit of "
+        f"{limit:,} bytes; nothing was written"
+    ) in err
+    assert not (tmp_path / "new").exists()
+    assert sorted(path.name for path in (tmp_path / "results").iterdir()) == [
+        "run.json"
+    ]
+
+
+def test_attest_force_leaves_the_existing_record_when_the_new_one_is_too_large(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    _result_for_record_of(
+        monkeypatch, capsys, tmp_path, attestation.MAX_RECORD_BYTES + 1
+    )
+    existing = tmp_path / "results/run.preflight.json"
+    _existing_record(existing)
+    before = existing.read_bytes()
+
+    code, _, err = _run(monkeypatch, capsys, "attest", "results/run.json", "--force")
+
+    assert code == 2
+    assert "nothing was written" in err
+    assert existing.read_bytes() == before
+    assert sorted(path.name for path in existing.parent.iterdir()) == [
+        "run.json",
+        "run.preflight.json",
+    ]
+
+
+def test_write_json_counts_the_platform_line_ending(monkeypatch, tmp_path):
+    data = {"a": 1}
+    unix_size = len((json.dumps(data, indent=2) + "\n").encode())
+    monkeypatch.setattr(os, "linesep", "\r\n")
+
+    with pytest.raises(ValueError, match="nothing was written"):
+        common.write_json(tmp_path / "record.json", data, max_bytes=unix_size)
+
+    assert not (tmp_path / "record.json").exists()
 
 
 def test_attest_json_prints_the_path_and_the_record(monkeypatch, capsys, tmp_path):

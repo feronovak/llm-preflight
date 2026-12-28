@@ -295,6 +295,28 @@ def _may_hold_ergo_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool
     )
 
 
+# OpenAI, OpenRouter and AWS state that GPT-5.6 and later cache no shorter prompt.
+_SMALLEST_GPT_WRITE = 1024
+
+
+def _may_hold_gpt_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
+    """True when a bundled or overlay GPT reply leaves its uncached input unsplit.
+
+    The client marks a reply without a write count whose request could write.
+    """
+    tokens = sample.get("input_tokens")
+    return (
+        sample.get("possible_cache_write") is True
+        and sample.get("cache_write_input_tokens") is None
+        and _price_source(model) in _SNAPSHOT_SOURCES
+        and valid_token_count(tokens)
+        and int(cast(float, tokens))
+        >= max(
+            _SMALLEST_GPT_WRITE, _valid_or_zero(sample.get("cached_input_tokens")) + 1
+        )
+    )
+
+
 def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     """True when Gemini writes are surcharged but the response never reports them.
 
@@ -481,7 +503,7 @@ def sample_cost_evidence(
         and _above_listed_size(model, int(input_tokens))
     ):
         write_price = max(cast(float, write_price), cast(float, input_price))
-    if _may_hold_ergo_writes(sample, model):
+    if _may_hold_ergo_writes(sample, model) or _may_hold_gpt_writes(sample, model):
         input_price = (
             max(cast(float, input_price), cast(float, write_price))
             if is_rate(input_price) and is_rate(write_price)

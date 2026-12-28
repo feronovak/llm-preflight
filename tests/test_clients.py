@@ -4826,3 +4826,79 @@ def test_other_providers_ignore_reasoning_outside_the_output(
     sample = _reply(monkeypatch, provider, usage, adapter=adapter)
 
     assert sample["output_tokens"] == 9
+
+
+_RUNTIME_URL = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
+_GPT_EXPLICIT = {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}}
+_GPT_ROUTES = {
+    "openai": ("gpt-6.2-sol", "OPENAI_API_KEY", {}),
+    "openrouter": ("openai/gpt-6.2-sol", "OPENROUTER_API_KEY", {}),
+    "bedrock": (
+        "us.openai.gpt-6.2-sol",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        {"base_url": _RUNTIME_URL},
+    ),
+}
+
+
+def _gpt_sample(monkeypatch, adapter=None, options=None, details=None, **route):
+    """The sample of one mocked GPT reply with 2,000 input tokens."""
+    provider = route.setdefault("provider", "openai")
+    default_model, key_env, extra = _GPT_ROUTES[provider]
+    if adapter != "openai_responses":
+        usage = {"prompt_tokens": 2000, "completion_tokens": 100}
+        if details is not None:
+            usage["prompt_tokens_details"] = details
+        choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+        body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n"
+    else:
+        usage = {"input_tokens": 2000, "output_tokens": 100}
+        if details is not None:
+            usage["input_tokens_details"] = details
+        reply = {"status": "completed", "output_text": "ok", "usage": usage}
+        body = json.dumps(reply)
+    monkeypatch.setenv(key_env, "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda *_a, **_k: io.BytesIO(body.encode()),
+    )
+    model = {"model": default_model, **extra, **route}
+    if adapter:
+        model["adapter"] = adapter
+    client = create_client(model, 10)
+    sample = client.run("hi", {"retry": {"max_attempts": 1}, **(options or {})})
+    assert sample["ok"], sample["error"]
+    return sample
+
+
+@pytest.mark.parametrize("details", [None, {"cache_write_tokens": None}])
+@pytest.mark.parametrize("adapter", ["openai_compatible_chat", "openai_responses"])
+def test_gpt_unreported_writes_cost_the_write_rate(monkeypatch, adapter, details):
+    from llm_preflight.pricing import apply_public_pricing, estimate_sample_cost
+
+    sample = _gpt_sample(monkeypatch, adapter, details=details)
+    model = apply_public_pricing({"provider": "openai", "model": "gpt-6.2-sol"})
+
+    assert sample["possible_cache_write"] is True
+    assert estimate_sample_cost(sample, model) == pytest.approx(0.006)
+
+
+@pytest.mark.parametrize(
+    ("route", "options", "can_write"),
+    [
+        ({}, _GPT_EXPLICIT, False),
+        ({}, {**_GPT_EXPLICIT, "system_prompt": _BREAKPOINT_PROMPT}, True),
+        ({"model": "gpt-5.5"}, {}, False),
+        ({"provider": "openrouter"}, {}, True),
+        ({"provider": "openrouter"}, _GPT_EXPLICIT, False),
+        ({"provider": "bedrock"}, {}, True),
+        ({"provider": "bedrock"}, _GPT_EXPLICIT, False),
+        ({"provider": "bedrock", "model": "openai.gpt-5.6-sol"}, _GPT_EXPLICIT, True),
+    ],
+)
+def test_gpt_sample_says_whether_the_request_could_write(
+    monkeypatch, route, options, can_write
+):
+    sample = _gpt_sample(monkeypatch, options=options, **route)
+
+    assert sample.get("possible_cache_write", False) is can_write

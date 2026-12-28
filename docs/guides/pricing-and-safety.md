@@ -363,6 +363,19 @@ no written count: set your own `input_cost_per_million` at the write rate, with
 below). From 2027-01-12 a reply for such an overlay row with uncached input and no
 write count also has an unknown cost.
 
+GPT-5.6 and later also write without being asked, and a reply can leave out its
+write count. With a bundled or overlay price (direct `openai` on both APIs, and
+`openai` models behind `openrouter` or `bedrock`), such a reply has its uncached
+input priced at the write rate, or at the input rate where that is higher;
+without a stated write rate its cost is unknown. This needs a request that could
+write, as in the table above, and at least 1,024 input tokens, the smallest
+prompt these models cache, not all of them read from the cache. The figure can be
+too high, since the provider may have written less or nothing. A count of 0 is a
+stated count and is priced as usual. To turn writes off, set
+`prompt_cache_options.mode` to `"explicit"` with no breakpoint, where the route
+takes it (see above and below). Your own price is used as written. An OpenRouter
+price read from its catalog is not changed by this rule.
+
 AWS documents no way to turn Amazon Ergo's caching off. An Ergo reply with no
 write count has its uncached input priced at the write rate on a bundled or
 overlay price; without a stated write rate its cost is unknown (see

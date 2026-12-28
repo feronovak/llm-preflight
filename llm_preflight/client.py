@@ -1572,6 +1572,13 @@ class ProviderClient(ABC):
                 and _cache_write_settings(self.model, request_options, "qwen")
                 else {}
             ),
+            **(
+                {"possible_cache_write": True}
+                if usage.get("cache_write_input_tokens") is None
+                and _dearer_write_family(self.model) == "openai"
+                and _cache_write_settings(self.model, request_options, "openai")
+                else {}
+            ),
             "output_tokens": usage.get("output_tokens"),
         }
 

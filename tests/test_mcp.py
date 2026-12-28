@@ -5697,3 +5697,47 @@ def test_an_unknown_method_is_answered_with_method_not_found(tmp_path):
     )
 
     assert response["error"] == {"code": -32601, "message": "method not found"}
+
+
+def test_run_preflight_is_inconclusive_without_a_gpt_write_rate(monkeypatch, tmp_path):
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    usage = {"prompt_tokens": 2000, "completion_tokens": 100}
+    body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    overlay = tmp_path / ".llm-preflight" / "models.json"
+    overlay.parent.mkdir()
+    row = {
+        "input_cost_per_million": 7.0,
+        "output_cost_per_million": 9.0,
+        "as_of": "2026-12-20",
+        "source_url": "https://example.com/models",
+    }
+    prices = {"openai": {"gpt-6.9-sol": row}}
+    overlay.write_text(json.dumps({"schema_version": 1, "prices": prices}))
+    model = {
+        "provider": "openai",
+        "model": "gpt-6.9-sol",
+        "adapter": "openai_compatible_chat",
+    }
+    config = {"prompt": "hi", "repetitions": 1, "warmups": 0, "models": [model]}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    result = _tool_call(
+        tmp_path,
+        "run_preflight",
+        {"config": "benchmark.json", "confirm_paid_run": True},
+    )["result"]
+
+    assert result["isError"] is False, result["content"]
+    content = result["structuredContent"]
+    assert content["decision"]["state"] == "inconclusive"
+    assert (
+        content["models"][0]["summary"]["cost_coverage"]["missing_price_requests"] == 1
+    )

@@ -29,6 +29,7 @@ from .pricing import (
     bills_gemini_writes,
     default_lifetime_write_rate,
     has_public_price,
+    is_bedrock_ergo,
     lists_write_storage_only,
     sets_write_rate,
     valid_token_count,
@@ -612,14 +613,6 @@ def _cache_write_settings(
     if family == "openai" and (unasked := _unasked_write(model, sent)):
         writes.append(unasked)
     return writes
-
-
-def is_bedrock_ergo(model: dict[str, Any]) -> bool:
-    """Whether this is Amazon Ergo on Bedrock, which caches without being asked."""
-    return (
-        model.get("provider") == "bedrock"
-        and "amazon.ergo-" in str(model.get("model")).lower()
-    )
 
 
 def unpriced_cache_write_settings(

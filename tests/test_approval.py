@@ -7,6 +7,7 @@ from llm_preflight import retirement_pr
 from llm_preflight.approval import (
     create_approval_receipt,
     load_approval_receipt,
+    plan_sha256,
     verify_approval_receipt,
     write_approval_receipt,
 )
@@ -164,3 +165,7 @@ def test_receipt_is_unchanged_without_a_dearer_write_rate(monkeypatch):
     # Recorded before write rates were read.
     recorded = "c5fc1c95f2470752ce332fd4b2a68f0a246b29eebe73236a280451942f9aa088"  # pragma: allowlist secret
     assert receipt["plan_sha256"] == recorded
+
+
+def test_a_receipt_records_the_exposed_plan_hash():
+    assert v1_receipt()["plan_sha256"] == plan_sha256(PLAN)

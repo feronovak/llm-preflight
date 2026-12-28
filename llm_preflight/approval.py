@@ -24,7 +24,7 @@ def create_approval_receipt(
     if not isinstance(note, str) or not note.strip():
         raise ValueError("approval note must be a non-empty string")
     current = now or clock.now_utc()
-    expiry = _timestamp(expires_at, "approval expiry")
+    expiry = parse_timestamp(expires_at, "approval expiry")
     if expiry <= current:
         raise ValueError("approval expiry must be in the future")
     return {
@@ -33,7 +33,7 @@ def create_approval_receipt(
         "created_at": current.isoformat(),
         "expires_at": expiry.isoformat(),
         "note": note.strip(),
-        "plan_sha256": _plan_sha256(plan),
+        "plan_sha256": plan_sha256(plan),
         "bounds": {
             "possible_requests": plan.get("possible_requests"),
             "maximum_estimated_cost_usd": plan.get("maximum_estimated_cost_usd"),
@@ -54,13 +54,13 @@ def verify_approval_receipt(
     ):
         return _verification("invalid", "receipt schema is not supported")
     try:
-        expiry = _timestamp(receipt.get("expires_at"), "receipt expiry")
+        expiry = parse_timestamp(receipt.get("expires_at"), "receipt expiry")
     except ValueError:
         return _verification("invalid", "receipt expiry is invalid")
     current = now or clock.now_utc()
     if expiry <= current:
         return _verification("expired", "receipt has expired")
-    if receipt.get("plan_sha256") != _plan_sha256(plan):
+    if receipt.get("plan_sha256") != plan_sha256(plan):
         return _verification(
             "mismatch", "receipt does not match the current no-spend plan"
         )
@@ -103,7 +103,8 @@ def _verification(state: str, reason: str) -> dict[str, Any]:
     }
 
 
-def _timestamp(value: Any, label: str) -> datetime:
+def parse_timestamp(value: Any, label: str) -> datetime:
+    """A timezone-qualified ISO-8601 timestamp in UTC; `label` names it when not."""
     if not isinstance(value, str) or not value:
         raise ValueError(f"{label} must be an ISO-8601 timestamp")
     try:
@@ -125,7 +126,7 @@ def _fingerprint(value: Any) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
-def _plan_sha256(plan: dict[str, Any]) -> str:
+def plan_sha256(plan: dict[str, Any]) -> str:
     """The plan hash a receipt records and checks."""
     return _fingerprint(_hashed_plan(without_credentials(plan)))
 

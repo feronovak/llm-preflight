@@ -184,8 +184,10 @@ described above.
   more than once or you re-run record jobs. A job holds one `attest` step: a
   second one stops with exit 2 before any paid request, as does a step whose
   record already exists or whose record directory cannot be created or written. A failed or
-  inconclusive run is recorded as such, and the step
-  keeps the run's exit code. The paid smoke is a default `--smoke` run, one
+  inconclusive run whose record is written is recorded as such, and the step
+  keeps the run's exit code. If `attest` refuses to write the record after the
+  paid smoke, the step exits 2 whatever the smoke's exit code was, and no record
+  is uploaded or signed. The paid smoke is a default `--smoke` run, one
   repetition per prompt, so the record's selection is `--smoke` and a gate
   for it takes `--smoke`. The record names the GitHub Actions run that made
   the result, and this repository is the only one whose gate counts it. Use

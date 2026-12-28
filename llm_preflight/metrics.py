@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Iterable
-from typing import Any, cast
+from typing import Any
 
 from .pricing import (
     sample_cost_evidence,
@@ -76,67 +77,19 @@ def _failure_hints(samples: list[dict[str, Any]]) -> list[str]:
     return hints
 
 
-def summarize(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str, Any]:
-    successful = [sample for sample in samples if sample["ok"]]
-    failure_reasons: dict[str, int] = {}
-    retry_reasons: dict[str, int] = {}
-    failure_categories: dict[str, int] = {}
-    for sample in samples:
-        for reason in sample.get("retry_reasons", []):
-            retry_reasons[reason] = retry_reasons.get(reason, 0) + 1
-        if sample["ok"]:
-            continue
-        reason = sample.get("error") or "unknown error"
-        failure_reasons[reason] = failure_reasons.get(reason, 0) + 1
-        category = sample.get("failure_category")
-        if category:
-            failure_categories[category] = failure_categories.get(category, 0) + 1
+def _count(values: Iterable[str]) -> dict[str, int]:
+    """How often each value occurs, in the order first seen."""
+    return dict(Counter(values))
 
-    def successful_numbers(field: str) -> list[float]:
-        return [
-            float(sample[field])
-            for sample in successful
-            if sample.get(field) is not None
-        ]
 
-    def usage_numbers(field: str) -> list[float]:
-        return [
-            float(sample[field])
-            for sample in samples
-            if valid_token_count(sample.get(field))
-        ]
-
-    input_tokens = sum(usage_numbers("input_tokens"))
-    output_tokens = sum(usage_numbers("output_tokens"))
-    evidence = [sample_cost_evidence(sample, model) for sample in samples]
-    sample_costs = [cost for cost, _, _ in evidence]
-    known_sample_costs = [
-        cast(float, value) for value in sample_costs if value is not None
-    ]
-    one_hour_requests = sum(
-        unpriced_one_hour_writes(sample, model) for sample in samples
-    )
-    unpriced_tier_requests = sum(bool(s.get("unpriced_tier")) for s in samples)
-    unpriced_lifetime_requests = sum(
-        bool(s.get("unpriced_cache_lifetime")) for s in samples
-    )
-    unobserved_retries = sum(int(sample.get("retry_count") or 0) for sample in samples)
-    cost = (
-        sum(known_sample_costs)
-        if len(known_sample_costs) == len(sample_costs) and not unobserved_retries
-        else None
-    )
+def _output_checks(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """How many replies passed validation, the consumer and the golden labels."""
     golden_samples = [sample for sample in samples if "golden_expected" in sample]
-    confusion: dict[tuple[str, str], int] = {}
-    for sample in golden_samples:
-        key = (str(sample["golden_expected"]), str(sample.get("golden_observed", "")))
-        confusion[key] = confusion.get(key, 0) + 1
-
+    confusion = Counter(
+        (str(sample["golden_expected"]), str(sample.get("golden_observed", "")))
+        for sample in golden_samples
+    )
     return {
-        "requests": len(samples),
-        "successful": len(successful),
-        "failed": len(samples) - len(successful),
-        "success_rate": len(successful) / len(samples) if samples else 0,
         "valid_output_rate": (
             sum(sample.get("valid_output", sample["ok"]) is True for sample in samples)
             / len(samples)
@@ -159,23 +112,73 @@ def summarize(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str,
             {"expected": expected, "observed": observed, "count": count}
             for (expected, observed), count in sorted(confusion.items())
         ],
-        "latency_seconds": stats(successful_numbers("latency_seconds")),
-        "ttft_seconds": stats(successful_numbers("ttft_seconds")),
-        "output_tokens_per_second": stats(
-            successful_numbers("output_tokens_per_second")
-        ),
-        "input_tokens": int(input_tokens),
-        "cached_input_tokens": int(sum(usage_numbers("cached_input_tokens"))),
-        "cache_write_input_tokens": int(sum(usage_numbers("cache_write_input_tokens"))),
-        "output_tokens": int(output_tokens),
+    }
+
+
+def _timings(successful: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        field: stats(
+            float(sample[field])
+            for sample in successful
+            if sample.get(field) is not None
+        )
+        for field in ("latency_seconds", "ttft_seconds", "output_tokens_per_second")
+    }
+
+
+def _token_totals(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """The tokens the provider reported, and how many samples reported each."""
+
+    def usage_numbers(field: str) -> list[float]:
+        return [
+            float(sample[field])
+            for sample in samples
+            if valid_token_count(sample.get(field))
+        ]
+
+    return {
+        **{
+            field: int(sum(usage_numbers(field)))
+            for field in (
+                "input_tokens",
+                "cached_input_tokens",
+                "cache_write_input_tokens",
+                "output_tokens",
+            )
+        },
         "usage_coverage": {
             field: len(usage_numbers(field))
             for field in ("input_tokens", "output_tokens")
         },
-        "estimated_cost_usd": cost,
-        "priced_cost_usd": sum(known_sample_costs) if known_sample_costs else None,
+    }
+
+
+def _costs(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str, Any]:
+    """The estimated cost, and why any request has none."""
+    evidence = [sample_cost_evidence(sample, model) for sample in samples]
+    known = [cost for cost, _, _ in evidence if cost is not None]
+    unobserved_retries = _retry_count(samples)
+    # Named in the coverage only when there is one.
+    unpriced = {
+        "unpriced_one_hour_requests": sum(
+            unpriced_one_hour_writes(sample, model) for sample in samples
+        ),
+        "unpriced_tier_requests": sum(
+            bool(sample.get("unpriced_tier")) for sample in samples
+        ),
+        "unpriced_cache_lifetime_requests": sum(
+            bool(sample.get("unpriced_cache_lifetime")) for sample in samples
+        ),
+    }
+    return {
+        "estimated_cost_usd": (
+            sum(known)
+            if len(known) == len(evidence) and not unobserved_retries
+            else None
+        ),
+        "priced_cost_usd": sum(known) if known else None,
         "cost_coverage": {
-            "known_requests": len(known_sample_costs),
+            "known_requests": len(known),
             "unobserved_retry_requests": unobserved_retries,
             "missing_usage_requests": sum(
                 missing_usage for _, missing_usage, _ in evidence
@@ -183,25 +186,38 @@ def summarize(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str,
             "missing_price_requests": sum(
                 missing_price for _, _, missing_price in evidence
             ),
-            **(
-                {"unpriced_one_hour_requests": one_hour_requests}
-                if one_hour_requests
-                else {}
-            ),
-            **(
-                {"unpriced_tier_requests": unpriced_tier_requests}
-                if unpriced_tier_requests
-                else {}
-            ),
-            **(
-                {"unpriced_cache_lifetime_requests": unpriced_lifetime_requests}
-                if unpriced_lifetime_requests
-                else {}
-            ),
+            **{key: count for key, count in unpriced.items() if count},
         },
-        "failure_reasons": failure_reasons,
-        "failure_categories": failure_categories,
-        "retry_count": sum(int(sample.get("retry_count") or 0) for sample in samples),
-        "retry_reasons": retry_reasons,
+    }
+
+
+def _retry_count(samples: list[dict[str, Any]]) -> int:
+    return sum(int(sample.get("retry_count") or 0) for sample in samples)
+
+
+def summarize(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str, Any]:
+    successful = [sample for sample in samples if sample["ok"]]
+    failed = [sample for sample in samples if not sample["ok"]]
+    return {
+        "requests": len(samples),
+        "successful": len(successful),
+        "failed": len(failed),
+        "success_rate": len(successful) / len(samples) if samples else 0,
+        **_output_checks(samples),
+        **_timings(successful),
+        **_token_totals(samples),
+        **_costs(samples, model),
+        "failure_reasons": _count(
+            sample.get("error") or "unknown error" for sample in failed
+        ),
+        "failure_categories": _count(
+            category
+            for sample in failed
+            if (category := sample.get("failure_category"))
+        ),
+        "retry_count": _retry_count(samples),
+        "retry_reasons": _count(
+            reason for sample in samples for reason in sample.get("retry_reasons", [])
+        ),
         "failure_hints": _failure_hints(samples),
     }

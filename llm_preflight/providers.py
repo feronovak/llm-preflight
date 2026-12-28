@@ -90,6 +90,12 @@ PROVIDER_DEFAULTS = {
 }
 
 
+def with_provider_defaults(model: dict[str, Any]) -> dict[str, Any]:
+    """The model's route: its provider's defaults, then what the model sets."""
+    provider = model.get("provider", "openai_compatible")
+    return {**PROVIDER_DEFAULTS.get(provider, {}), **model}
+
+
 def unsupported_provider(model: dict[str, Any]) -> str | None:
     """Why no client can send to this model's provider, else None.
 
@@ -242,7 +248,7 @@ def base_url_fault(model: dict[str, Any]) -> str | None:
 
     provider = model.get("provider", "openai_compatible")
     defaults = PROVIDER_DEFAULTS.get(provider, {})
-    route = {**defaults, **model}
+    route = with_provider_defaults(model)
     url = str(route.get("base_url") or "")
     own_check = provider in PROVIDER_DEFAULTS and "base_url" not in defaults
     # `foundry` and `bedrock` name the route to use when it is missing or not https.

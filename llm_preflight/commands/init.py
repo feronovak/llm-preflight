@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import clock, model_data, redaction, reporting
-from ..client import PROVIDER_DEFAULTS
 from ..env import resolve_config_env_file
+from ..providers import PROVIDER_DEFAULTS
 from ..redaction import redact_secrets
 from ..retirements import cleared_retirement, output_fields, retirement_verdict
 from . import common

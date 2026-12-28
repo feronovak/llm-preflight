@@ -10,6 +10,7 @@ import pytest
 
 from llm_preflight import cli, plan, reporting
 from llm_preflight.approval import create_approval_receipt
+from llm_preflight.client import uncapped_reasoning_settings
 from llm_preflight.commands.init import _provider_starter_config
 from llm_preflight.pricing import PUBLIC_PRICING
 
@@ -183,6 +184,7 @@ def test_responses_only_models_get_the_responses_adapter(model, adapter):
 
 def test_every_bundled_priced_starter_fits_its_cost_cap():
     over = []
+    refused = set()
     for provider, model in PUBLIC_PRICING:
         if provider in {"foundry", "bedrock"}:
             continue
@@ -190,6 +192,11 @@ def test_every_bundled_priced_starter_fits_its_cost_cap():
         budget = plan.estimate_budget(starter)
         assert starter["max_estimated_cost_usd"] == 0.05
         assert starter["max_requests"] == 3
+        # Reasoning that xAI cannot cap: the run is refused until the limit goes.
+        if uncapped_reasoning_settings(starter["models"][0], starter["request"]):
+            assert budget["maximum_estimated_cost_usd"] is None, f"{provider}:{model}"
+            refused.add(model)
+            continue
         assert budget["maximum_estimated_cost_usd"] is not None, f"{provider}:{model}"
         if budget["maximum_estimated_cost_usd"] > 0.05:
             over.append(f"{provider}:{model}")
@@ -197,6 +204,14 @@ def test_every_bundled_priced_starter_fits_its_cost_cap():
         assert limit == 128 or (provider, model) == ("openai", "gpt-6.2-cyber")
 
     assert over == []
+    assert refused == {
+        "grok-4.3",
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-multi-agent-0309",
+        "grok-4.5",
+        "grok-4.6",
+        "grok-4.7",
+    }
 
 
 def test_lowered_starter_limit_is_the_largest_that_fits():

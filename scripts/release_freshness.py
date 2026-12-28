@@ -48,6 +48,7 @@ EXAMPLES = (
     "gemini-4-carbon",
     "cross-provider-run",
     "frontier-candidates",
+    "xai-candidates",
     "flagship-comparison",
     "gpt-6.1-sol-comparison",
     "anthropic-5.5-comparison",

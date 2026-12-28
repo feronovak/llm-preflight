@@ -102,8 +102,8 @@ from a `module` that declares or imports it more than once, and between those
 lines `module` imports something that can run that file, except in cases that
 are not followed (see below). It does not matter whether the name is written
 `Base` or `a.Base`, comes through `import *`, or is passed on by other files.
-Imports inside a top-level `if`, `try` or other block count, except under `if
-TYPE_CHECKING:`, and so do the `__init__.py` files that an import runs. The
+Imports inside a top-level `if`, `try` or other block count, except under
+`if TYPE_CHECKING:`, and so do the `__init__.py` files that an import runs. The
 check can list a name that Python always takes from one place.
 
 The check reads the files and does not run them. These are the known cases that

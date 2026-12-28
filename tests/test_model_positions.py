@@ -4358,3 +4358,121 @@ def test_each_line_end_ends_a_plain_value_and_survives_a_template(end):
 
     assert yaml_reader._value_end(value, 1, 0) == len("a\n  b")
     assert yaml_reader._without_templates(template)[0] == f"xxxx{end}xxxx"
+
+
+# `models:` opening on a list inside a list, so that a later item is deeper than
+# the first dash.
+_NESTED = "models:\n  - - claude-fable-5-2\n"
+_LATER_NESTED = {
+    "folded": _NESTED + "    - >-\n      codestral-2405\n",
+    "literal": _NESTED + "    - |\n      codestral-2405\n",
+    "anchor": _NESTED + "    - &m >-\n      codestral-2405\n",
+    "tag": _NESTED + "    - !!str |\n      codestral-2405\n",
+    "lone-anchor": _NESTED + "    - &m\n      >-\n        codestral-2405\n",
+    "lone-dash": _NESTED + "    -\n      >-\n        codestral-2405\n",
+    "three-middle": (
+        "models:\n  - - - claude-fable-5-2\n    - >-\n      codestral-2405\n"
+    ),
+    "three-inner": (
+        "models:\n  - - - claude-fable-5-2\n      - >-\n        codestral-2405\n"
+    ),
+    "key-column": "models:\n- - claude-fable-5-2\n  - >-\n    codestral-2405\n",
+    "value-of-pair": (
+        "env:\n  - name: MODEL\n    value:\n      - - claude-fable-5-2\n"
+        "        - >-\n          codestral-2405\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("text", _LATER_NESTED.values(), ids=list(_LATER_NESTED))
+def test_a_block_on_a_later_item_of_a_nested_list_is_read(tmp_path, text):
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found)[-1] == (len(text.splitlines()), "codestral-2405")
+    assert found["coverage"]["skipped"] == 0
+
+
+def test_two_later_blocks_of_a_nested_list_are_read(tmp_path):
+    text = _NESTED + "    - >-\n      codestral-2405\n    - |\n      zeta-9901\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == [
+        "claude-fable-5-2",
+        "codestral-2405",
+        "zeta-9901",
+    ]
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "models:\n  -\n    - claude-fable-5-2\n",
+        "models:\n  - &a\n    - claude-fable-5-2\n",
+        "models:\n  -\n    - claude-fable-5-2\n  -\n    - claude-fable-5-2\n",
+    ],
+    ids=["lone-dash", "anchor", "second-list"],
+)
+def test_a_block_after_a_list_below_a_lone_dash_is_read(tmp_path, head):
+    text = head + "  - >-\n    codestral-2405\n"
+
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found)[-1] == (len(text.splitlines()), "codestral-2405")
+
+
+def test_a_retired_id_on_a_later_nested_item_fails_ci(tmp_path, monkeypatch):
+    text = _NESTED + "    - >-\n      claude-2.1\n"
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _NESTED + "    - notes:\n      - >-\n        codestral-2405\n",
+        (
+            "models:\n  - id: a\n    notes:\n      - - gpt-4\n"
+            "        - >-\n          codestral-2405\n"
+        ),
+        (
+            "models:\n  -\n    notes:\n      - - gpt-4\n"
+            "        - >-\n          codestral-2405\n"
+        ),
+        _NESTED + "    - >-\n      codestral-2405\n      and more words\n",
+        "notes:\n  |\n    - - a\n      - >-\n        codestral-2405\n",
+    ],
+    ids=["notes-item", "notes-in-item", "notes-below-dash", "several-lines", "text"],
+)
+def test_a_block_away_from_the_nested_list_stays_unread(tmp_path, text):
+    assert "codestral-2405" not in _ids(tmp_path, "c.yaml", text)
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_a_later_nested_block_only_at_its_span(tmp_path):
+    before = (
+        b"models:\r\n  - - gpt-new\r\n    - >-\r\n      gpt-gone\r\n"
+        b"note: gpt-gone-x\r\n"
+    )
+
+    done, failed, after = _apply(tmp_path, "c.yaml", before)
+
+    assert [len(done), failed] == [1, []]
+    assert after == before.replace(b"      gpt-gone\r\n", b"      gpt-new\r\n")
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: _NESTED + "    - >-\n      codestral-2405\n" * n,
+        lambda n: "models:\n  " + "- " * n + "x\n" + "   - y\n" * n,
+    ],
+    ids=["later-blocks", "many-dashes"],
+)
+def test_many_nested_items_take_linear_time(tmp_path, assert_linear_time, build):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)

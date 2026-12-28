@@ -134,6 +134,8 @@ without a cost limit.
   tools on `provider: anthropic`, which you run, and OpenRouter `plugins` whose
   every entry has `enabled: false`;
 - `request.input_images`;
+- `inference_geo` in `request.provider_options` on a bundled or overlay
+  `anthropic` price, with a value other than `us` or `global`;
 - a service tier other than standard: `service_tier`, `serviceTier` or `speed`
   in `request.provider_options` with a value other than `null`, `auto`,
   `default`, `standard`, `standard_only` or `unspecified` (on an OpenRouter

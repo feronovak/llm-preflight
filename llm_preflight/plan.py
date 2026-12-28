@@ -40,6 +40,7 @@ from .pricing import (
     cache_writes_unread,
     estimate_sample_cost,
     hours_unread,
+    inference_geo_unpriced,
     is_bedrock_ergo,
     owner_price_warnings,
     pricing_coverage_report,
@@ -431,6 +432,9 @@ def _unknown_cost_settings(
     if not (is_output_limit(limit) and valid_token_count(limit)):
         legacy = "max_tokens" in options and "max_output_tokens" not in options
         settings.append(f"request.{'max_tokens' if legacy else 'max_output_tokens'}")
+    geo = requested_inference_geo(model, options)
+    if geo and inference_geo_unpriced(geo, model):
+        settings.append("request.provider_options.inference_geo")
     return settings + unseen_cost_settings(model, options, today)
 
 

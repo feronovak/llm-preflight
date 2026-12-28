@@ -148,12 +148,33 @@ def load_config_env_file(
     }
 
 
-def write_json(path: Path, data: dict[str, Any], *, force: bool = False) -> None:
-    """Write a JSON file whole; replace an existing one only with `force`."""
+def _refuse_oversized(path: Path, data: dict[str, Any], max_bytes: int) -> None:
+    """Refuse JSON that `write_json` would write as more than `max_bytes`."""
+    text = json.dumps(data, indent=2) + "\n"
+    # Text mode writes each newline as the platform's line ending.
+    size = len(text.replace("\n", os.linesep).encode("utf-8"))
+    if size > max_bytes:
+        raise ValueError(
+            f"{path} would be {size:,} bytes, over the limit of "
+            f"{max_bytes:,} bytes; nothing was written"
+        )
+
+
+def write_json(
+    path: Path,
+    data: dict[str, Any],
+    *,
+    force: bool = False,
+    max_bytes: int | None = None,
+) -> None:
+    """Write a JSON file whole; replace an existing one only with `force`, and
+    write nothing over `max_bytes`."""
     if force and path.is_symlink():
         raise ValueError(f"{path} is a symbolic link; refusing to replace it")
     if path.exists() and not force:
         raise ValueError(f"{path} already exists; refusing to overwrite it")
+    if max_bytes is not None:
+        _refuse_oversized(path, data, max_bytes)
     mode = path.stat().st_mode & 0o777 if force and path.exists() else None
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(

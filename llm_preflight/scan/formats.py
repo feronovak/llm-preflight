@@ -121,7 +121,7 @@ def _family_strings(
         matches.extend(_BACKTICKED.finditer(text))
     known = [(*match.span("value"), match["value"]) for match in matches]
     # One search of the text spares most files the walk over their lines.
-    if suffix in _YAML_SUFFIXES and _YAML_MODEL.search(text):
+    if suffix in _YAML_SUFFIXES and "model" in text and _YAML_MODEL.search(text):
         for offset, line in split_lines(text):
             if "model" in line:
                 for match in _YAML_MODEL.finditer(line.split("#", 1)[0]):

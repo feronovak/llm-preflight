@@ -394,7 +394,7 @@ def prompt_sizes_unread(model: Mapping[str, Any]) -> bool:
 
 
 # Authors whose models can bill cache writes above input.
-_DEARER_WRITE_AUTHORS = ("openai", "anthropic", "qwen")
+DEARER_WRITE_AUTHORS = ("openai", "anthropic", "qwen")
 
 
 def _saved_storage_rate_only(model: Mapping[str, Any]) -> bool:
@@ -424,7 +424,7 @@ def cache_writes_unread(model: Mapping[str, Any]) -> bool:
     return _saved_storage_rate_only(model) or (
         _price_source(model) in _CATALOG_SOURCES
         and _metadata(model).get("prompt_sizes") != "all"
-        and (author in _DEARER_WRITE_AUTHORS or lists_write_storage_only(model_id))
+        and (author in DEARER_WRITE_AUTHORS or lists_write_storage_only(model_id))
         and not sets_write_rate(dict(model))
     )
 

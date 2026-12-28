@@ -13,6 +13,7 @@ from llm_preflight.client import (
     GeminiClient,
     OpenAICompatibleClient,
     OpenAIResponsesClient,
+    _dearer_write_family,
     _retry_delay,
     create_client,
     unpriced_tier_settings,
@@ -4902,3 +4903,18 @@ def test_gpt_sample_says_whether_the_request_could_write(
     sample = _gpt_sample(monkeypatch, options=options, **route)
 
     assert sample.get("possible_cache_write", False) is can_write
+
+
+@pytest.mark.parametrize(
+    ("provider", "name", "family"),
+    [
+        ("openai", "gpt-5.5", None),
+        ("openai", "gpt-5.6", "openai"),
+        ("openrouter", "openai/gpt-5.5", None),
+        ("openrouter", "openai/gpt-5.6", "openai"),
+        ("bedrock", "openai.gpt-5.5", None),
+        ("bedrock", "openai.gpt-5.6", "openai"),
+    ],
+)
+def test_openai_write_surcharge_starts_at_gpt_5_6(provider, name, family):
+    assert _dearer_write_family({"provider": provider, "model": name}) == family

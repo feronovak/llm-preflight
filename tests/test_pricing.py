@@ -15,6 +15,7 @@ from llm_preflight.pricing import (
     PUBLIC_PRICING_SOURCES,
     apply_live_catalog_pricing,
     apply_public_pricing,
+    cache_writes_unread,
     estimate_sample_cost,
     owner_price_warnings,
     pricing_check_passes,
@@ -3615,3 +3616,15 @@ def test_gpt_reply_cost_stays_within_the_planned_maximum():
     assert estimate_sample_cost(_GPT_USAGE, model) == pytest.approx(
         estimate_sample_cost(all_written, model)
     )
+
+
+@pytest.mark.parametrize(
+    ("author", "unread"),
+    [("openai", True), ("anthropic", True), ("qwen", True), ("vendor", False)],
+)
+def test_a_catalog_price_without_a_write_rate_is_unread_per_author(author, unread):
+    model = _saved_long()
+    model["model"] = f"{author}/long"
+    del model["pricing_metadata"]["prompt_sizes"]
+
+    assert cache_writes_unread(model) is unread

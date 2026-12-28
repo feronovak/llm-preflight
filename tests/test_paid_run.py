@@ -58,6 +58,23 @@ def _stopped(config, output_dir, **kwargs):
     return stopped.value
 
 
+def test_stopped_run_with_every_finished_cost_known_is_only_partial(
+    monkeypatch, tmp_path
+):
+    _stop_after(monkeypatch, 2)
+    price = {"input_cost_per_million": 1, "output_cost_per_million": 1}
+
+    result = _stopped(_config(models=[{**MODEL, **price}]), tmp_path).result
+
+    coverage = result["cost_coverage"]
+    assert coverage["known_requests"] == result["cancelled"]["finished"] > 0
+    assert coverage["missing_usage_requests"] == 0
+    assert coverage["missing_price_requests"] == 0
+    assert result["priced_cost_usd"] > 0
+    assert result["cost_confidence"] == "partial"
+    assert result["total_estimated_cost_usd"] is None
+
+
 @pytest.mark.parametrize("state", ["queued", "running"])
 def test_no_attempt_after_stop(monkeypatch, tmp_path, state):
     sent = _stop_after(monkeypatch, 2)

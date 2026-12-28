@@ -80,7 +80,13 @@ def _replace(text: str, old: str, new: str) -> str:
 
 
 def _bump(text: str, version: str) -> str:
-    return text.replace(BASE_VERSION, version)
+    # Only the version lines: a dependency pin can contain the same digits.
+    return re.sub(
+        rf'^(\s*"?(?:__)?version(?:__)?"?\s*[=:]\s*)"{re.escape(BASE_VERSION)}"',
+        rf'\g<1>"{version}"',
+        text,
+        flags=re.MULTILINE,
+    )
 
 
 class Repo:

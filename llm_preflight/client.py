@@ -16,6 +16,7 @@ from collections.abc import Iterable, Sequence
 from datetime import date
 from typing import Any
 
+from .constants import LONGEST_WAIT_SECONDS
 from .eligibility import IncompatibleCatalogTypeError, incompatible_text_smoke_reason
 from .images import input_image_parts
 from .model_data import (
@@ -1272,11 +1273,15 @@ def _classify_exception(exc: Exception) -> str:
 
 
 def _retry_delay(config: dict[str, Any], retry_index: int) -> float:
-    delay: float = config["initial_delay_seconds"] * (
-        config["backoff_multiplier"] ** max(0, retry_index - 1)
-    )
-    delay = min(delay, config["max_delay_seconds"])
-    jitter = min(config["jitter_seconds"], config["max_delay_seconds"] - delay)
+    longest = min(config["max_delay_seconds"], LONGEST_WAIT_SECONDS)
+    delay: float = config["initial_delay_seconds"]
+    if delay:  # zero stays zero, also times infinity
+        try:
+            delay *= config["backoff_multiplier"] ** max(0, retry_index - 1)
+        except OverflowError:
+            delay = longest
+    delay = min(delay, longest)
+    jitter = min(config["jitter_seconds"], longest - delay)
     # Retry jitter is not a secret or a token. Bandit B311 flags random.uniform
     # as a cryptographic generator; without the suppression, `make audit` fails.
     return delay + random.uniform(0, jitter) if jitter else delay  # nosec B311

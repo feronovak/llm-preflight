@@ -487,21 +487,10 @@ def _unasked_write(model: dict[str, Any], sent: dict[str, Any]) -> str | None:
     return f'{write} unless request.provider_options.prompt_cache_options.mode is "explicit"'
 
 
-def unpriced_cache_write_settings(
-    model: dict[str, Any], options: dict[str, Any]
+def _cache_write_settings(
+    model: dict[str, Any], options: dict[str, Any], family: str
 ) -> list[str]:
-    """What makes a request write to the cache at a rate the price does not state.
-
-    Only for a bundled or overlay price: an owner's own price is trusted.
-    """
-    source = (model.get("pricing_metadata") or {}).get("source")
-    family = _dearer_write_family(model)
-    if (
-        source not in ("official snapshot", OVERLAY_SOURCE)
-        or family is None
-        or sets_write_rate(model)
-    ):
-        return []
+    """What makes a request write to the cache, whatever the price states."""
     sent = sent_provider_options(model, options)
     system_prompt = options.get("system_prompt")
     qwen = family == "qwen"
@@ -535,6 +524,24 @@ def unpriced_cache_write_settings(
     if family == "openai" and (unasked := _unasked_write(model, sent)):
         writes.append(unasked)
     return writes
+
+
+def unpriced_cache_write_settings(
+    model: dict[str, Any], options: dict[str, Any]
+) -> list[str]:
+    """What makes a request write to the cache at a rate the price does not state.
+
+    Only for a bundled or overlay price: an owner's own price is trusted.
+    """
+    source = (model.get("pricing_metadata") or {}).get("source")
+    family = _dearer_write_family(model)
+    if (
+        source not in ("official snapshot", OVERLAY_SOURCE)
+        or family is None
+        or sets_write_rate(model)
+    ):
+        return []
+    return _cache_write_settings(model, options, family)
 
 
 # Fields that pick a service tier, and the values that keep the standard price.
@@ -1414,6 +1421,13 @@ class ProviderClient(ABC):
                 and longer_cache_settings(self.model, request_options)
                 else {}
             ),
+            **(
+                {"unreported_cache_write": True}
+                if usage.get("cache_write_input_tokens") is None
+                and _dearer_write_family(self.model) == "qwen"
+                and _cache_write_settings(self.model, request_options, "qwen")
+                else {}
+            ),
             "output_tokens": usage.get("output_tokens"),
         }
 
@@ -1637,6 +1651,41 @@ class ProviderClient(ABC):
         }
 
 
+def _reported_writes(details: Any) -> Any:
+    """The written tokens one usage detail object states, or None."""
+    if not isinstance(details, dict):
+        return None
+    for field in ("cache_write_tokens", "cache_creation_input_tokens"):
+        if details.get(field) is not None:
+            return details[field]
+    return None
+
+
+def _billing_detail_writes(x_details: Any) -> Any:
+    """The written tokens in Alibaba's `x_details`, or None.
+
+    An invalid count is passed on, so the cost stays unknown.
+    """
+    counts = [
+        _reported_writes(item.get("prompt_tokens_details"))
+        for item in (x_details if isinstance(x_details, list) else [])
+        if isinstance(item, dict)
+    ]
+    counts = [count for count in counts if count is not None]
+    invalid = [count for count in counts if not valid_token_count(count)]
+    return invalid[0] if invalid else sum(counts) if counts else None
+
+
+def _responses_writes(input_details: dict[str, Any], x_details: Any) -> dict[str, Any]:
+    """The write count of a Responses reply, from one of its two places."""
+    written = input_details.get("cache_write_tokens")
+    if written is None:
+        written = _billing_detail_writes(x_details)
+    if written is None and "cache_write_tokens" not in input_details:
+        return {}
+    return {"cache_write_input_tokens": written}
+
+
 class OpenAICompatibleClient(ProviderClient):
     stop_reason_field = "finish_reason"
     complete_stop_reasons = frozenset({"stop"})
@@ -1712,10 +1761,9 @@ class OpenAICompatibleClient(ProviderClient):
             normalized["cached_input_tokens"] = usage.get("prompt_cache_hit_tokens")
         details = usage.get("prompt_tokens_details") or {}
         # Alibaba names the field differently; Qwen4 sends both, same value.
-        for field in ("cache_write_tokens", "cache_creation_input_tokens"):
-            if details.get(field) is not None:
-                normalized["cache_write_input_tokens"] = details[field]
-                break
+        written = _reported_writes(details)
+        if written is not None:
+            normalized["cache_write_input_tokens"] = written
         choices = event.get("choices") or []
         if _chat_has_tool_call(choices):
             raise ValueError(TOOL_CALL_ERROR)
@@ -1975,8 +2023,7 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             "cached_input_tokens": input_details.get("cached_tokens"),
             "output_tokens": usage.get("output_tokens"),
         }
-        if "cache_write_tokens" in input_details:
-            counts["cache_write_input_tokens"] = input_details["cache_write_tokens"]
+        counts.update(_responses_writes(input_details, usage.get("x_details")))
         return {"text": text, "usage": counts, "model": payload.get("model")}
 
     def _reply_result(

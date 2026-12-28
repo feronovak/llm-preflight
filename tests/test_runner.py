@@ -4091,10 +4091,12 @@ def test_prompt_and_test_runs_judge_a_reply_the_same_way(monkeypatch, request_fa
     }
 
 
-def _run_over_stubbed_transport(monkeypatch, finish_reason="stop", **config):
+def _run_over_stubbed_transport(
+    monkeypatch, finish_reason="stop", prompt_tokens=100, **config
+):
     event = {
         "choices": [{"delta": {"content": "ok"}, "finish_reason": finish_reason}],
-        "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+        "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": 20},
     }
     body = ("data: " + json.dumps(event) + "\n\ndata: [DONE]\n").encode()
     sent = []
@@ -4578,3 +4580,20 @@ def test_profile_requests_groups_the_cases_by_load_level():
         {"cases": [first, second], "concurrency_levels": [1, 3]}, 2
     ) == [(1, [first, second]), (3, [first, second, first])]
     assert profile_requests({"cases": [first], "concurrency_levels": []}, 2) == []
+
+
+def test_cost_reason_names_the_missing_cache_write_count(monkeypatch):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        prompt_tokens=3000,
+        model={"provider": "qwen", "model": "qwen3.8-max"},
+        request={"provider_options": {"prompt_cache_options": {"mode": "implicit"}}},
+    )
+
+    text = report(result)
+    coverage = result["models"][0]["summary"]["cost_coverage"]
+
+    assert result["decision"]["state"] == "inconclusive"
+    assert coverage["unreported_cache_write_requests"] == 1
+    assert "the reply gave no cache-write count" in text
+    assert "input and cache-write rates both at the write rate" in text

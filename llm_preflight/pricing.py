@@ -277,6 +277,37 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
     )
 
 
+# Alibaba writes no shorter prompt to the cache.
+_SMALLEST_QWEN_WRITE = 1024
+
+
+def unreported_requested_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
+    """True when a write was asked for, may cost extra and has no reported count."""
+    tokens = sample.get("input_tokens")
+    if (
+        sample.get("unreported_cache_write") is not True
+        or not valid_token_count(tokens)
+        or int(cast(float, tokens))
+        < max(
+            _SMALLEST_QWEN_WRITE, _valid_or_zero(sample.get("cached_input_tokens")) + 1
+        )
+    ):
+        return False
+    tier = _pricing_tier(model, int(cast(float, tokens)))
+    read = tier.get("input_cost_per_million")
+    write = tier.get("cache_write_input_cost_per_million")
+    # Without an input rate the price is missing for that reason alone.
+    if not is_rate(read):
+        return False
+    if is_rate(write):
+        return cast(float, write) > cast(float, read)
+    # A listing read in full states no dearer write price.
+    return not (
+        _price_source(model) in _CATALOG_SOURCES
+        and _metadata(model).get("prompt_sizes") == "all"
+    )
+
+
 ANTHROPIC_US_INFERENCE_MULTIPLIER = 1.1
 
 # The smallest prompt size above which a listing states a dearer price.
@@ -426,6 +457,7 @@ def sample_cost_evidence(
         or unpriced_one_hour_writes(sample, model)
         or hours_unread(model)
         or unreported_cache_writes(sample, model)
+        or unreported_requested_writes(sample, model)
         or (
             valid_token_count(input_tokens)
             and input_tokens > _UNREAD_PROMPT_SIZES_ABOVE

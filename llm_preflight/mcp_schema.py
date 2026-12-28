@@ -276,6 +276,7 @@ def tools() -> list[dict[str, Any]]:
     return [
         {
             "name": "audit_source",
+            "title": "Audit Source for Retired Models",
             "description": (
                 "Audit literal model IDs in workspace source files for retirement "
                 "and pricing verdicts, and check which SDK calls still break after "
@@ -307,6 +308,7 @@ def tools() -> list[dict[str, Any]]:
         },
         {
             "name": "validate_config",
+            "title": "Validate Config",
             "description": "Validate a local benchmark config without provider access.",
             "inputSchema": _input_schema({"config": config_input}, "config"),
             "outputSchema": validate_output,
@@ -314,6 +316,7 @@ def tools() -> list[dict[str, Any]]:
         },
         {
             "name": "dry_run_plan",
+            "title": "Plan Run and Cost",
             "description": "Return a redacted local run and cost plan without provider access.",
             "inputSchema": _input_schema({"config": config_input}, "config"),
             "outputSchema": dry_run_output,
@@ -321,6 +324,7 @@ def tools() -> list[dict[str, Any]]:
         },
         {
             "name": "run_preflight",
+            "title": "Run Preflight (May Spend Money)",
             "description": "Run a local preflight. Live provider requests require explicit paid-run confirmation; their result is saved in results/ (result_path).",
             "inputSchema": _input_schema(
                 {
@@ -337,12 +341,14 @@ def tools() -> list[dict[str, Any]]:
             "outputSchema": run_output,
             "annotations": {
                 "readOnlyHint": False,
-                "destructiveHint": False,
+                "destructiveHint": True,
+                "idempotentHint": False,
                 "openWorldHint": True,
             },
         },
         {
             "name": "diff_baseline",
+            "title": "Compare Saved Results",
             "description": "Compare two saved local benchmark result files without provider access.",
             "inputSchema": _input_schema(
                 {
@@ -359,6 +365,7 @@ def tools() -> list[dict[str, Any]]:
         },
         {
             "name": "verify",
+            "title": "Verify Preflight Record",
             "description": (
                 "Report a proof-of-preflight record's integrity and freshness "
                 "separately. Reads workspace files only; makes no provider "
@@ -376,6 +383,7 @@ def tools() -> list[dict[str, Any]]:
         },
         {
             "name": "gate",
+            "title": "Check Preflight Gate",
             "description": (
                 "Decide offline whether the workspace has a fresh passing CI "
                 "record for its contract under the selection CI runs. Reads "
@@ -412,6 +420,7 @@ def tools() -> list[dict[str, Any]]:
         },
         {
             "name": "migrate_plan",
+            "title": "Plan Model Migration",
             "description": (
                 "Report which provider-named replacement applies to each retired "
                 "or retiring model in a config, with the candidate config inline "
@@ -426,6 +435,7 @@ def tools() -> list[dict[str, Any]]:
         },
         {
             "name": "draft_contract",
+            "title": "Draft Output Contract",
             "description": (
                 "Read the Python models under a workspace path (Pydantic, "
                 "dataclass, TypedDict, Enum, Literal) or a JSON Schema file "

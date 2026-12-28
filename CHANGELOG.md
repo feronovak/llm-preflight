@@ -107,9 +107,11 @@ All notable changes to this project are documented here.
 - Breaking: an MCP message with an `id` but no string `method` now gets `-32600`, not `-32602`.
 - Breaking: an MCP input line that is not UTF-8 now gets a `-32700` reply and the server keeps serving. Before, under a UTF-8 locale the server exited with a traceback, and under the `C` locale it could accept the line.
 - `server/discover` now returns the same instructions as `initialize`, so clients on protocol `2026-07-28` get the guidance on verdicts and paid runs.
+- MCP `run_preflight` is now marked `destructiveHint: true` and `idempotentHint: false`, because a confirmed live run spends money that cannot be undone and a repeat spends again. A client that reads these hints may ask for approval more often, also for a mock run. See [MCP](docs/automation/mcp.md).
 
 ### Added
 
+- Every MCP tool now has a `title` for clients to show in place of its name. See [MCP](docs/automation/mcp.md).
 - The call-site check (`--audit-source`, `migrate --source`, MCP `audit_source` and `migrate_plan`) warns with `may_break: max_tokens` when a swap, by named replacement or `--to`, moves a call to a model that thinks by default from one that does not: thinking counts toward `max_tokens`, so the reply can be cut off. Such a call that was `swap_only` is now `needs_review`; exit codes are unchanged. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
 - A bundled price for Moonshot's `kimi-k3.2-flash`: 0.30 input, 0.006 cached input, 0.30 for 5-minute cache writes and 1.20 output USD per million tokens, from the [pricing page](https://platform.kimi.ai/docs/pricing/chat). Moonshot says the model is not on the Kimi API Platform yet. See [current snapshots](docs/guides/current-snapshots.md).
 - `--audit-source` takes `--to MODEL`, and the MCP `audit_source` tool `to`: every checked call of that model's provider is then judged against it, not against its own model or the named replacement. MODEL needs a behaviour row, which today only Anthropic models have; any other is refused with exit 2 (a tool error over MCP). For a retired or retiring MODEL the report gives its status and date, and no call is `ok` or `swap_only`. Without it, output is unchanged. See [calls that still break after a swap](docs/guides/retirements.md#calls-that-still-break-after-a-swap).
@@ -117,6 +119,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- `--audit-source` is faster on large YAML files and on reports with many references in one file. What it finds, its output and its exit codes are unchanged.
 - `draft-contract` and the MCP `draft_contract` tool no longer draft an Enum's private name (`__x`) as an allowed value: from Python 3.11 on it is not a member, unless the class name starts with `_`. Python 3.10 still makes it a member. A saved contract is not changed: draft it again.
 - Breaking: `attest` no longer writes a record over the 1 MiB (1,048,576 bytes) that `verify`, `gate` and `attest --force` read. Before, it wrote the record and exited 0, and all three then refused it; now it exits 2, names the size and the limit, writes nothing and leaves an existing `--output` unchanged. The Action with `attest: "true"` fails at that step and uploads no record. An oversized record from an earlier version is still refused by `--force`; delete it by hand. See [CLI reference](docs/reference/cli.md).
 - The terminal report now prints `CONTRACT DIAGNOSTICS` as its own section before `EXECUTIVE SUMMARY`. Before, it came between that heading and the summary lines.

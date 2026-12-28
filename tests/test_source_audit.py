@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from llm_preflight import cli, retirements
+from llm_preflight.commands import audit as audit_command
 from llm_preflight.reporting import audit_exit_code, format_audit_source
 from llm_preflight.scan.audit import audit_source, audit_source_text
 
@@ -1124,3 +1125,19 @@ def test_audit_source_shows_a_locale_path_as_before(tmp_path, monkeypatch, capsy
     assert {item["path"] for item in json.loads(out)["references"]} == {
         "locales/sk-SK/app.py"
     }
+
+
+def test_a_path_is_masked_once_for_all_its_references(tmp_path, monkeypatch, capsys):
+    (tmp_path / "app.py").write_text(_EVERY_LIST * 5)
+    masked = []
+
+    def seen(text):
+        masked.append(text)
+        return text
+
+    monkeypatch.setattr(audit_command, "redact_except_locales", seen)
+
+    _, out = _audit_cli(monkeypatch, capsys, tmp_path, "--json")
+
+    assert len(json.loads(out)["references"]) > 1
+    assert sorted(masked) == sorted([str(tmp_path), "app.py"])

@@ -14,11 +14,11 @@ import re
 import shutil
 import subprocess  # nosec B404 - only CalledProcessError is used; run_git starts Git
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from . import clock, redaction
 from . import compare as comparison
@@ -44,6 +44,9 @@ from .scan.audit import VERTEX_DATE, audit_source, scan_source
 from .scan.files import display_path
 from .scan.formats import naming_spans, scan_positions
 from .scan.python import SourceFile
+
+if TYPE_CHECKING:
+    from .shapes import AuditReference, AuditReport, Plan
 
 SCHEMA_VERSION = 1
 BRANCH = "llm-preflight/retirement-fix"
@@ -126,7 +129,7 @@ def _submodule_dirs(root: Path) -> list[Path]:
 
 
 def _skip_reason(
-    reference: dict[str, Any],
+    reference: AuditReference,
     today: date,
     protected: set[Path],
     root: Path,
@@ -156,7 +159,7 @@ def _skip_reason(
     return None
 
 
-def _skip(item: dict[str, Any], reason: str) -> dict[str, Any]:
+def _skip(item: Mapping[str, Any], reason: str) -> dict[str, Any]:
     """The record of a place that is left unchanged."""
     return {key: item[key] for key in ("path", "line", "model")} | {"reason": reason}
 
@@ -165,7 +168,7 @@ def collect_swaps(
     root: Path,
     today: date,
     protected: set[Path],
-    references: list[dict[str, Any]] | None = None,
+    references: list[AuditReference] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Swappable references and the reported ones that are skipped, with why."""
     swaps: list[dict[str, Any]] = []
@@ -190,7 +193,7 @@ def collect_swaps(
                 **({"replacement_status": "unknown"} if unverified else {}),
                 "provider": reference["provider"],
                 "replacement": _replacement_id(
-                    reference["model"], verdict["replacement"]
+                    cast("str", reference["model"]), verdict["replacement"]
                 ),
                 "retirement_date": verdict.get("retirement_date"),
                 "source_url": verdict.get("source_url"),
@@ -310,7 +313,7 @@ def apply_swaps(
     return done, failed
 
 
-def _plan_prefix(plan: dict[str, Any]) -> str:
+def _plan_prefix(plan: Plan) -> str:
     """First 8 hex of the plan fingerprint the approval receipt records."""
     return plan_sha256(plan)[:8]
 
@@ -319,7 +322,7 @@ def _usd(value: float) -> str:
     return format(Decimal(str(value)), "f")
 
 
-def _approval_line(plan: dict[str, Any]) -> str | None:
+def _approval_line(plan: Plan) -> str | None:
     """The comment to copy; none while the plan has no maximum cost."""
     maximum = plan["maximum_estimated_cost_usd"]
     if maximum is None:
@@ -334,9 +337,7 @@ def _refuse(reason: str) -> dict[str, Any]:
     return {"state": "refused", "reason": reason}
 
 
-def check_approval(
-    comment: str, approver: str, url: str, plan: dict[str, Any]
-) -> dict[str, Any]:
+def check_approval(comment: str, approver: str, url: str, plan: Plan) -> dict[str, Any]:
     """Whether this comment authorizes one run of this plan; never raises."""
     if len(comment.encode("utf-8")) > MAX_COMMENT_BYTES:
         return _refuse("the approval comment is too long")
@@ -620,7 +621,7 @@ def _tested_ref(root: Path) -> str | None:
         return None
 
 
-def _plan_summary(plan: dict[str, Any] | None) -> dict[str, Any] | None:
+def _plan_summary(plan: Plan | None) -> dict[str, Any] | None:
     if plan is None:
         return None
     return {
@@ -664,7 +665,7 @@ def _calls_after(
 
 
 def _calls_note(
-    audit: dict[str, Any],
+    audit: AuditReport,
     read: list[Any],
     calls: list[dict[str, Any]],
     swaps: list[dict[str, Any]],
@@ -798,7 +799,7 @@ def run(
     root: Path,
     config: Path | None,
     today: date,
-    plan_for: Callable[[Path], dict[str, Any]],
+    plan_for: Callable[[Path], Plan],
     smoke_for: Callable[[Path], dict[str, Any]],
     approval: tuple[str, str, str] | None = None,
     allow_dirty: bool = False,
@@ -871,10 +872,10 @@ def _paid_check(
     config: Path,
     candidate: Path,
     today: date,
-    plan_for: Callable[[Path], dict[str, Any]],
+    plan_for: Callable[[Path], Plan],
     smoke_for: Callable[[Path], dict[str, Any]],
     approval: tuple[str, str, str],
-    plan: dict[str, Any],
+    plan: Plan,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Write the 15-minute receipt for the plan the comment was checked against.
 
@@ -910,7 +911,7 @@ def _result(
     reason: str,
     swaps: list[dict[str, Any]],
     skipped: list[dict[str, Any]],
-    plan: dict[str, Any] | None,
+    plan: Plan | None,
     line: str | None,
     approval: dict[str, Any],
     report: dict[str, Any] | None,

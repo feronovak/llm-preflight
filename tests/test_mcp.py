@@ -4449,11 +4449,11 @@ def test_tools_list_stays_small(tmp_path):
     [
         (
             {},
-            "106da45b3e1f0f4f11f52f37695d025832cf77ac00606cf2d8edb404942ca6ac",  # pragma: allowlist secret
+            "ea35811225560022c712ed79176f764cbddb291b2f9495a69a12d0f6da328db7",  # pragma: allowlist secret
         ),
         (
             {"_meta": META},
-            "b0550569143ba9a02b21858ff8340e4ae8a5f3ceb336551b30dccfbb841d685d",  # pragma: allowlist secret
+            "78c213b5ae3ff66c91da863a84e7f5b82bb378f809b64b78318738f89fba5ea0",  # pragma: allowlist secret
         ),
     ],
     ids=["standard", "modern"],
@@ -5697,6 +5697,50 @@ def test_an_unknown_method_is_answered_with_method_not_found(tmp_path):
     )
 
     assert response["error"] == {"code": -32601, "message": "method not found"}
+
+
+def test_run_preflight_is_inconclusive_without_a_gpt_write_rate(monkeypatch, tmp_path):
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    usage = {"prompt_tokens": 2000, "completion_tokens": 100}
+    body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    overlay = tmp_path / ".llm-preflight" / "models.json"
+    overlay.parent.mkdir()
+    row = {
+        "input_cost_per_million": 7.0,
+        "output_cost_per_million": 9.0,
+        "as_of": "2026-12-20",
+        "source_url": "https://example.com/models",
+    }
+    prices = {"openai": {"gpt-6.9-sol": row}}
+    overlay.write_text(json.dumps({"schema_version": 1, "prices": prices}))
+    model = {
+        "provider": "openai",
+        "model": "gpt-6.9-sol",
+        "adapter": "openai_compatible_chat",
+    }
+    config = {"prompt": "hi", "repetitions": 1, "warmups": 0, "models": [model]}
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    result = _tool_call(
+        tmp_path,
+        "run_preflight",
+        {"config": "benchmark.json", "confirm_paid_run": True},
+    )["result"]
+
+    assert result["isError"] is False, result["content"]
+    content = result["structuredContent"]
+    assert content["decision"]["state"] == "inconclusive"
+    assert (
+        content["models"][0]["summary"]["cost_coverage"]["missing_price_requests"] == 1
+    )
 
 
 @pytest.mark.parametrize(

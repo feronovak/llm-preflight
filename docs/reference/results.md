@@ -91,7 +91,10 @@ as a setting (`request.provider_options.service_tier`) or a saved price that
 does not say what cache writes cost. It is present only when
 `maximum_estimated_cost_usd` is `null` and a cause is known, with or without a
 cost limit; when only a price is missing the key is absent. An approval receipt
-does not hash it, because the settings and prices behind it are already hashed.
+does not hash it, so receipts recorded before the key existed still match. The
+hash does not include a prompt's own `request`, so a receipt notices a setting
+there only when it changes something else in the plan, such as a cost figure or
+a limit violation.
 
 The plan's `pricing_warnings` list also carries `owner_price_ignored`, one entry per model whose owner price field the bundled official snapshot replaced (the same warning appears in `--doctor`); a saved run result's `pricing_warnings` does not.
 

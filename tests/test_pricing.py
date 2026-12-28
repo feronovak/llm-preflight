@@ -3675,6 +3675,7 @@ def test_discovered_gpt_reply_uses_the_listed_write_rate(tokens, cost, monkeypat
         ],
     }
     payload = {"data": [{"id": "openai/gpt-6.2-sol", "pricing": listed}]}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *_a: payload)
     (model,) = discover_models({"provider": "openrouter", "limit": 1})
     sample = {**_GPT_USAGE, "input_tokens": tokens}

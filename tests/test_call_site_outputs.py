@@ -8,7 +8,7 @@ from datetime import date
 
 import pytest
 
-from llm_preflight import cli, mcp, migrate, retirements
+from llm_preflight import cli, clock, mcp, migrate, retirements
 
 TODAY = date(2026, 12, 24)
 URL = "https://example.test/deprecations"
@@ -32,8 +32,8 @@ def rows(monkeypatch):
         ("anthropic", "claude-quiet"): _row("active", as_of="2026-10-01"),
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
-    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
+    monkeypatch.setattr(clock, "today_utc", lambda: TODAY)
     return table
 
 

@@ -10,10 +10,11 @@ from __future__ import annotations
 import re
 import shlex
 from collections.abc import Iterable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from . import clock
 from .model_data import BUNDLED_RETIREMENTS, active, active_label, found, lookup_id
 from .providers import bedrock_region
 from .redaction import printable, redact_secrets
@@ -185,11 +186,6 @@ def _row_status(row: dict[str, Any] | None, today: date) -> str:
     return "active"
 
 
-def today_utc() -> date:
-    """Return today's UTC calendar date, the clock the pricing snapshot uses."""
-    return datetime.now(timezone.utc).date()
-
-
 def is_old_row(
     as_of: str, today: date, max_age_days: int = DEFAULT_MAX_AGE_DAYS
 ) -> bool:
@@ -274,6 +270,11 @@ def _match_row(table: _Table, provider: str, model_id: str) -> _Match:
     return _Match(None, None, candidates)
 
 
+def _bundled_match(provider: str, model: str) -> _Match:
+    """The bundled rows a model name resolves to, whatever a user file says."""
+    return _match_row(PUBLIC_RETIREMENTS, provider, lookup_id(provider, model))
+
+
 def bundled_alias(provider: str, model_id: str) -> str | None:
     """The bundled row an alias stands for, whatever a user file says."""
     return _match_row(PUBLIC_RETIREMENTS, provider, model_id).matched_id
@@ -281,7 +282,7 @@ def bundled_alias(provider: str, model_id: str) -> str | None:
 
 def bundled_rows(provider: str, model: str) -> list[str]:
     """The bundled rows a name stands for, mapped or not."""
-    return _match_row(PUBLIC_RETIREMENTS, provider, lookup_id(provider, model)).row_ids
+    return _bundled_match(provider, model).row_ids
 
 
 def _same_finding(rows: list[dict[str, Any]]) -> bool:
@@ -335,6 +336,114 @@ def _unlisted_region_verdict(row: dict[str, Any], region: str | None) -> dict[st
     }
 
 
+def _uncovered_verdict() -> dict[str, Any]:
+    covered = ", ".join(RETIREMENT_PROVIDERS)
+    return {
+        "status": "unknown",
+        "decision": "none",
+        "reason": "no retirement snapshot row for this model",
+        "next_step": (
+            "no retirement snapshot for this provider or model; the bundled "
+            f"snapshot covers {covered} text-generation models"
+        ),
+    }
+
+
+def _row_facts(row: dict[str, Any], matched_id: str | None) -> dict[str, Any]:
+    """What a verdict repeats from its row."""
+    facts: dict[str, Any] = {
+        key: row[key]
+        for key in ("retirement_date", "replacement", "as_of", "source_url")
+        if key in row
+    }
+    if matched_id:
+        facts["matched_id"] = matched_id
+    # Its own field, so the plan hash keeps it when it drops `reason`.
+    if row.get("redirected"):
+        facts["routes_to"] = row["routes_to"]
+    return facts
+
+
+def _replacement_facts(
+    replacement: str, table: _Table, provider: str, model_id: str, today: date
+) -> dict[str, str]:
+    """The replacement's own status and the command that previews it."""
+    return {
+        "replacement_status": _row_status(
+            table.get((provider, lookup_id(provider, replacement))), today
+        ),
+        "next_command": next_command(provider, model_id, replacement),
+    }
+
+
+def _judge(
+    row: dict[str, Any],
+    today: date,
+    max_age_days: int,
+    overlay_label: str | None,
+) -> tuple[str, str, str]:
+    """A row's status, decision and reason on `today`."""
+    as_of = row["as_of"]
+    stale = is_old_row(as_of, today, max_age_days)
+    row_name = f"row in {overlay_label}" if overlay_label else "snapshot row"
+    stale_note = (
+        (
+            f"; {row_name} reviewed {as_of} is older than {max_age_days} days, "
+            f"review {row['source_url']}"
+        )
+        if stale
+        else ""
+    )
+    base_status = _row_status(row, today)
+    retirement_date = row.get("retirement_date")
+    if base_status == "retired":
+        reason = (
+            f"retired on {retirement_date}" if retirement_date else "listed as retired"
+        )
+        return "retired", "fail", reason + stale_note
+    if stale and base_status == "active":
+        reason = f"{row_name} reviewed {as_of} is older than {max_age_days} days"
+        return "stale", "inconclusive", reason
+    if base_status == "retiring":
+        reason = (
+            f"retirement announced for {retirement_date}"
+            if retirement_date
+            else "deprecated; retirement date to be announced"
+        )
+        return "retiring", "inconclusive", reason + stale_note
+    if row.get("redirected"):
+        reason = (
+            f"no shutdown date listed; requests automatically route to {row['routes_to']}; "
+            "the endpoint is not shutting down"
+        )
+    else:
+        reason = f"listed active as of {as_of}"
+    return "active", "pass", reason
+
+
+def _next_step(
+    status: str,
+    row: dict[str, Any],
+    replacement_status: str | None,
+    overlay_label: str | None,
+) -> str:
+    source_url = row["source_url"]
+    if status == "stale":
+        return f"update {overlay_label or 'llm-preflight'} or review {source_url}"
+    if status not in {"retired", "retiring"}:
+        return f"listed active as of {row['as_of']} ({source_url})"
+    replacement = row.get("replacement")
+    if not replacement:
+        return f"no single replacement recorded; read the page, choose one and preflight it ({source_url})"
+    step = (
+        f"provider names {replacement} as the replacement; preview it with "
+        f"the next command ({source_url})"
+    )
+    if replacement_status in {"retired", "retiring"}:
+        step += f"; {replacement} is itself {replacement_status}"
+    return step
+
+
 def retirement_verdict(
     provider: str | None,
     model: str,
@@ -348,103 +457,37 @@ def retirement_verdict(
     `region` selects the Region group of a Bedrock row; without it, a row that
     dates Regions separately is unknown.
     """
-    catalog_model = lookup_id(provider or "", model)
+    if not provider:
+        return _uncovered_verdict()
+    catalog_model = lookup_id(provider, model)
     table = _rows()
-    match = (
-        _match_row(table, provider, catalog_model)
-        if provider
-        else _Match(None, None, [])
-    )
-    row, matched_id, answering = match
-    if provider and row is None and answering:
+    row, matched_id, answering = _match_row(table, provider, catalog_model)
+    if row is None:
+        if not answering:
+            return _uncovered_verdict()
         return _from_layer(
             _unmapped_verdict(answering), overlay_answers(provider, answering)
         )
-    if provider is None or row is None:
-        covered = ", ".join(RETIREMENT_PROVIDERS)
-        return {
-            "status": "unknown",
-            "decision": "none",
-            "reason": "no retirement snapshot row for this model",
-            "next_step": (
-                "no retirement snapshot for this provider or model; the bundled "
-                f"snapshot covers {covered} text-generation models"
-            ),
-        }
     overlay_label = overlay_answers(provider, answering)
     if "regions" in row:
         regional = _region_row(row, region)
         if regional is None:
             return _from_layer(_unlisted_region_verdict(row, region), overlay_label)
         row = regional
-    verdict: dict[str, Any] = {
-        key: row[key]
-        for key in ("retirement_date", "replacement", "as_of", "source_url")
-        if key in row
-    }
-    if matched_id:
-        verdict["matched_id"] = matched_id
-    # Its own field, so the plan hash keeps it when it drops `reason`.
-    if row.get("redirected"):
-        verdict["routes_to"] = row["routes_to"]
-    source_url = row["source_url"]
-    as_of = row["as_of"]
-    stale = is_old_row(as_of, today, max_age_days)
-    row_name = f"row in {overlay_label}" if overlay_label else "snapshot row"
-    stale_note = (
-        f"; {row_name} reviewed {as_of} is older than {max_age_days} days, "
-        f"review {source_url}"
-    )
-    replacement = row.get("replacement")
-    if replacement:
-        verdict["replacement_status"] = _row_status(
-            table.get((provider, lookup_id(provider, replacement))), today
+    verdict = _row_facts(row, matched_id)
+    if replacement := row.get("replacement"):
+        verdict |= _replacement_facts(
+            replacement, table, provider, catalog_model, today
         )
-        verdict["next_command"] = next_command(provider, catalog_model, replacement)
-    base_status = _row_status(row, today)
-    retirement_date = row.get("retirement_date")
-    if base_status == "retired":
-        status, decision = "retired", "fail"
-        reason = (
-            f"retired on {retirement_date}" if retirement_date else "listed as retired"
-        ) + (stale_note if stale else "")
-    elif stale and base_status == "active":
-        status, decision = "stale", "inconclusive"
-        reason = f"{row_name} reviewed {as_of} is older than {max_age_days} days"
-    elif base_status == "retiring":
-        status, decision = "retiring", "inconclusive"
-        reason = (
-            f"retirement announced for {retirement_date}"
-            if retirement_date
-            else "deprecated; retirement date to be announced"
-        ) + (stale_note if stale else "")
-    else:
-        status, decision = "active", "pass"
-        reason = (
-            f"no shutdown date listed; requests automatically route to {row['routes_to']}; "
-            "the endpoint is not shutting down"
-            if row.get("redirected")
-            else f"listed active as of {as_of}"
-        )
-    if status == "stale":
-        next_step = f"update {overlay_label or 'llm-preflight'} or review {source_url}"
-    elif status in {"retired", "retiring"} and replacement:
-        next_step = (
-            f"provider names {replacement} as the replacement; preview it with "
-            f"the next command ({source_url})"
-        )
-        if verdict["replacement_status"] in {"retired", "retiring"}:
-            next_step += f"; {replacement} is itself {verdict['replacement_status']}"
-    elif status in {"retired", "retiring"}:
-        next_step = f"no single replacement recorded; read the page, choose one and preflight it ({source_url})"
-    else:
-        next_step = f"listed active as of {as_of} ({source_url})"
+    status, decision, reason = _judge(row, today, max_age_days, overlay_label)
     verdict.update(
         {
             "status": status,
             "decision": decision,
             "reason": reason,
-            "next_step": next_step,
+            "next_step": _next_step(
+                status, row, verdict.get("replacement_status"), overlay_label
+            ),
         }
     )
     return _from_layer(verdict, overlay_label)
@@ -492,7 +535,7 @@ def _bundled_status(
     provider: str, model: str, today: date, region: str | None
 ) -> str | None:
     """What the bundle alone says, for a verdict an overlay row answered."""
-    row = _match_row(PUBLIC_RETIREMENTS, provider, lookup_id(provider, model)).row
+    row = _bundled_match(provider, model).row
     if row is not None and "regions" in row:
         row = _region_row(row, region)
     return None if row is None else _row_status(row, today)
@@ -500,7 +543,7 @@ def _bundled_status(
 
 def _unmapped_candidates(provider: str, model: str) -> list[str]:
     """The bundled rows an alias may stand for when the bundle cannot map it."""
-    match = _match_row(PUBLIC_RETIREMENTS, provider, lookup_id(provider, model))
+    match = _bundled_match(provider, model)
     return [] if match.row else match.row_ids
 
 
@@ -556,7 +599,26 @@ def is_stale_warning(verdict: dict[str, Any]) -> bool:
 _EASES_UNMAPPED = {"active", "unknown", "stale"}
 
 
-def held_as(verdict: dict[str, Any]) -> str | None:
+def _held_without_bundled(verdict: dict[str, Any]) -> str | None:
+    """No bundled row answers: an alias it cannot map, or no row."""
+    eased = (
+        verdict.get("data_source") == "overlay" and verdict["status"] in _EASES_UNMAPPED
+    )
+    if eased and _unmapped_candidates(verdict["provider"], verdict["model"]):
+        return "alias_unmapped"
+    return None
+
+
+def _held_over_active(verdict: dict[str, Any], today: date) -> str | None:
+    """A bundled active row holds only against a file when it is very old."""
+    if verdict["status"] in {"retired", "retiring"}:  # the file is the stricter one
+        return None
+    row = _bundled_match(verdict["provider"], verdict["model"]).row
+    old = row and is_old_row(row["as_of"], today, _MAX_WARNED_AGE_DAYS)
+    return "more than 90 days old" if old else None
+
+
+def held_as(verdict: dict[str, Any], today: date) -> str | None:
     """What the bundle says that a default data file may not clear, else None.
 
     `verdict` carries `output_fields`, `provider` and `model`.
@@ -564,19 +626,10 @@ def held_as(verdict: dict[str, Any]) -> str | None:
     bundled, status = verdict.get("bundled_status"), verdict["status"]
     if not found():
         return None
-    if not bundled:  # no bundled row answers: an alias it cannot map, or no row
-        eased = verdict.get("data_source") == "overlay" and status in _EASES_UNMAPPED
-        if eased and _unmapped_candidates(verdict["provider"], verdict["model"]):
-            return "alias_unmapped"
-        return None
+    if not bundled:
+        return _held_without_bundled(verdict)
     if bundled == "active":
-        if status in {"retired", "retiring"}:  # the file is the stricter one
-            return None
-        provider = verdict["provider"]
-        model_id = lookup_id(provider, verdict["model"])
-        row = _match_row(PUBLIC_RETIREMENTS, provider, model_id).row
-        old = row and is_old_row(row["as_of"], today_utc(), _MAX_WARNED_AGE_DAYS)
-        return "more than 90 days old" if old else None
+        return _held_over_active(verdict, today)
     # One candidate beside a bundled status is a Vertex AI date: the bundle cannot
     # map that. A file that unmaps a bundled alias leaves two or more.
     if len(verdict.get("alias_candidates", ())) == 1:
@@ -586,13 +639,13 @@ def held_as(verdict: dict[str, Any]) -> str | None:
     return "retiring" if status in {"active", "unknown", "alias_unmapped"} else None
 
 
-def held_note(entries: Iterable[dict[str, Any]]) -> str | None:
+def held_note(entries: Iterable[dict[str, Any]], today: date) -> str | None:
     """The exit line's part on the models a default data file may not clear."""
     held = sorted(
         {
             f"{entry['provider']}:{entry['model']} is {why}"
             for entry in entries
-            if (why := held_as(entry))
+            if (why := held_as(entry, today))
         }
     )
     if not held:
@@ -605,14 +658,18 @@ def held_note(entries: Iterable[dict[str, Any]]) -> str | None:
 
 
 def ci_decision(
-    decision: str, verdicts: list[dict[str, Any]], require_fresh: bool = False
+    decision: str,
+    verdicts: list[dict[str, Any]],
+    require_fresh: bool = False,
+    today: date | None = None,
 ) -> str:
     """The decision `--ci` exits on; the reported decision does not change.
 
     A shutdown that a data file found by default does not report still counts.
     `inconclusive` turns into `pass` when warnings are its only cause.
     """
-    if held := {why for v in verdicts if (why := held_as(v))}:
+    today = today or clock.today_utc()
+    if held := {why for v in verdicts if (why := held_as(v, today))}:
         return worst_decision(
             [decision, "fail" if "retired" in held else "inconclusive"]
         )
@@ -621,7 +678,7 @@ def ci_decision(
     warned = [is_stale_warning(verdict) for verdict in verdicts]
     blocked = any(
         verdict["status"] in {"retiring", "stale", "alias_unmapped"} and not warning
-        for verdict, warning in zip(verdicts, warned)
+        for verdict, warning in zip(verdicts, warned, strict=True)
     )
     return "pass" if any(warned) and not blocked else decision
 

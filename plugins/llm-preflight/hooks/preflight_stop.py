@@ -9,6 +9,7 @@ field, after a contract check that ran and failed. Standard library only; the
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -292,10 +293,9 @@ def already_reported(session: Any, digest: str) -> bool:
         return True
     sessions[session] = [*seen, digest][-MAX_RESULTS_PER_SESSION:]
     recent = dict(list(sessions.items())[-MAX_SESSIONS:])
-    try:
+    # Without state the result is simply reported again.
+    with contextlib.suppress(OSError):
         _save_sessions(path, recent)
-    except OSError:
-        pass  # Without state the result is simply reported again.
     return False
 
 

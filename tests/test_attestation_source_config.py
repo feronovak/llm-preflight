@@ -475,3 +475,342 @@ def test_attest_config_gives_no_version_hint_when_the_result_names_no_config(
     assert code == 2 and "the result did not run" in err
     assert "earlier llm-preflight" not in err
     assert not result.with_suffix(".preflight.json").exists()
+
+
+def _write_naming_files(folder):
+    """A config naming a prompt, an image and an env file, each also in an
+    environment that the run does not select."""
+
+    def request(name):
+        return {"input_images": [{"path": name, "mime_type": "image/png"}]}
+
+    folder.mkdir(exist_ok=True)
+    (folder / "top.png").write_bytes(_png(1))
+    (folder / "staging.png").write_bytes(_png(2))
+    (folder / "staging.txt").write_text("Say hello from staging.")
+    for name in ("top.env", "staging.env"):
+        (folder / name).write_text("EXAMPLE_SETTING=1\n")
+    staging = {
+        "env_file": "staging.env",
+        "request": request("staging.png"),
+        "prompts": [{"name": "greet", "prompt_file": "staging.txt"}],
+    }
+    return _write(
+        folder,
+        {
+            **CONFIG,
+            "env_file": "top.env",
+            "request": request("top.png"),
+            "environments": {"staging": staging},
+        },
+    )
+
+
+NAMED = [
+    "greet.txt",
+    "staging.txt",
+    "top.png",
+    "staging.png",
+    "top.env",
+    "staging.env",
+]
+
+
+def _assert_keeps(monkeypatch, capsys, result, output, *flags):
+    before = Path(output).read_bytes()
+
+    code, err = _attest(monkeypatch, capsys, result, "--output", output, *flags)
+
+    assert code == 2
+    assert "is a file the benchmark config names; refusing to replace it" in err
+    assert Path(output).read_bytes() == before
+
+
+@pytest.mark.parametrize("name", NAMED)
+def test_attest_force_never_replaces_a_file_the_config_names(
+    monkeypatch, capsys, tmp_path, name
+):
+    _write_naming_files(tmp_path)
+    result = _ran(monkeypatch, capsys, tmp_path)
+
+    _assert_keeps(monkeypatch, capsys, result, name)
+
+
+@pytest.mark.parametrize("name", NAMED)
+@pytest.mark.parametrize("named_by", ["given", "recorded"])
+def test_attest_force_keeps_files_of_both_the_given_and_recorded_config(
+    monkeypatch, capsys, tmp_path, named_by, name
+):
+    _write_naming_files(tmp_path)
+    _write_naming_files(tmp_path / "copy")
+    result = _ran(monkeypatch, capsys, tmp_path)
+    output = f"copy/{name}" if named_by == "given" else name
+
+    _assert_keeps(
+        monkeypatch, capsys, result, output, "--config", "copy/benchmark.json"
+    )
+
+
+@pytest.mark.parametrize("name", ["greet.txt", "top.env"])
+@pytest.mark.parametrize("reached", ["dotted", "symlink", "hard_link"])
+def test_attest_force_never_replaces_a_named_file_reached_another_way(
+    monkeypatch, capsys, tmp_path, name, reached
+):
+    _write_naming_files(tmp_path)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    output = f"results/../{name}"
+    if reached == "symlink":
+        output = "other"
+        (tmp_path / output).symlink_to(tmp_path / name)
+    elif reached == "hard_link":
+        output = "other"
+        os.link(tmp_path / name, tmp_path / output)
+
+    _assert_keeps(monkeypatch, capsys, result, output)
+
+
+@pytest.mark.parametrize("folder", ["real", "linked"])
+def test_attest_force_keeps_files_beside_a_linked_config_and_its_target(
+    monkeypatch, capsys, tmp_path, folder
+):
+    """A run reads named files beside the link; `attest` records the target."""
+    _write_naming_files(tmp_path / "real")
+    _write_naming_files(tmp_path / "linked")
+    link = tmp_path / "linked/benchmark.json"
+    link.unlink()
+    link.symlink_to(tmp_path / "real/benchmark.json")
+    code, err = _cli(
+        monkeypatch, capsys, "linked/benchmark.json", "--output-dir", "results"
+    )
+    assert code in {0, 1, 3}, err
+    (result,) = (tmp_path / "results").glob("*.json")
+
+    _assert_keeps(
+        monkeypatch,
+        capsys,
+        result,
+        f"{folder}/top.env",
+        "--config",
+        "linked/benchmark.json",
+    )
+
+
+def test_attest_force_replaces_a_record_beside_named_files(
+    monkeypatch, capsys, tmp_path
+):
+    _write_naming_files(tmp_path)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    (tmp_path / "proof.json").write_text("{}")
+
+    code, err = _attest(monkeypatch, capsys, result, "--output", "proof.json")
+
+    assert code == 0, err
+    assert json.loads((tmp_path / "proof.json").read_text())["predicateType"]
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [
+        b"not json",
+        b"\xff\xfe",
+        b"[" * 100_000,
+        b'["a list"]',
+        b'{"environments": {"a": 1}, "env_file": 2, "prompts": [{"prompt_file": "'
+        + b"n" * 5000
+        + b'"}]}',
+    ],
+    ids=["text", "binary", "deep", "list", "odd-names"],
+)
+def test_attest_force_with_config_replaces_a_record_beside_an_odd_recorded_config(
+    monkeypatch, capsys, tmp_path, recorded
+):
+    path = _write(tmp_path, PLAIN)
+    (tmp_path / "copy.json").write_bytes(path.read_bytes())
+    result = _ran(monkeypatch, capsys, tmp_path)
+    path.write_bytes(recorded)
+    (tmp_path / "proof.json").write_text("{}")
+
+    code, err = _attest(
+        monkeypatch, capsys, result, "--config", "copy.json", "--output", "proof.json"
+    )
+
+    assert code == 0, err
+
+
+@pytest.mark.parametrize("kind", ["prompt_file", "env_file", "image"])
+def test_attest_force_never_replaces_a_file_named_through_a_missing_folder(
+    monkeypatch, capsys, tmp_path, kind
+):
+    """A run resolves a named path before it opens it."""
+    name = {"prompt_file": "greet.txt", "env_file": "top.env", "image": "top.png"}[kind]
+    named = f"missing/../{name}"
+    config = {**CONFIG}
+    if kind == "prompt_file":
+        config["prompts"] = [{"name": "greet", "prompt_file": named}]
+    elif kind == "env_file":
+        config["env_file"] = named
+    else:
+        config["request"] = {
+            "input_images": [{"path": named, "mime_type": "image/png"}]
+        }
+    (tmp_path / "top.png").write_bytes(_png(1))
+    (tmp_path / "top.env").write_text("EXAMPLE_SETTING=1\n")
+    _write(tmp_path, config)
+    result = _ran(monkeypatch, capsys, tmp_path)
+
+    _assert_keeps(monkeypatch, capsys, result, name)
+
+
+@pytest.mark.parametrize(
+    ("name", "role"),
+    [
+        ("greet.txt", "a file the benchmark config names"),
+        ("benchmark.json", "the benchmark config"),
+        ("result", "the result itself"),
+    ],
+)
+def test_attest_force_never_replaces_a_file_reached_through_a_missing_folder(
+    monkeypatch, capsys, tmp_path, name, role
+):
+    """Writing the record would create the folder and reach the file."""
+    _write(tmp_path, CONFIG)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    target = result if name == "result" else tmp_path / name
+    before = target.read_bytes()
+    output = f"missing/../{target.relative_to(tmp_path) if name == 'result' else name}"
+
+    code, err = _attest(monkeypatch, capsys, result, "--output", output)
+
+    assert code == 2
+    assert f"is {role}; refusing to replace it" in err
+    assert target.read_bytes() == before
+    assert not (tmp_path / "missing").exists()
+
+
+def test_attest_force_checks_every_name_beside_one_that_cannot_be_resolved(
+    monkeypatch, capsys, tmp_path
+):
+    path = _write(tmp_path, CONFIG)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    (tmp_path / "loop").symlink_to("loop")
+    odd = {name: {"env_file": name} for name in ("\0", "loop", "n" * 5000)}
+    _change(path, lambda c: c.update(environments=odd, env_file="greet.txt"))
+
+    _assert_keeps(monkeypatch, capsys, result, "greet.txt")
+
+
+DEFAULT_ROLE = "is the env file a run of the benchmark config reads by default"
+
+
+def _write_default_env(folder):
+    path = folder / ".env.production"
+    path.write_text("EXAMPLE_SETTING=1\n")
+    return path
+
+
+def _assert_keeps_default(monkeypatch, capsys, result, output, *flags):
+    # `output` may pass through a folder that does not exist.
+    target = Path(os.path.normpath(output))
+    before = target.read_bytes()
+
+    code, err = _attest(
+        monkeypatch, capsys, result, "--output", output, "--force", *flags
+    )
+
+    assert code == 2
+    assert DEFAULT_ROLE in err
+    assert target.read_bytes() == before
+
+
+@pytest.mark.parametrize("reached", ["name", "dotted", "symlink", "hard_link"])
+def test_attest_force_never_replaces_the_default_env_file(
+    monkeypatch, capsys, tmp_path, reached
+):
+    _write(tmp_path, CONFIG)
+    default = _write_default_env(tmp_path)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    output = default.name
+    if reached == "dotted":
+        output = f"missing/../{default.name}"
+    elif reached == "symlink":
+        output = "other"
+        (tmp_path / output).symlink_to(default)
+    elif reached == "hard_link":
+        output = "other"
+        os.link(default, tmp_path / output)
+
+    _assert_keeps_default(monkeypatch, capsys, result, output)
+
+
+@pytest.mark.parametrize("named_by", ["given", "recorded"])
+def test_attest_force_keeps_the_default_env_file_of_either_config(
+    monkeypatch, capsys, tmp_path, named_by
+):
+    (tmp_path / "copy").mkdir()
+    for folder in (tmp_path, tmp_path / "copy"):
+        _write(folder, CONFIG)
+        _write_default_env(folder)
+    (tmp_path / "copy/greet.txt").write_bytes((tmp_path / "greet.txt").read_bytes())
+    result = _ran(monkeypatch, capsys, tmp_path)
+    output = "copy/.env.production" if named_by == "given" else ".env.production"
+
+    _assert_keeps_default(
+        monkeypatch, capsys, result, output, "--config", "copy/benchmark.json"
+    )
+
+
+def test_attest_force_keeps_the_default_env_file_when_environments_name_others(
+    monkeypatch, capsys, tmp_path
+):
+    """A run with no environment still reads the default."""
+    path = _write(tmp_path, CONFIG)
+    _write_default_env(tmp_path)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    environments = {"staging": {"env_file": "staging.env"}}
+    _change(path, lambda c: c.update(environments=environments))
+
+    _assert_keeps_default(monkeypatch, capsys, result, ".env.production")
+
+
+def test_attest_force_keeps_the_default_env_file_beside_a_linked_config_target(
+    monkeypatch, capsys, tmp_path
+):
+    """A run looks for the default beside the file the link reaches."""
+    for folder in ("real", "linked"):
+        (tmp_path / folder).mkdir()
+    target = _write(tmp_path / "real", CONFIG)
+    (tmp_path / "linked/benchmark.json").symlink_to(target)
+    (tmp_path / "linked/greet.txt").write_bytes(
+        (tmp_path / "real/greet.txt").read_bytes()
+    )
+    _write_default_env(tmp_path / "real")
+    code, err = _cli(
+        monkeypatch, capsys, "linked/benchmark.json", "--output-dir", "results"
+    )
+    assert code in {0, 1, 3}, err
+    (result,) = (tmp_path / "results").glob("*.json")
+
+    _assert_keeps_default(
+        monkeypatch,
+        capsys,
+        result,
+        "real/.env.production",
+        "--config",
+        "linked/benchmark.json",
+    )
+
+
+def test_attest_force_replaces_a_default_env_file_no_run_reads(
+    monkeypatch, capsys, tmp_path
+):
+    """The config names its own env file, so no run reads the default."""
+    _write_naming_files(tmp_path)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    default = _write_default_env(tmp_path)
+
+    code, err = _attest(
+        monkeypatch, capsys, result, "--output", default.name, "--force"
+    )
+
+    assert code == 0, err
+    assert json.loads(default.read_text())["predicateType"]

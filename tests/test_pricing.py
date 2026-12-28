@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight.catalog import resolve_models
+from llm_preflight.catalog import discover_models, resolve_models
+from llm_preflight.model_data import BUNDLED_PRICES, BUNDLED_REQUEST_LISTS
 from llm_preflight.plan import estimate_budget
 from llm_preflight.pricing import (
     PUBLIC_PRICING,
@@ -2174,7 +2175,7 @@ def _clock(monkeypatch, day):
         def now(cls, tz=None):
             return cls(day.year, day.month, day.day, tzinfo=tz)
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
+    monkeypatch.setattr("llm_preflight.clock.datetime", Clock)
 
 
 _GEMINI_4 = [
@@ -2203,6 +2204,20 @@ def test_gemini_4_cache_write_rate_starts_2027_01_12(monkeypatch, name):
         "cached_input_cost_per_million",
     ):
         assert after[field] == before[field]
+
+
+def test_gemini_4_write_billing_lists_every_row_that_starts_charging():
+    listed = BUNDLED_REQUEST_LISTS["gemini_4_cache_writes"]
+    starting = {
+        name: row["change"]["from"]
+        for (provider, name), row in BUNDLED_PRICES.items()
+        if provider == "gemini"
+        and "cache_write_input_cost_per_million" in row.get("change", {})
+    }
+
+    for name, day in starting.items():
+        assert name.startswith(listed["prefix"]) or name in listed["models"], name
+        assert day == listed["billed_from"], name
 
 
 @pytest.mark.parametrize(
@@ -3093,6 +3108,50 @@ def test_pricing_check_warns_for_unread_prompt_sizes():
     assert pricing_check_passes(report, strict=True)
 
 
+def test_pricing_check_warns_for_unread_hours():
+    model = _saved_long()
+    model["model"] = "minimax/minimax-m3.1-flash"
+    model["pricing_metadata"] = {"source": "live catalog", "as_of": "2026-10-16"}
+
+    report = pricing_coverage_report([model], today=date(2026, 10, 16))
+
+    assert report["models"][0]["status"] == "priced"
+    assert report["models"][0]["remediation"] == "refresh the OpenRouter catalog price"
+    assert [warning["code"] for warning in report["warnings"]] == ["hours_unread"]
+    assert pricing_check_passes(report, strict=True)
+
+
+def _hour_listing():
+    """What the catalog reads for a model with dearer hours."""
+    rates = {"input_cost_per_million": 3, "output_cost_per_million": 4}
+    return {
+        "provider": "openrouter",
+        "model": "vendor/long",
+        **rates,
+        "pricing_tiers": [{**rates, "cached_input_cost_per_million": 3}],
+        "pricing_metadata": {"source": "openrouter routed", "prompt_sizes": "all"},
+    }
+
+
+def test_reported_cached_tokens_cost_the_dearest_hour_rate():
+    saved = _saved_long(cached_input_cost_per_million=0.1)
+    (model,), _ = apply_live_catalog_pricing([saved], [_hour_listing()])
+    usage = {"input_tokens": 100, "output_tokens": 0, "cached_input_tokens": 100}
+
+    assert estimate_sample_cost(usage, model) == pytest.approx(100 * 3 / 1_000_000)
+
+
+def test_refresh_removes_hour_tiers_when_the_listing_has_none():
+    (timed,), _ = apply_live_catalog_pricing([_saved_long()], [_hour_listing()])
+    flat = {**_hour_listing(), "input_cost_per_million": 1}
+    del flat["pricing_tiers"]
+
+    (model,), _ = apply_live_catalog_pricing([timed], [flat])
+
+    assert "pricing_tiers" not in model
+    assert model["input_cost_per_million"] == 1
+
+
 def test_long_cache_writes_cost_at_least_the_listed_input_rate():
     saved = _saved_long(cache_write_input_cost_per_million=1.25)
     (listed,), _ = apply_live_catalog_pricing([saved], [_long_listing()])
@@ -3113,3 +3172,230 @@ def test_long_cache_writes_cost_at_least_the_listed_input_rate():
         {**listed, "pricing_metadata": {"source": "live catalog"}},
     ):
         assert writes(own, 101) == pytest.approx(1.25)
+
+
+_WRITE = "cache_write_input_cost_per_million"
+
+
+def _write_listing(rate):
+    listing = _long_listing()
+    listing[_WRITE] = rate
+    listing["pricing_tiers"] = [
+        {**tier, _WRITE: rate} for tier in listing["pricing_tiers"]
+    ]
+    return listing
+
+
+def test_reported_writes_use_the_listed_rate():
+    tier = {"output_cost_per_million": 10, "input_cost_per_million": 4, _WRITE: 5}
+    listing = {
+        "provider": "openrouter",
+        "model": "openai/gpt-6.2-sol",
+        "input_cost_per_million": 2,
+        "output_cost_per_million": 10,
+        _WRITE: 2.5,
+        "pricing_tiers": [
+            {
+                "up_to_input_tokens": 272_000,
+                "input_cost_per_million": 2,
+                "output_cost_per_million": 10,
+                _WRITE: 2.5,
+            },
+            tier,
+        ],
+        "pricing_metadata": {"source": "openrouter routed", "prompt_sizes": "all"},
+    }
+    saved = {**_saved_long(), "model": "openai/gpt-6.2-sol"}
+    (model,), _ = apply_live_catalog_pricing([saved], [listing])
+    usage = {
+        "input_tokens": 300_000,
+        "cache_write_input_tokens": 300_000,
+        "output_tokens": 0,
+    }
+
+    assert estimate_sample_cost(usage, model) == pytest.approx(1.5)
+
+
+def test_refresh_replaces_the_write_rate():
+    saved = _saved_long(**{_WRITE: 9})
+
+    (replaced,), _ = apply_live_catalog_pricing([saved], [_write_listing(2)])
+    (kept,), _ = apply_live_catalog_pricing([saved], [_long_listing()])
+    (owner,), _ = apply_live_catalog_pricing(
+        [_saved_long("user override", **{_WRITE: 9})], [_write_listing(2)]
+    )
+
+    assert replaced[_WRITE] == 2
+    assert kept[_WRITE] == 9
+    assert owner[_WRITE] == 9
+
+
+def test_refresh_reports_a_write_only_change():
+    (current,), _ = apply_live_catalog_pricing([_saved_long()], [_write_listing(2)])
+    listing = _write_listing(4)
+    listing["pricing_tiers"] = current["pricing_tiers"]
+
+    _, changes = apply_live_catalog_pricing([current], [listing])
+
+    assert changes == [
+        {
+            "provider": "openrouter",
+            "model": "vendor/long",
+            "before": (1, 2),
+            "after": (1, 2),
+            _WRITE: {"before": 2, "after": 4},
+        }
+    ]
+
+
+def test_pricing_check_warns_for_unread_cache_writes():
+    model = _saved_long()
+    model["model"] = "openai/long"
+    model["pricing_metadata"] = {"source": "live catalog", "as_of": "2026-10-16"}
+
+    report = pricing_coverage_report([model], today=date(2026, 10, 16))
+
+    assert report["models"][0]["status"] == "priced"
+    assert report["models"][0]["remediation"] == "refresh the OpenRouter catalog price"
+    assert [warning["code"] for warning in report["warnings"]] == [
+        "cache_writes_unread"
+    ]
+    assert pricing_check_passes(report, strict=True)
+
+
+@pytest.mark.parametrize(
+    ("saved_rate", "input_rate", "listed", "kept"),
+    [(2.5, 4, None, 4), (9, 4, None, 9), (2.5, 4, 5, 5)],
+    ids=["below-new-input", "above-new-input", "listed"],
+)
+def test_refresh_never_keeps_a_write_rate_below_the_new_input_rate(
+    saved_rate, input_rate, listed, kept
+):
+    listing = _long_listing(input_rate=input_rate, long_rate=8)
+    if listed:
+        listing[_WRITE] = listed
+    saved = _saved_long(**{_WRITE: saved_rate})
+
+    (model,), (change,) = apply_live_catalog_pricing([saved], [listing])
+    (owner,), _ = apply_live_catalog_pricing(
+        [_saved_long("user override", **{_WRITE: saved_rate})], [listing]
+    )
+
+    assert model[_WRITE] == kept
+    assert change.get(_WRITE) == (
+        None if kept == saved_rate else {"before": saved_rate, "after": kept}
+    )
+    assert owner[_WRITE] == saved_rate
+
+
+def _gemini_listing(monkeypatch, write="0.000000375"):
+    pricing = {"prompt": "0.000002", "completion": "0.000012"}
+    pricing["input_cache_write"] = write
+    listing = {"data": [{"id": "google/gemini-x", "pricing": pricing}]}
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+
+
+def test_reported_gemini_writes_cost_input_plus_storage(monkeypatch):
+    _gemini_listing(monkeypatch)
+    (model,) = resolve_models(
+        {"discovery": [{"provider": "openrouter", "limit": 1}], "models": []}
+    )
+    written = {
+        "input_tokens": 1_000,
+        "cache_write_input_tokens": 1_000,
+        "output_tokens": 0,
+    }
+
+    assert estimate_sample_cost(written, model) == pytest.approx(0.002375)
+
+
+@pytest.mark.parametrize(
+    ("source", "rate"), [("live catalog", 2.375), ("user override", 0.375)]
+)
+def test_refresh_saves_the_gemini_write_rate(source, rate, monkeypatch):
+    _gemini_listing(monkeypatch)
+    live = discover_models({"provider": "openrouter", "limit": 1})
+    saved = {
+        "provider": "openrouter",
+        "model": "google/gemini-x",
+        "input_cost_per_million": 2,
+        "output_cost_per_million": 12,
+        "cache_write_input_cost_per_million": 0.375,
+        "pricing_metadata": {"source": source},
+    }
+
+    (model,), _ = apply_live_catalog_pricing([saved], live)
+
+    assert model["cache_write_input_cost_per_million"] == pytest.approx(rate)
+
+
+def test_pricing_check_warns_for_a_saved_gemini_price():
+    saved = {
+        "provider": "openrouter",
+        "model": "google/gemini-x",
+        "input_cost_per_million": 2,
+        "output_cost_per_million": 12,
+        "pricing_metadata": {"source": "live catalog", "as_of": "2999-01-01"},
+    }
+
+    report = pricing_coverage_report([saved])
+
+    assert "cache_writes_unread" in json.dumps(report)
+
+
+def test_the_ledger_row_lists_the_price_fields_in_a_fixed_order():
+    resolved = resolve_pricing(
+        [
+            {
+                "provider": "openai",
+                "model": "m",
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 2,
+                "pricing_tiers": [{"up_to_input_tokens": None}],
+                "cache_write_input_cost_per_million": 3,
+                "cached_input_cost_per_million": 0.5,
+            }
+        ],
+        {"today": date(2026, 12, 27), "refreshed_at": "2026-12-27T00:00:00+00:00"},
+    )
+
+    assert list(resolved["ledger"][0]) == [
+        "provider",
+        "model",
+        "input_cost_per_million",
+        "output_cost_per_million",
+        "source",
+        "as_of",
+        "refreshed_at",
+        "source_url",
+        "cached_input_cost_per_million",
+        "cache_write_input_cost_per_million",
+        "pricing_tiers",
+        "pricing_metadata",
+    ]
+
+
+def test_a_withdrawn_catalog_price_reports_no_write_rate_change():
+    model = {
+        "provider": "openrouter",
+        "model": "a/b",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+        "cache_write_input_cost_per_million": 3,
+        "pricing_metadata": {"source": "live catalog"},
+    }
+    listed_without_a_price = [{"provider": "openrouter", "model": "a/b"}]
+
+    resolved = resolve_pricing(
+        [model], {"catalog": listed_without_a_price, "today": date(2026, 12, 27)}
+    )
+
+    assert resolved["changes"] == [
+        {
+            "provider": "openrouter",
+            "model": "a/b",
+            "before": (1, 2),
+            "after": (None, None),
+        }
+    ]

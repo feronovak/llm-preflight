@@ -49,7 +49,8 @@ all three refuse unknown settings, wrong types and the values in this list:
 - `stop_on`: an unknown word
 - top-level `presets`: an unknown name, or a preset on a `provider_options` value
   that is not an object
-- a model's `adapter`: an unknown name
+- a model's `adapter`: an unknown name, or one on the
+  [wrong provider](#adapter-names-by-provider)
 - `request.retry.retry_on`, also in a prompt: an unknown word
 - `timeout_seconds`: zero, negative, not finite or above `9223372036`
 - `warmups`, `repetitions` and `suite_repetitions`: negative or above `10^12`
@@ -94,17 +95,17 @@ a negative cost limit and wrong `discovery` values.
 | `require_current_pricing` | `false` | Reject a paid run when any selected direct model or OpenRouter route has unknown, undated, or stale pricing. Mock fixtures are exempt. Use `--pricing-check` for remediation before running. |
 | `aliases` | `{}` | Named model definitions. |
 | `environments` | `{}` | Named shallow config overlays selected with `--env`. |
-| `prompt_name` | — | Written by the tool into saved results and exported configs after `--prompt`. |
+| `prompt_name` | — | Written by the tool into saved results after `--prompt`. |
 
 ## `request`
 
 | Key | Default | Meaning |
 |---|---:|---|
 | `temperature` | `0` without `request` and `presets`; otherwise provider default | Sampling temperature, unless the model disables it. Without `request` and `presets` a run sends temperature 0 with `max_output_tokens` 256; otherwise it is sent only when set, by the request or a preset such as `low-latency`. |
-| `max_output_tokens` | `256` | Maximum generated tokens for native providers. A whole number; zero or less, or above 2^53, makes the cost unknown, and one too large to compute with is a config error. `max_tokens` is accepted for compatibility, and an explicit one wins over a preset's default. |
+| `max_output_tokens` | `256` | Maximum generated tokens for native providers. A whole number; zero or less, or above 2^53, makes the cost unknown, and one too large to compute with is a config error. Gemini 4 models, `gemini-helium` included, instead refuse a limit of zero or less, or above 65,536, before any request. `max_tokens` is accepted for compatibility, and an explicit one wins over a preset's default. |
 | `system_prompt` | — | Shared system instructions. |
 | `input_images` | — | Explicit local PNG, JPEG, WEBP, or GIF fixtures for supported image-to-text routes. |
-| `provider_options` | `{}` | Provider request body fields; one object or `{all, provider}` maps (`openai_compatible` is valid for a custom OpenAI-style endpoint). On `anthropic` rows `speed` other than `standard` is refused. On `openai` rows with a bundled price, and on GPT-6, `service_tier` other than `default`, `standard` or `auto` is refused; GPT-6 and the bundled GPT-5.6 models also refuse `prompt_cache_retention` other than `30m`. On every route `max_tokens`, `max_completion_tokens` and `max_output_tokens` are refused; set `request.max_output_tokens`. A `service_tier`, `serviceTier` or `speed` that is sent and is not standard leaves the cost unknown unless `pricing_metadata.service_tier` names it. On every route `model`, `messages`, `prompt` and `fallbacks` are refused, as are `input` and `instructions` with `adapter: openai_responses`, `system` on `anthropic`, `models` and `preset` on `openrouter` or a `base_url` on `openrouter.ai` or one of its subdomains, and `contents`, `systemInstruction` and `system_instruction` on `gemini`: set the model in `models`, the prompt in `prompt` or your tests, and `request.system_prompt`. On every route `n` and `best_of` other than 1 are refused. On `gemini`, a `generationConfig.maxOutputTokens` that differs from it, a `generationConfig.candidateCount` other than 1, `generation_config`, `generationConfig.max_output_tokens` and `generationConfig.candidate_count` are refused too ([details](configuration.md)). |
+| `provider_options` | `{}` | Provider request body fields; one object or `{all, provider}` maps (`openai_compatible` is valid for a custom OpenAI-style endpoint). On `anthropic` rows `speed` other than `standard` is refused. On `openai` rows with a bundled price, and on GPT-6, `service_tier` other than `default`, `standard` or `auto` is refused; GPT-6 and the bundled GPT-5.6 models also refuse `prompt_cache_retention` other than `30m`. On every route `max_tokens`, `max_completion_tokens` and `max_output_tokens` are refused; set `request.max_output_tokens`. A `service_tier`, `serviceTier` or `speed` that is sent and is not standard leaves the cost unknown unless `pricing_metadata.service_tier` names it. On an OpenRouter model, `service_tier: "default"` is added to a request that asks for no tier, any other `service_tier` and a tier endpoint in `provider.order` or `provider.only` count as not standard ([details](../guides/pricing-and-safety.md#openrouter-tiers)). On every route `model`, `messages`, `prompt` and `fallbacks` are refused, as are `input` and `instructions` with `adapter: openai_responses`, `system` on `anthropic`, `models` and `preset` on `openrouter` or a `base_url` on `openrouter.ai` or one of its subdomains, and `contents`, `systemInstruction` and `system_instruction` on `gemini`: set the model in `models`, the prompt in `prompt` or your tests, and `request.system_prompt`. On every route `n` and `best_of` other than 1 are refused. On `gemini`, a `generationConfig.maxOutputTokens` that differs from it, a `generationConfig.candidateCount` other than 1, `generation_config`, `generationConfig.max_output_tokens` and `generationConfig.candidate_count` are refused too ([details](configuration.md)). |
 | `retry` | two attempts | `true` (the defaults) or an object described below. |
 
 For the `mock` provider only, `response` supplies the returned text when it is
@@ -141,7 +142,7 @@ optional model fields are `name`, `adapter`, `base_url`, `api_key_env`, `api_ver
 `openai_compatible_chat`, `openrouter_chat`, `xai_chat`, `cohere_chat`,
 `anthropic_messages` or `gemini_generate_content`; a chat route needs none. A price in use must be a finite number of zero or more (`null` means not set); anything else is [refused before any model request](../guides/pricing-and-safety.md). A whole number too large to compute with is refused when the config loads, even where a bundled price would replace it. An owner price needs `input_cost_per_million` and `output_cost_per_million` together; a cached-only rate is replaced where the bundled row states a cache rate (for example `gpt-4.1`, `claude-sonnet-5`, `claude-mythos-5` or `muse-spark-1.3`), and becomes unknown where the row marks it unknown (`qwen4-max`, `qwen4-35b-a3b`). Owner `pricing_tiers` without both prices are replaced by the bundled row's tiers, or dropped where the row has none (for example `gpt-4.1`). Dry run and doctor warn when this happens. An owner `cache_write_input_cost_per_million` still applies for a model whose bundled row has no cache-write rate. The exception is `qwen4-max`, whose row marks the write rate unknown: there an owner write rate needs `input_cost_per_million` and `output_cost_per_million` with it. When setting explicit prices, also set
 `pricing_metadata` with at least `source` and ISO-8601 `as_of`; otherwise
-`--pricing-check` reports the price as undated. `pricing_metadata.service_tier` names the service tier your prices are for, such as `priority`; without it, a request for a tier other than standard has no known cost. With a tier other than standard named there, the cost is known only for requests that send that tier; a `:nitro` suffix on an OpenRouter model counts as asking for `priority`. `pricing_tiers` is an ordered per-request price list;
+`--pricing-check` reports the price as undated. `pricing_metadata.service_tier` names the service tier your prices are for, such as `priority`; without it, a request for a tier other than standard has no known cost. With a tier other than standard named there, the cost is known only for requests that send that tier or, on an OpenRouter model, name [only endpoints of that tier](../guides/pricing-and-safety.md#openrouter-tiers) in `provider.order` and `provider.only`; a `flex` price for named endpoints also needs `provider.only` or `allow_fallbacks: false`. A `:nitro` suffix on an OpenRouter model counts as asking for `priority`. An OpenRouter model ID with `@preset/` has an unknown cost whatever is named there. `pricing_tiers` is an ordered per-request price list;
 a tier applies up to its `up_to_input_tokens`, and the next tier above that.
 A tier takes only `up_to_input_tokens` (a whole number of one or more) and the
 four `*_cost_per_million` rates. Only the last tier may leave out the limit or
@@ -150,7 +151,8 @@ last tier's limit, the model's own rates apply, so without its own input and
 output price such a model's pricing is `unknown`. `pricing_metadata` takes only `source`,
 `source_url`, `as_of`, `refreshed_at`, `confidence`, `service_tier`, `scope` and
 `prompt_sizes` (`"all"` on a catalog price whose
-[prices by prompt size](../guides/pricing-and-safety.md#pricing-confidence) were read),
+[prices by prompt size and hour](../guides/pricing-and-safety.md#pricing-confidence)
+and cache-write prices were read),
 each a string or `null`.
 `official snapshot` is reserved tool-owned provenance: use another source label
 for a user-supplied price, because a matching bundled snapshot is refreshed on
@@ -159,6 +161,25 @@ package upgrade.
 manually. Mock
 models also accept `response`, `latency_seconds`, and `ttft_seconds` for
 deterministic local fixtures.
+
+### Adapter names by provider
+
+A model without `adapter` always loads. A model that names one loads only with a
+provider in the same row; any other pair is a config error, refused before any
+request: exit 2, `gate` exits 3 with `config_error`, and an MCP tool returns an
+error.
+
+| Provider | `adapter` names that load |
+|---|---|
+| `openai`, `openrouter`, `xai`, `deepseek`, `qwen`, `zai`, `openai_compatible` (or no provider) | `openai_responses`, `openai_compatible_chat`, `openrouter_chat`, `xai_chat` |
+| `anthropic` | `anthropic_messages`; also `openai_responses` when `base_url` is another host |
+| `gemini` | `gemini_generate_content`; also `openai_responses` when `base_url` is another host |
+| `cohere` | `cohere_chat` |
+| `moonshot`, `minimax`, `mistral`, `meta`, `foundry`, `bedrock` | `openai_compatible_chat` |
+
+The three chat names send the same request on the providers in the first row.
+This check does not apply to `mock`, `typesafe` or any other provider name; the
+rules for provider names are above.
 
 Several `models` entries may share a provider and model, for example one model
 through the public API and through a gateway `base_url`. Each is planned,

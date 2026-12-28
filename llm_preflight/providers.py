@@ -90,6 +90,12 @@ PROVIDER_DEFAULTS = {
 }
 
 
+def with_provider_defaults(model: dict[str, Any]) -> dict[str, Any]:
+    """The model's route: its provider's defaults, then what the model sets."""
+    provider = model.get("provider", "openai_compatible")
+    return {**PROVIDER_DEFAULTS.get(provider, {}), **model}
+
+
 def unsupported_provider(model: dict[str, Any]) -> str | None:
     """Why no client can send to this model's provider, else None.
 
@@ -100,6 +106,50 @@ def unsupported_provider(model: dict[str, Any]) -> str | None:
     if provider in known or model.get("adapter") == "openai_responses":
         return None
     return f"unsupported provider {provider!r}; choose {', '.join(sorted(known))}"
+
+
+# The adapter names that match what each provider's client sends. The chat names
+# all send one request. A provider not listed here is not checked.
+_PROVIDER_ADAPTERS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(
+        ("openai", "openrouter", "xai", "deepseek", "qwen", "zai", "openai_compatible"),
+        ("openai_responses", "openai_compatible_chat", "openrouter_chat", "xai_chat"),
+    ),
+    "anthropic": ("anthropic_messages",),
+    "gemini": ("gemini_generate_content",),
+    "cohere": ("cohere_chat",),
+    **dict.fromkeys(
+        ("moonshot", "minimax", "mistral", "meta", "foundry", "bedrock"),
+        ("openai_compatible_chat",),
+    ),
+}
+
+
+def _on_another_host(model: dict[str, Any], provider: str) -> bool:
+    """Whether `base_url` leads away from the provider's own host."""
+    url = str(model.get("base_url") or "")
+    if not url:
+        return False
+    try:
+        host = url_host(url, sends=False)
+    except ValueError:
+        return True  # `base_url_fault` refuses it.
+    return host != url_host(PROVIDER_DEFAULTS[provider]["base_url"])
+
+
+def adapter_fault(model: dict[str, Any]) -> str | None:
+    """Why this model's `adapter` is wrong for its provider, else None."""
+    provider = model.get("provider", "openai_compatible")
+    adapter = model.get("adapter")
+    allowed = _PROVIDER_ADAPTERS.get(provider)
+    if adapter is None or allowed is None:
+        return None
+    # Their own hosts have no Responses endpoint; a gateway in front of them can.
+    if provider in ("anthropic", "gemini") and _on_another_host(model, provider):
+        allowed = (*allowed, "openai_responses")
+    if adapter in allowed:
+        return None
+    return f"{provider} requires adapter={' or '.join(allowed)}, or none"
 
 
 def missing_base_url(model: dict[str, Any]) -> str | None:
@@ -151,6 +201,11 @@ def has_openrouter_suffix(model: dict[str, Any], suffix: str) -> bool:
     )
 
 
+def has_openrouter_preset(model: dict[str, Any]) -> bool:
+    """Whether the model ID names an OpenRouter preset, in any letter case."""
+    return "@preset/" in str(model.get("model")).lower() and on_openrouter(model)
+
+
 def _require_sendable(url: str) -> None:
     """Refuse a path, query or host name that a request cannot carry."""
     import http.client
@@ -193,7 +248,7 @@ def base_url_fault(model: dict[str, Any]) -> str | None:
 
     provider = model.get("provider", "openai_compatible")
     defaults = PROVIDER_DEFAULTS.get(provider, {})
-    route = {**defaults, **model}
+    route = with_provider_defaults(model)
     url = str(route.get("base_url") or "")
     own_check = provider in PROVIDER_DEFAULTS and "base_url" not in defaults
     # `foundry` and `bedrock` name the route to use when it is missing or not https.

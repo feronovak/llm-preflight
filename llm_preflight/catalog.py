@@ -5,13 +5,18 @@ import re
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, timezone
-from typing import Any
+from datetime import date
+from typing import Any, cast
 
-from .client import GEMINI_4_MODELS, PROVIDER_DEFAULTS
+from . import clock
+from .client import GEMINI_4_MODELS
 from .model_data import is_rate, is_token_limit
-from .pricing import require_valid_prices, resolve_pricing
-from .providers import base_url_fault
+from .pricing import (
+    lists_write_storage_only,
+    require_valid_prices,
+    resolve_pricing,
+)
+from .providers import PROVIDER_DEFAULTS, base_url_fault, with_provider_defaults
 from .redaction import credential_from_env
 from .security import open_public_url, require_http_url
 
@@ -105,12 +110,8 @@ def _get_json(
         raise ValueError(f"discovery request cannot be sent: {exc}") from None
     if len(body) > _MAX_CATALOG_RESPONSE_BYTES:
         raise ValueError("catalog response exceeded the 8 MiB safety limit")
-    return json.loads(body)
-
-
-def _base(source: dict[str, Any]) -> dict[str, Any]:
-    provider = source["provider"]
-    return {**PROVIDER_DEFAULTS.get(provider, {}), **source}
+    payload: dict[str, Any] = json.loads(body)
+    return payload
 
 
 def _listing_rows(payload: dict[str, Any], key: str) -> list[Any]:
@@ -120,16 +121,8 @@ def _listing_rows(payload: dict[str, Any], key: str) -> list[Any]:
     return rows
 
 
-def _openai(source: dict[str, Any]) -> list[dict[str, Any]]:
-    return _openai_compatible_catalog(source, capabilities=_openai_capabilities)
-
-
-def _openai_compatible_catalog(
-    source: dict[str, Any],
-    *,
-    capabilities: Callable[[str], dict[str, Any]],
-) -> list[dict[str, Any]]:
-    config = _base(source)
+def _openai_compatible_catalog(source: dict[str, Any]) -> list[dict[str, Any]]:
+    config = with_provider_defaults(source)
     payload = _get_json(
         config["base_url"].rstrip("/") + "/models",
         config.get("api_key_env"),
@@ -144,51 +137,13 @@ def _openai_compatible_catalog(
             "owned_by": item.get("owned_by"),
             "capabilities": {
                 "reasoning": None,
-                **capabilities(item["id"]),
+                **_text_capabilities(source["provider"], item["id"]),
             },
             "capability_evidence": [{"source": "official-id", "confidence": "low"}],
             "catalog_metadata": item,
         }
         for item in _listing_rows(payload, "data")
     ]
-
-
-def _openai_capabilities(model_id: str) -> dict[str, Any]:
-    name = model_id.casefold()
-    if name.startswith("gpt-") and not any(
-        term in name for term in ("realtime", "audio", "image", "transcribe", "tts")
-    ):
-        return {
-            "text_generation": "candidate",
-            "adapter": "openai_responses",
-        }
-    return {}
-
-
-def _deepseek_capabilities(model_id: str) -> dict[str, Any]:
-    if model_id.casefold().startswith("deepseek-"):
-        return {
-            "text_generation": "candidate",
-            "adapter": "openai_compatible_chat",
-        }
-    return {}
-
-
-def _qwen_capabilities(model_id: str) -> dict[str, Any]:
-    if "qwen" in model_id.casefold():
-        return {
-            "text_generation": "candidate",
-            "adapter": "openai_compatible_chat",
-        }
-    return {}
-
-
-def _deepseek(source: dict[str, Any]) -> list[dict[str, Any]]:
-    return _openai_compatible_catalog(source, capabilities=_deepseek_capabilities)
-
-
-def _qwen(source: dict[str, Any]) -> list[dict[str, Any]]:
-    return _openai_compatible_catalog(source, capabilities=_qwen_capabilities)
 
 
 _REVIEWED_NATIVE_TEXT_IDS = {
@@ -209,18 +164,43 @@ _REVIEWED_NATIVE_TEXT_IDS = {
 }
 
 
-def _native_text_capabilities(model_id: str) -> dict[str, Any]:
-    if model_id in _REVIEWED_NATIVE_TEXT_IDS:
-        return {"text_generation": "candidate", "adapter": "openai_compatible_chat"}
+_NOT_TEXT_TERMS = ("realtime", "audio", "image", "transcribe", "tts")
+
+
+def _openai_text(model_id: str) -> bool:
+    name = model_id.casefold()
+    return name.startswith("gpt-") and not any(term in name for term in _NOT_TEXT_TERMS)
+
+
+# Per discovery provider: which listed IDs are text candidates, and their adapter.
+_TEXT_CANDIDATES: dict[str, tuple[Callable[[str], bool], str]] = {
+    **dict.fromkeys(
+        ("openai", "openai_compatible"), (_openai_text, "openai_responses")
+    ),
+    "deepseek": (
+        lambda model_id: model_id.casefold().startswith("deepseek-"),
+        "openai_compatible_chat",
+    ),
+    "qwen": (
+        lambda model_id: "qwen" in model_id.casefold(),
+        "openai_compatible_chat",
+    ),
+    **dict.fromkeys(
+        ("moonshot", "minimax", "mistral", "meta"),
+        (_REVIEWED_NATIVE_TEXT_IDS.__contains__, "openai_compatible_chat"),
+    ),
+}
+
+
+def _text_capabilities(provider: str, model_id: str) -> dict[str, Any]:
+    is_candidate, adapter = _TEXT_CANDIDATES[provider]
+    if is_candidate(model_id):
+        return {"text_generation": "candidate", "adapter": adapter}
     return {}
 
 
-def _native_text(source: dict[str, Any]) -> list[dict[str, Any]]:
-    return _openai_compatible_catalog(source, capabilities=_native_text_capabilities)
-
-
 def _cohere(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     base_url = config["base_url"].rstrip("/").removesuffix("/v2") + "/v1/models"
     rows: list[dict[str, Any]] = []
     token = None
@@ -264,7 +244,7 @@ def _cohere(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _typesafe(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     payload = _get_json(
         config["base_url"].rstrip("/") + "/models",
         config.get("api_key_env"),
@@ -294,7 +274,7 @@ def _typesafe(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _anthropic(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     headers = {
         "x-api-key": credential_from_env(config.get("api_key_env")) or "",
         "anthropic-version": config.get("api_version", "2023-06-01"),
@@ -325,7 +305,7 @@ def _anthropic(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     key = credential_from_env(config.get("api_key_env")) or ""
     url = config["base_url"].rstrip("/") + "/models?pageSize=1000"
     payload = _get_json(url, None, {"x-goog-api-key": key, **config.get("headers", {})})
@@ -366,13 +346,82 @@ def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
 _TIME_CONDITIONS = frozenset({"utc_start", "utc_end", "utc_days"})
 
 
+_DAYS = frozenset(
+    ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+)
+_HOUR_MINUTES = 60
+_DAY_MINUTES = 24 * _HOUR_MINUTES
+_WEEK_MINUTES = 7 * _DAY_MINUTES
+_LAST_CLOCK = 2400
+# The prices an hour-of-day entry may change that a cost is read from.
+_HOURLY_PRICES = ("prompt", "completion", "request", "input_cache_write")
+
+
+def _minute_of_day(clock: Any) -> int | None:
+    """A listing's whole-number HHMM clock value in minutes; None when unreadable."""
+    if type(clock) is not int or not 0 <= clock <= _LAST_CLOCK:
+        return None
+    hour, minute = divmod(clock, 100)
+    return hour * _HOUR_MINUTES + minute if minute < _HOUR_MINUTES else None
+
+
+def _weekly_minutes(entry: dict[str, Any]) -> int | None:
+    """Minutes a week that an hour-of-day entry covers; None when unreadable."""
+    days = entry.get("utc_days", sorted(_DAYS))
+    if (
+        not isinstance(days, list)
+        or not all(isinstance(day, str) and day in _DAYS for day in days)
+        or ("utc_start" in entry) != ("utc_end" in entry)
+    ):
+        return None
+    start = _minute_of_day(entry.get("utc_start", 0))
+    end = _minute_of_day(entry.get("utc_end", 0))
+    if start is None or end is None:
+        return None
+    # An end at or before the start is on the next day.
+    return len(set(days)) * ((end - start) % _DAY_MINUTES or _DAY_MINUTES)
+
+
+def _at_dearest_hour(pricing: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
+    """`pricing` at the dearest listed rates, and whether it lists any hour.
+
+    The base prices are those of the hour the listing is read. None when the
+    hour entries cannot prove the dearest rate: they must cover the week and
+    each state the same prices.
+    """
+    overrides = pricing.get("overrides")
+    hours = [
+        entry
+        for entry in (overrides if isinstance(overrides, list) else [])
+        if isinstance(entry, dict)
+        and (conditions := entry.keys() - pricing.keys())
+        and conditions <= _TIME_CONDITIONS
+    ]
+    if not hours:
+        return pricing, False
+    minutes = [_weekly_minutes(entry) for entry in hours]
+    if None in minutes or sum(cast(list[int], minutes)) != _WEEK_MINUTES:
+        return None
+    dearest = dict(pricing)
+    for key in _HOURLY_PRICES:
+        stated = [entry[key] for entry in hours if key in entry]
+        if not stated:
+            continue
+        rates = [_number(value) for value in (pricing.get(key), *stated)]
+        if len(stated) != len(hours) or None in rates:
+            return None
+        dearest[key] = max(cast(list[float], rates))
+    return dearest, True
+
+
 def _prices_by_prompt_size(
     pricing: dict[str, Any],
 ) -> list[tuple[int, dict[str, Any]]] | None:
     """The `pricing.overrides` entries by prompt size, smallest first.
 
     An entry's conditions are its keys that the base `pricing` lacks. Entries
-    for hours of the day only are skipped. None when an entry cannot be read.
+    for hours of the day only are skipped: `_at_dearest_hour` reads them. None
+    when an entry cannot be read.
     """
     overrides = pricing.get("overrides")
     if overrides is None:
@@ -397,38 +446,91 @@ def _prices_by_prompt_size(
     return sorted(sizes.items())
 
 
-def _token_rates(prices: dict[str, Any]) -> dict[str, float] | None:
-    """A listing's per-token prices per million, when both can bound a cost."""
+_WRITE_KEY = "cache_write_input_cost_per_million"
+
+
+def _write_price_unreadable(prices: dict[str, Any]) -> bool:
+    """A listed cache-write price that cannot bound a cost; `null` lists none."""
+    listed = prices.get("input_cache_write")
+    return listed is not None and _number(listed) is None
+
+
+def _token_rates(
+    prices: dict[str, Any], *, adds_input: bool
+) -> dict[str, float] | None:
+    """A listing's per-token prices per million, when all can bound a cost.
+
+    The cache-write rate is the listed one, and never below the input rate. With
+    `adds_input` the listed one is storage alone, so the input rate is added.
+    """
     prompt, completion = (_number(prices.get(key)) for key in ("prompt", "completion"))
-    if prompt is None or completion is None or _number(prices.get("request") or 0) != 0:
+    if (
+        prompt is None
+        or completion is None
+        or _number(prices.get("request") or 0) != 0
+        or _write_price_unreadable(prices)
+    ):
         return None
+    listed = _number(prices.get("input_cache_write")) or 0
+    written = prompt + listed if adds_input else max(listed, prompt)
     return {
         "input_cost_per_million": prompt * 1_000_000,
         "output_cost_per_million": completion * 1_000_000,
+        _WRITE_KEY: written * 1_000_000,
     }
 
 
-def _prompt_size_tiers(pricing: dict[str, Any]) -> list[dict[str, Any]] | None:
+def _with_dearer_write_rates(
+    model: dict[str, Any], pricing: dict[str, Any], *, adds_input: bool
+) -> None:
+    """Keep write rates only where one is above its input rate.
+
+    A model with none is then priced and hashed as before.
+    """
+    base = _token_rates(pricing, adds_input=adds_input)
+    if base is None:
+        return
+    tiers = model.get("pricing_tiers", [])
+    rows = [base, *tiers]
+    if any(row[_WRITE_KEY] > row["input_cost_per_million"] for row in rows):
+        model[_WRITE_KEY] = base[_WRITE_KEY]
+        return
+    for tier in tiers:
+        del tier[_WRITE_KEY]
+
+
+def _prompt_size_tiers(
+    pricing: dict[str, Any], *, adds_input: bool, by_hour: bool
+) -> list[dict[str, Any]] | None:
     """`pricing_tiers` for the listed prices by prompt size.
 
-    Empty when the listing states none, None when they cannot be read.
+    Empty when the listing states none, None when they cannot be read. A
+    model priced by hour always has tiers, so that a cached rate saved on it
+    does not apply and a refresh replaces them.
     """
     sizes = _prices_by_prompt_size(pricing)
-    if not sizes:
-        return None if sizes is None else []
-    rows = [_token_rates(pricing)]
+    if sizes is None:
+        return None
+    if not (sizes or by_hour):
+        return []
+    rows = [_token_rates(pricing, adds_input=adds_input)]
     # A price key an entry leaves out keeps the base price.
-    rows += [_token_rates({**pricing, **entry}) for _, entry in sizes]
+    rows += [
+        _token_rates({**pricing, **entry}, adds_input=adds_input) for _, entry in sizes
+    ]
     tiers: list[dict[str, Any]] = []
     for index, rates in enumerate(rows):
-        if rates is None:
+        if rates is None or rows[0] is None:
             return None
+        if by_hour:
+            # A long prompt's rate is never below the dearest hour's.
+            rates = {key: max(rate, rows[0][key]) for key, rate in rates.items()}
         limit = {"up_to_input_tokens": sizes[index][0]} if index < len(sizes) else {}
         # No cached rate is read: a long cached prompt costs the tier's input
         # rate, not a cached rate saved on the model.
         cached = (
             {"cached_input_cost_per_million": rates["input_cost_per_million"]}
-            if index
+            if index or by_hour
             else {}
         )
         tiers.append({**limit, **rates, **cached})
@@ -436,7 +538,7 @@ def _prompt_size_tiers(pricing: dict[str, Any]) -> list[dict[str, Any]] | None:
 
 
 def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     query = {"output_modalities": source.get("output_modalities", "text")}
     if source.get("sort"):
         query["sort"] = source["sort"]
@@ -451,14 +553,16 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
     result = []
     for item in _listing_rows(payload, "data"):
         parameters = item.get("supported_parameters") or []
-        pricing = item.get("pricing") or {}
+        # No price at all when the hours of the day cannot be read.
+        pricing, by_hour = _at_dearest_hour(item.get("pricing") or {}) or ({}, False)
         prompt_price = _number(pricing.get("prompt"))
         completion_price = _number(pricing.get("completion"))
         # With a fee per request, token prices alone would understate the cost.
         if _number(pricing.get("request") or 0) != 0:
             prompt_price = completion_price = None
-        tiers = _prompt_size_tiers(pricing)
-        if tiers is None:
+        adds_input = lists_write_storage_only(item["id"])
+        tiers = _prompt_size_tiers(pricing, adds_input=adds_input, by_hour=by_hour)
+        if tiers is None or _write_price_unreadable(pricing):
             prompt_price = completion_price = None
         architecture = item.get("architecture") or {}
         model = {
@@ -491,17 +595,18 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
             model["pricing_metadata"] = {
                 "source": "openrouter routed",
                 "confidence": "authoritative",
-                "as_of": datetime.now(timezone.utc).date().isoformat(),
+                "as_of": clock.today_utc().isoformat(),
                 "prompt_sizes": "all",
             }
             if tiers:
                 model["pricing_tiers"] = tiers
+            _with_dearer_write_rates(model, pricing, adds_input=adds_input)
         result.append(model)
     return result
 
 
 def _xai(source: dict[str, Any]) -> list[dict[str, Any]]:
-    config = _base(source)
+    config = with_provider_defaults(source)
     result = []
     for endpoint, output_type in (
         ("language-models", None),
@@ -551,19 +656,19 @@ def _number(value: Any) -> float | None:
 
 
 DISCOVERERS = {
-    "openai": _openai,
-    "openai_compatible": _openai,
+    "openai": _openai_compatible_catalog,
+    "openai_compatible": _openai_compatible_catalog,
     "xai": _xai,
     "anthropic": _anthropic,
     "gemini": _gemini,
     "openrouter": _openrouter,
-    "deepseek": _deepseek,
-    "qwen": _qwen,
+    "deepseek": _openai_compatible_catalog,
+    "qwen": _openai_compatible_catalog,
     "typesafe": _typesafe,
-    "moonshot": _native_text,
-    "minimax": _native_text,
-    "mistral": _native_text,
-    "meta": _native_text,
+    "moonshot": _openai_compatible_catalog,
+    "minimax": _openai_compatible_catalog,
+    "mistral": _openai_compatible_catalog,
+    "meta": _openai_compatible_catalog,
     "cohere": _cohere,
 }
 
@@ -584,7 +689,7 @@ def _require_usable_source(source: dict[str, Any]) -> None:
         raise ValueError(
             f"{provider} discovery has a base_url that cannot be used: {fault}"
         )
-    key_env = _base(source).get("api_key_env")
+    key_env = with_provider_defaults(source).get("api_key_env")
     # Gemini needs a key even where the source turns the key variable off.
     if (key_env or provider == "gemini") and not credential_from_env(key_env):
         raise ValueError(f"environment variable {key_env!r} is not set")
@@ -629,9 +734,17 @@ def _read_listing(source: dict[str, Any]) -> list[dict[str, Any]]:
     return models
 
 
-def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
+def discover_models(
+    source: dict[str, Any], today: date | None = None
+) -> list[dict[str, Any]]:
+    """The listed rows of one source, priced on `today`."""
+    today = today or clock.today_utc()
     _require_usable_source(source)
     models = _read_listing(source)
+    for model in models:
+        metadata = model.get("pricing_metadata") or {}
+        if metadata.get("source") == "openrouter routed":
+            metadata["as_of"] = today.isoformat()
     include = source.get("include")
     exclude = source.get("exclude")
     if include:
@@ -664,9 +777,11 @@ def discover_models(source: dict[str, Any]) -> list[dict[str, Any]]:
     # Pricing keys each kept row on its name, so it must be hashable.
     if any(isinstance(model.get("name"), (list, dict)) for model in models):
         raise _malformed(source["provider"])
-    return resolve_pricing(
-        [classify_catalog_model({**model, **inherited}) for model in models]
+    priced: list[dict[str, Any]] = resolve_pricing(
+        [classify_catalog_model({**model, **inherited}) for model in models],
+        {"today": today},
     )["models"]
+    return priced
 
 
 def _provider_of(model: dict[str, Any]) -> str:
@@ -713,9 +828,13 @@ def model_label(model: dict[str, Any], models: list[dict[str, Any]]) -> str:
 
 
 def resolve_models(
-    config: dict[str, Any], *, notes: list[dict[str, str]] | None = None
+    config: dict[str, Any],
+    *,
+    notes: list[dict[str, str]] | None = None,
+    today: date | None = None,
 ) -> list[dict[str, Any]]:
     """Resolve the planned entries; a skipped discovery row is appended to `notes`."""
+    today = today or clock.today_utc()
     models = list(config.get("models", []))
     duplicate = duplicate_model_entry_error(models)
     if duplicate:
@@ -726,7 +845,7 @@ def resolve_models(
     sources = config.get("discovery", [])
     require_usable_sources(sources)
     for source in sources:
-        for row in discover_models(source):
+        for row in discover_models(source, today):
             identity = (_provider_of(row), row["model"])
             if identity in kept:
                 if notes is not None:
@@ -734,8 +853,9 @@ def resolve_models(
                 continue
             kept[identity] = row
             models.append(row)
-    resolved = resolve_pricing(
-        _enrich_from_openrouter([classify_catalog_model(model) for model in models])
+    resolved: list[dict[str, Any]] = resolve_pricing(
+        _enrich_from_openrouter([classify_catalog_model(model) for model in models]),
+        {"today": today},
     )["models"]
     # Checked once resolved: an owner price the snapshot replaces only warns.
     require_valid_prices(resolved)
@@ -753,6 +873,20 @@ def _discovery_duplicate_note(
             "discovery returned a model that is already planned; skipped it and "
             f"kept the entry named {keeper.get('name', keeper['model'])!r}"
         ),
+    }
+
+
+def _with_router_capabilities(
+    model: dict[str, Any], router: dict[str, Any], skipped: set[str]
+) -> dict[str, Any]:
+    """The model's capabilities, filled from the router's but for `skipped`."""
+    return {
+        **(model.get("capabilities") or {}),
+        **{
+            key: value
+            for key, value in router.items()
+            if value is not None and key not in skipped
+        },
     }
 
 
@@ -794,12 +928,9 @@ def _enrich_from_openrouter(models: list[dict[str, Any]]) -> list[dict[str, Any]
         if catalog_type == "text-candidate":
             merged = dict(model)
             merged["capabilities"] = {
-                **(model.get("capabilities") or {}),
-                **{
-                    key: value
-                    for key, value in router_capabilities.items()
-                    if value is not None and key not in {"text_generation", "adapter"}
-                },
+                **_with_router_capabilities(
+                    model, router_capabilities, {"text_generation", "adapter"}
+                ),
                 "text_generation": "candidate",
             }
             merged["catalog_type"] = "text-candidate"
@@ -812,20 +943,13 @@ def _enrich_from_openrouter(models: list[dict[str, Any]]) -> list[dict[str, Any]
         if not router_capabilities.get("output_modalities"):
             enriched.append(model)
             continue
+        skipped = {"adapter"}
+        if model.get("catalog_confidence") == "official":
+            skipped.add("text_generation")
         merged = dict(model)
-        merged["capabilities"] = {
-            **(model.get("capabilities") or {}),
-            **{
-                key: value
-                for key, value in router_capabilities.items()
-                if value is not None
-                and key != "adapter"
-                and not (
-                    key == "text_generation"
-                    and model.get("catalog_confidence") == "official"
-                )
-            },
-        }
+        merged["capabilities"] = _with_router_capabilities(
+            model, router_capabilities, skipped
+        )
         merged = classify_catalog_model(
             {key: value for key, value in merged.items() if key != "catalog_type"}
         )

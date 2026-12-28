@@ -1,12 +1,13 @@
 """Request refusals that are read from the models data."""
 
+import base64
 import json
 import sys
 from datetime import date, datetime, timezone
 
 import pytest
 
-from llm_preflight import call_sites, cli, model_data, retirements
+from llm_preflight import call_sites, cli, clock, mcp, model_data, retirements
 from llm_preflight.client import (
     claude_behaviour,
     create_client,
@@ -295,7 +296,7 @@ def replacement_review_day(monkeypatch):
         date.fromisoformat(retirements.PUBLIC_RETIREMENTS["anthropic", model]["as_of"])
         for model in ("claude-opus-4-5-20251101", "claude-sonnet-4-5-20250929")
     )
-    monkeypatch.setattr(retirements, "today_utc", lambda: reviewed)
+    monkeypatch.setattr(clock, "today_utc", lambda: reviewed)
 
 
 @pytest.mark.parametrize(
@@ -339,3 +340,217 @@ def test_refusal_names_every_swap_of_the_plan(
         "replacing claude-opus-4-5-20251101 with claude-opus-5-6, "
         "claude-sonnet-4-5-20250929 with claude-sonnet-5-6: " in error
     )
+
+
+def _thinking(config):
+    return {"generationConfig": {"thinkingConfig": config}}
+
+
+_ARGON = ("gemini", "gemini-4-argon")
+_GLM = ("zai", "glm-5.3")
+_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+    "AAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
+_POSITIVE_LIMIT = "Gemini 4 needs request.max_output_tokens to be a positive whole"
+
+
+@pytest.mark.parametrize(
+    "route,request_settings,message",
+    [
+        (
+            _ARGON,
+            {"provider_options": _thinking({"thinkingLevel": "MINIMAL"})},
+            "Gemini 4 thinkingLevel must be LOW, MEDIUM, HIGH",
+        ),
+        (
+            _ARGON,
+            {"provider_options": _thinking("LOW")},
+            "Gemini 4 thinkingConfig must be an object",
+        ),
+        (
+            _ARGON,
+            {"max_output_tokens": 100_000},
+            "Gemini 4 synchronous output is limited to 65536 tokens",
+        ),
+        (_ARGON, {"max_output_tokens": 0}, _POSITIVE_LIMIT),
+        (
+            _ARGON,
+            {"provider_options": {"cachedContent": "cachedContents/x"}},
+            "Gemini 4 supports implicit caching only",
+        ),
+        (
+            _GLM,
+            {"provider_options": {"reasoning_effort": "medium"}},
+            "GLM-5.3 reasoning effort must be low, high, or max",
+        ),
+        (
+            _GLM,
+            {"input_images": [{"path": "shot.png", "mime_type": "image/png"}]},
+            "GLM-5.3 is text-only; remove input_images",
+        ),
+    ],
+)
+def test_client_refusal_is_reported_before_a_run(
+    tmp_path, monkeypatch, capsys, route, request_settings, message
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "shot.png").write_bytes(_PNG)
+    provider, model = route
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{"provider": provider, "model": model}],
+                "max_requests": 99,
+                "request": request_settings,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def unexpected_transport(*args, **kwargs):
+        pytest.fail("a refused request must not be sent")
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", unexpected_transport)
+
+    for arguments in (["--dry-run"], []):
+        assert _cli(monkeypatch, path, *arguments) == 2
+        assert message in capsys.readouterr().err
+    assert _cli(monkeypatch, path, "--doctor") == 1
+    assert message in capsys.readouterr().out
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "validate_config", "arguments": {"config": path.name}},
+        },
+        tmp_path,
+    )
+    report = response["result"]["structuredContent"]
+    assert report["ok"] is False
+    assert message in json.dumps(report["checks"])
+
+
+@pytest.mark.parametrize(
+    "request_settings,message",
+    [
+        (
+            {"provider_options": _thinking({"thinkingLevel": "MINIMAL"})},
+            "Gemini 4 thinkingLevel must be LOW, MEDIUM, HIGH",
+        ),
+        (
+            {"max_output_tokens": 100_000},
+            "Gemini 4 synchronous output is limited to 65536 tokens",
+        ),
+    ],
+)
+@pytest.mark.parametrize("command", ["migrate", "retirement-pr"])
+def test_gemini_4_replacement_refusal_writes_nothing(
+    tmp_path, monkeypatch, capsys, command, request_settings, message
+):
+    monkeypatch.chdir(tmp_path)
+    reviewed = date.fromisoformat(retirements.PUBLIC_RETIREMENTS[_ARGON]["as_of"])
+    monkeypatch.setattr(clock, "today_utc", lambda: reviewed)
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{"provider": _ARGON[0], "model": _ARGON[1]}],
+                "request": request_settings,
+            }
+        ),
+        encoding="utf-8",
+    )
+    before = path.read_text(encoding="utf-8")
+    arguments = {
+        "migrate": ["migrate", path, "--output", tmp_path / "new.json"],
+        "retirement-pr": [
+            "retirement-pr",
+            "--source",
+            tmp_path,
+            "--config",
+            path,
+            "--body",
+            tmp_path / "body.md",
+        ],
+    }[command]
+
+    assert _cli(monkeypatch, *arguments) == 2
+
+    error = capsys.readouterr().err
+    assert f"replacing gemini-4-argon with gemini-4-carbon: {message}" in error
+    assert [entry.name for entry in tmp_path.iterdir()] == ["bench.json"]
+    assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("flags", [[], ["--run"]])
+def test_gemini_4_candidate_already_on_disk_is_refused(
+    tmp_path, monkeypatch, capsys, flags
+):
+    monkeypatch.chdir(tmp_path)
+    reviewed = date.fromisoformat(retirements.PUBLIC_RETIREMENTS[_ARGON]["as_of"])
+    monkeypatch.setattr(clock, "today_utc", lambda: reviewed)
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{"provider": _ARGON[0], "model": _ARGON[1]}],
+                "request": {
+                    "provider_options": _thinking({"thinkingLevel": "HIGH"}),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert _cli(monkeypatch, "migrate", path, "--output", "new.json") in (0, None)
+    # A candidate that an earlier version wrote with a level Gemini 4 refuses.
+    for file in (path, tmp_path / "new.json"):
+        text = file.read_text(encoding="utf-8")
+        file.write_text(text.replace("HIGH", "MINIMAL"), encoding="utf-8")
+    capsys.readouterr()
+    receipt = ["--verify-approval-receipt", "receipt.json"]
+
+    code = _cli(monkeypatch, "migrate", path, "--output", "new.json", *flags, *receipt)
+
+    assert code == 2
+    assert "Gemini 4 thinkingLevel must be" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "route,request_settings",
+    [
+        (_ARGON, {"max_output_tokens": 100_000}),
+        (_GLM, {"provider_options": {"reasoning_effort": "medium"}}),
+    ],
+)
+def test_responses_adapter_keeps_its_own_rules(
+    tmp_path, monkeypatch, route, request_settings
+):
+    monkeypatch.chdir(tmp_path)
+    provider, model = route
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [
+                    {
+                        "provider": provider,
+                        "model": model,
+                        "adapter": "openai_responses",
+                        # Gemini's own host has no Responses endpoint.
+                        "base_url": "https://gateway.example.com/v1",
+                    }
+                ],
+                "request": request_settings,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert _cli(monkeypatch, path, "--dry-run") in (0, None)

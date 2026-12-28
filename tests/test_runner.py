@@ -22,6 +22,7 @@ from llm_preflight.config import (
 )
 from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
+from llm_preflight.metrics import summarize as summarize_samples
 from llm_preflight.plan import check_budget, estimate_budget
 from llm_preflight.reporting import (
     _failed_tests,
@@ -1378,7 +1379,7 @@ def test_run_benchmark_rejects_jev_before_any_provider_request(monkeypatch):
         ),
     )
 
-    with pytest.raises(ValueError, match="text smoke adapter|incompatible"):
+    with pytest.raises(ValueError, match=r"text smoke adapter|incompatible"):
         run_benchmark(
             {
                 "prompt": "Reply with ok.",
@@ -3653,7 +3654,7 @@ def test_run_benchmark_sends_no_request_for_a_concurrency_below_one(monkeypatch,
 
 
 def test_validate_config_validations_refuses_concurrency_zero():
-    with pytest.raises(ValueError, match="'concurrency' .* got 0"):
+    with pytest.raises(ValueError, match=r"'concurrency' .* got 0"):
         validate_config_validations({"concurrency": 0})
 
 
@@ -4410,3 +4411,156 @@ def test_a_sample_the_consumer_rejects_scores_zero():
     )
 
     assert result["models"][0]["samples"][0]["quality_score"] == 0.0
+
+
+@pytest.mark.parametrize(("written", "marked"), [(None, True), (10, True), (0, False)])
+def test_longer_lifetime_is_marked_when_tokens_were_written(
+    monkeypatch, written, marked
+):
+    usage = {"prompt_tokens": 100, "completion_tokens": 20}
+    if written is not None:
+        usage["prompt_tokens_details"] = {"cache_write_tokens": written}
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    reply = _sse({"choices": [choice], "usage": usage})
+    model = {
+        "provider": "openai_compatible",
+        "model": "m",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 1,
+        "cache_write_input_cost_per_million": 2,
+        "pricing_metadata": {"source": "live catalog", "prompt_sizes": "all"},
+    }
+
+    _, sample = _client_sample(
+        monkeypatch, model, reply, {"prompt_cache_options": {"ttl": "12h"}}
+    )
+    summary = summarize_samples([sample], model)
+
+    assert sample.get("unpriced_cache_lifetime", False) is marked
+    assert (summary["estimated_cost_usd"] is None) is marked
+    assert summary["cost_coverage"].get("unpriced_cache_lifetime_requests") == (
+        1 if marked else None
+    )
+
+
+def test_tier_endpoint_result_is_never_complete(monkeypatch):
+    routing = {"only": ["vendor/fast"]}
+    result, sent = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model"},
+        request={"provider_options": {"provider": routing}},
+    )
+
+    model = result["models"][0]
+    assert sent[0]["provider"] == routing
+    assert result["cost_confidence"] == "unknown"
+    assert model["summary"]["estimated_cost_usd"] is None
+    assert all(sample["unpriced_tier"] for sample in model["samples"])
+
+
+@pytest.mark.parametrize(
+    "provider,named", [("openrouter", True), ("openai_compatible", False)]
+)
+def test_report_names_the_provider_field(monkeypatch, provider, named):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": provider, "model": "vendor/model"},
+        request={"provider_options": {"service_tier": "priority"}},
+    )
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert ("`provider.order` or `provider.only`" in cost) is named
+
+
+def test_default_tier_leaves_the_saved_result_unchanged(monkeypatch):
+    model = {"provider": "openrouter", "model": "vendor/model"}
+
+    result, sent = _run_over_stubbed_transport(monkeypatch, model=model)
+
+    assert sent[0]["service_tier"] == "default"
+    assert '"service_tier"' not in json.dumps(result)
+
+
+def test_nitro_report_also_names_the_provider_field(monkeypatch):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model:nitro"},
+        request={"provider_options": {"provider": {"only": ["vendor/fast"]}}},
+    )
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert "`:nitro` model suffix" in cost
+    assert "`provider.order` or `provider.only`" in cost
+
+
+def test_preset_result_is_never_complete(monkeypatch):
+    result, sent = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model@preset/x"},
+    )
+
+    model = result["models"][0]
+    assert sent[0]["model"] == "vendor/model@preset/x"
+    assert result["cost_confidence"] == "unknown"
+    assert model["summary"]["estimated_cost_usd"] is None
+    assert all(sample["unpriced_tier"] for sample in model["samples"])
+
+
+def test_preset_is_refused_under_a_cost_limit():
+    model = {
+        "provider": "openrouter",
+        "model": "@preset/x",
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+    }
+    config = {"prompt": "hi", "max_estimated_cost_usd": 1, "models": [model]}
+
+    with pytest.raises(ValueError, match="because of the @preset/ model ID"):
+        check_budget(config)
+
+
+def test_run_benchmark_refuses_unpriced_before_non_text():
+    with pytest.raises(ValueError, match="pricing coverage is incomplete"):
+        run_benchmark(
+            {
+                "prompt": "hi",
+                "models": [{"provider": "openai_compatible", "model": "jev-1"}],
+                "require_current_pricing": True,
+            }
+        )
+
+
+@pytest.mark.parametrize("model_id", ["vendor/model@preset/x", "@PreSet/x:nitro"])
+def test_report_names_the_preset_as_the_cause(monkeypatch, model_id):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch, model={"provider": "openrouter", "model": model_id}
+    )
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert "model ID with `@preset/`" in cost
+    assert "pricing_metadata.service_tier" not in cost
+    assert "other models" not in cost
+
+
+def test_report_keeps_the_tier_advice_for_models_beside_a_preset(monkeypatch):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model@preset/x"},
+    )
+    other, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model={"provider": "openrouter", "model": "vendor/model:nitro"},
+    )
+    result["models"] += other["models"]
+
+    lines = executive_summary(result)
+
+    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
+    assert "model ID with `@preset/`" in cost
+    assert "check the tier settings of the other models" in cost

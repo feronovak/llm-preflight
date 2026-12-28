@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, migrate, retirements
+from llm_preflight import cli, clock, migrate, retirements
 
 TODAY = date(2026, 11, 5)
 URL = "https://example.test/deprecations"
@@ -184,7 +184,7 @@ def test_unicode_config_name_and_empty_models_error(rows, tmp_path):
 
 def _run(monkeypatch, capsys, argv):
     monkeypatch.setattr(sys, "argv", ["llm-preflight", "migrate", *argv])
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
     try:
         cli.main()
         code = 0
@@ -288,8 +288,7 @@ def test_text_and_json_agree_on_every_outcome(rows, tmp_path, monkeypatch, capsy
 )
 def test_exit_codes_table(rows, tmp_path, monkeypatch, capsys, model, plain, ci):
     path = _write(tmp_path, [_m(model)])
-    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
-    monkeypatch.setattr(migrate, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(clock, "today_utc", lambda: TODAY)
     assert _run(monkeypatch, capsys, [str(path)])[0] == plain
     assert _run(monkeypatch, capsys, [str(path), "--ci"])[0] == ci
     missing = tmp_path / "nope.json"
@@ -1941,8 +1940,7 @@ def test_failed_save_prints_result(priced, spend, tmp_path, monkeypatch, capsys)
 def test_run_ci_holds_only_rows_the_smoke_did_not_answer(
     priced, spend, tmp_path, monkeypatch, capsys, model, row, code
 ):
-    monkeypatch.setattr(retirements, "today_utc", lambda: TODAY)
-    monkeypatch.setattr(migrate, "today_utc", lambda: TODAY)
+    monkeypatch.setattr(clock, "today_utc", lambda: TODAY)
     overlay = tmp_path / ".llm-preflight" / "models.json"
     overlay.parent.mkdir()
     full = {"as_of": "2026-11-01", "source_url": URL, **row}

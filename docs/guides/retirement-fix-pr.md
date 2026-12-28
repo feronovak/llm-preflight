@@ -24,16 +24,23 @@ so a job whose earlier step changed a tracked file still works.
 
 ## When the replacement refuses a setting
 
-The replacement keeps your request settings, and it can refuse one of them in
-Anthropic `provider_options`. `claude-opus-5-6` and `claude-sonnet-5-6`, the
+The replacement keeps your request settings, and it can refuse one of them.
+With a refused setting, `retirement-pr` and `migrate --output` exit `2` and
+write nothing, and the Action step fails. The message names the setting; change
+or remove it and run again.
+
+In Anthropic `provider_options`, `claude-opus-5-6` and `claude-sonnet-5-6`, the
 replacements for `claude-opus-4-5-20251101` and `claude-sonnet-4-5-20250929`,
 take less than the models they replace; see
-[Claude request checks](native-providers.md#claude-request-checks). `stream` and
-`stream_options` are refused on every model. With a refused setting,
-`retirement-pr` and `migrate --output` exit `2` and write nothing, and the
-Action step fails. The message names the setting; change or remove it and run
-again. In 2.32.0 the replacements were other models and both commands exited
-`0`.
+[Claude request checks](native-providers.md#claude-request-checks). In 2.32.0
+the replacements were other models and both commands exited `0`. `stream` and
+`stream_options` are refused on every model.
+
+A Gemini 4 replacement, such as `gemini-4-carbon` for `gemini-4-argon`, refuses
+a `thinkingLevel` it does not list (`MINIMAL`, for one), a `thinkingConfig` that
+is not an object and `cachedContent` in `provider_options`. It also refuses a
+`request.max_output_tokens` that is not a positive whole number or is above
+65,536.
 
 ## Set it up
 
@@ -109,12 +116,14 @@ or the key argument of a lookup such as `.get`, `.startswith`, `.hasOwnProperty`
 `.set` with two arguments. In Python, JavaScript and TypeScript, parentheses
 around the ID, or around a list it is compared in, change nothing:
 `[("...")].includes(m)`, `(["..."]).indexOf(m)` and `PRICES[("...")]` are left
-as they are too. Add the new model there yourself if the code needs
-it. A key and a value on one line are decided separately. A price written beside
-the ID as a value, as in `("gpt-4o", 30)` or `Price("gpt-4o", 30)`, is still
-swapped, because it cannot be told from an ordinary call setting. When every ID
-found only names a model, the decision is `none` and no pull request is opened;
-`--json` lists them.
+as they are too. Inside `${{ }}`, parentheses around the ID change nothing
+either: `('...') == inputs.model` is left as it is. The same holds in a
+single-quoted YAML value, where the quotes are doubled:
+`'${{ ''...'' == inputs.model }}'`. Add the new model there yourself if the
+code needs it. A key and a value on one line are decided separately. A price written beside the ID as a value, as in `("gpt-4o", 30)`
+or `Price("gpt-4o", 30)`, is still swapped, because it cannot be told from an
+ordinary call setting. When every ID found only names a model, the decision is
+`none` and no pull request is opened; `--json` lists them.
 
 JavaScript and TypeScript are classed from their tokens, not by a full parser,
 so read the diff before you merge it: an unusual construct can be classed the

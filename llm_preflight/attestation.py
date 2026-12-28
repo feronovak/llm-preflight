@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shlex
+import stat
 
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
@@ -60,6 +61,8 @@ STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PREDICATE_TYPE = "https://in-toto.io/attestation/test-result/v0.1"
 RECORD_SUFFIX = ".preflight.json"
 _UNFOLLOWED_LINK = "it is a link the gate does not follow"
+_UNENTERED_FOLDER = "it can be listed but not entered"
+_UNLISTED_FOLDER = "it cannot be listed"
 DEFAULT_MAX_AGE_DAYS = 30
 # A record is untrusted input: one larger or deeper than any attest writes is
 # refused before it can exhaust memory or the stack.
@@ -892,6 +895,9 @@ def _decide(
             f"if {unreadable['path']} leads to a folder of records, give that "
             "folder to --records too; otherwise remove the link"
             if unreadable["reason"] == _UNFOLLOWED_LINK
+            else f"allow the gate to enter {unreadable['path']}, or move it out of "
+            "the folders given to --records"
+            if unreadable["reason"] == _UNENTERED_FOLDER
             else f"check that {unreadable['path']} is a record written by "
             "llm-preflight attest, or leave it out of --records"
         )
@@ -1479,14 +1485,17 @@ def _record_files(
                     *folders,
                     *(n for n in names if not n.endswith(RECORD_SUFFIX)),
                 ]
+                links, refused = _links_among(folder, others)
                 found += [
                     (link, _UNFOLLOWED_LINK)
-                    for link in sorted(Path(folder, n) for n in others)
+                    for link in sorted(Path(folder, n) for n in links)
                     if _leads_elsewhere(link, searched)
                 ]
+                if refused:
+                    found.append((Path(folder), _UNENTERED_FOLDER))
             files.sort()
             found += [
-                (Path(exc.filename), f"it cannot be listed ({exc.strerror})")
+                (Path(exc.filename), f"{_UNLISTED_FOLDER} ({exc.strerror})")
                 for exc in unlisted
             ]
         elif os.path.isfile(path):
@@ -1506,7 +1515,49 @@ def _record_files(
                 found.append((item, "it resolves outside the MCP workspace"))
             else:
                 found.append((item, None))
-    return found
+    return _named_once(found)
+
+
+def _named_once(
+    found: Sequence[tuple[Path, str | None]],
+) -> list[tuple[Path, str | None]]:
+    """Each problem once: folders given to --records can overlap."""
+    named: dict[tuple[str, str | None], tuple[Path, str | None]] = {}
+    for path, error in found:
+        # A folder is the same however it is spelled; a link is named where it is.
+        if error and error.startswith((_UNENTERED_FOLDER, _UNLISTED_FOLDER)):
+            place = os.path.realpath(path)
+        else:
+            place = os.path.join(os.path.realpath(path.parent), path.name)
+        named.setdefault((place, error), (path, error))
+    return list(named.values())
+
+
+def _links_among(folder: str, names: Sequence[str]) -> tuple[list[str], bool]:
+    """The listed names that are links, and whether the system refused to describe one.
+
+    Asked once per name, on plain strings: a records folder can hold many files.
+    """
+    links: list[str] = []
+    refused = False
+    prefix = os.path.join(folder, "")
+    for name in names:
+        mode = _entry_mode(prefix + name)
+        if mode is None:
+            refused = True
+        elif stat.S_ISLNK(mode):
+            links.append(name)
+    return links, refused
+
+
+def _entry_mode(path: str) -> int | None:
+    """The entry's own mode; None when refused, 0 when it cannot be told."""
+    try:
+        return os.lstat(path).st_mode
+    except PermissionError:
+        return None
+    except OSError:
+        return 0
 
 
 def _leads_elsewhere(path: Path, searched: Sequence[Path]) -> bool:

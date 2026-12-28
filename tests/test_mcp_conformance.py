@@ -6,6 +6,8 @@ coverage test instead of being silently skipped.
 """
 
 import json
+import operator
+import re
 import shutil
 from datetime import date
 from pathlib import Path
@@ -15,6 +17,7 @@ import pytest
 
 from llm_preflight import mcp, mcp_schema
 from llm_preflight.attestation import attest_result
+from llm_preflight.commands.gate import gate_main
 
 SUPPORTED_KEYWORDS = {
     "type",
@@ -50,6 +53,54 @@ def _same(left: Any, right: Any) -> bool:
     return left == right
 
 
+_LOWER_AND_UPPER_BOUNDS = (
+    ("minimum", "number", operator.lt, "below minimum {}"),
+    ("maximum", "number", operator.gt, "above maximum {}"),
+)
+_SHORTEST = (
+    ("minItems", list, "fewer than {} items"),
+    ("minLength", str, "shorter than {}"),
+)
+
+
+def _bound_errors(instance: Any, schema: dict[str, Any], path: str) -> list[str]:
+    numbers = [
+        f"{path}: {message.format(schema[keyword])}"
+        for keyword, kind, breaks, message in _LOWER_AND_UPPER_BOUNDS
+        if keyword in schema
+        and _TYPES[kind](instance)
+        and breaks(instance, schema[keyword])
+    ]
+    lengths = [
+        f"{path}: {message.format(schema[keyword])}"
+        for keyword, kind, message in _SHORTEST
+        if keyword in schema
+        and isinstance(instance, kind)
+        and len(instance) < schema[keyword]
+    ]
+    return numbers + lengths
+
+
+def _object_errors(
+    instance: dict[str, Any], schema: dict[str, Any], path: str
+) -> list[str]:
+    properties = schema.get("properties", {})
+    extra = schema.get("additionalProperties")
+    errors = [
+        f"{path}: missing required {key!r}"
+        for key in schema.get("required", [])
+        if key not in instance
+    ]
+    for key, value in instance.items():
+        if key in properties:
+            errors += schema_errors(value, properties[key], f"{path}.{key}")
+        elif extra is False:
+            errors.append(f"{path}: unexpected property {key!r}")
+        elif isinstance(extra, dict):
+            errors += schema_errors(value, extra, f"{path}.{key}")
+    return errors
+
+
 def schema_errors(instance: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
     """Return every violation of the supported keyword subset."""
     errors: list[str] = []
@@ -63,46 +114,9 @@ def schema_errors(instance: Any, schema: dict[str, Any], path: str = "$") -> lis
         errors.append(f"{path}: expected const {schema['const']!r}")
     if "enum" in schema and not any(_same(instance, item) for item in schema["enum"]):
         errors.append(f"{path}: not one of {schema['enum']!r}")
-    if (
-        "minimum" in schema
-        and _TYPES["number"](instance)
-        and instance < schema["minimum"]
-    ):
-        errors.append(f"{path}: below minimum {schema['minimum']}")
-    if (
-        "maximum" in schema
-        and _TYPES["number"](instance)
-        and instance > schema["maximum"]
-    ):
-        errors.append(f"{path}: above maximum {schema['maximum']}")
-    if (
-        "minItems" in schema
-        and isinstance(instance, list)
-        and len(instance) < schema["minItems"]
-    ):
-        errors.append(f"{path}: fewer than {schema['minItems']} items")
-    if (
-        "minLength" in schema
-        and isinstance(instance, str)
-        and len(instance) < schema["minLength"]
-    ):
-        errors.append(f"{path}: shorter than {schema['minLength']}")
+    errors += _bound_errors(instance, schema, path)
     if isinstance(instance, dict):
-        properties = schema.get("properties", {})
-        for key in schema.get("required", []):
-            if key not in instance:
-                errors.append(f"{path}: missing required {key!r}")
-        for key, value in instance.items():
-            if key in properties:
-                errors.extend(schema_errors(value, properties[key], f"{path}.{key}"))
-            elif schema.get("additionalProperties") is False:
-                errors.append(f"{path}: unexpected property {key!r}")
-            elif isinstance(schema.get("additionalProperties"), dict):
-                errors.extend(
-                    schema_errors(
-                        value, schema["additionalProperties"], f"{path}.{key}"
-                    )
-                )
+        errors += _object_errors(instance, schema, path)
     if isinstance(instance, list) and "items" in schema:
         for index, item in enumerate(instance):
             errors.extend(schema_errors(item, schema["items"], f"{path}[{index}]"))
@@ -217,6 +231,16 @@ def test_every_tool_schema_is_a_top_level_object_using_only_supported_keywords()
             schema = tool[key]
             assert schema["type"] == "object", (name, key)
             assert schema_keywords(schema) <= SUPPORTED_KEYWORDS, (name, key)
+
+
+def test_gate_tool_names_only_flags_the_gate_command_has(capsys):
+    flag = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
+    named = set(flag.findall(json.dumps(_tools()["gate"]["inputSchema"])))
+    with pytest.raises(SystemExit):
+        gate_main(["--help"])
+
+    assert named
+    assert named <= set(flag.findall(capsys.readouterr().out))
 
 
 def test_every_tool_result_validates_against_its_output_schema(tmp_path):

@@ -11,12 +11,11 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
-from .client import PROVIDER_DEFAULTS
 from .config import LIMIT_KEYS, validate_config_shape
 from .decision import legacy_cost_evidence
 from .model_data import OVERLAY_SOURCE
 from .pricing import PRICE_FIELDS
-from .providers import unsupported_provider
+from .providers import PROVIDER_DEFAULTS, unsupported_provider
 from .redaction import REDACTED, mask_base_url, mask_unlisted_base_url, printable
 from .runner import result_model_name
 
@@ -63,7 +62,7 @@ def compare_results(
     previous = {
         model.get("name", model.get("model")): model for model in baseline["models"]
     }
-    rows = []
+    rows: list[dict[str, Any]] = []
     current_names = {
         model.get("name", model.get("model")) for model in current["models"]
     }
@@ -86,8 +85,11 @@ def compare_results(
                 for name in names
             ],
         }
-    for name in previous.keys() - current_names:
-        rows.append({"name": name, "status": "removed", "regressions": ["removed"]})
+    rows.extend(
+        {"name": name, "status": "removed", "regressions": ["removed"]}
+        for name in previous
+        if name not in current_names
+    )
     for model in current["models"]:
         name = model.get("name", model.get("model"))
         if name not in previous:

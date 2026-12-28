@@ -15,6 +15,7 @@ from llm_preflight.client import (
     OpenAIResponsesClient,
     _retry_delay,
     create_client,
+    unpriced_tier_settings,
     validate_native_request_options,
 )
 from llm_preflight.providers import PROVIDER_DEFAULTS, unsupported_provider
@@ -113,13 +114,13 @@ def _offline_public_route(monkeypatch, sent):
 
 
 def test_http_base_url_with_api_key_is_refused_naming_the_field():
-    with pytest.raises(ValueError, match="https.*api_key_env"):
+    with pytest.raises(ValueError, match=r"https.*api_key_env"):
         create_client({**_PLAIN_HTTP_ROUTE, "api_key_env": "CUSTOM_KEY"}, 10)
 
 
 def test_http_base_url_with_credential_header_is_refused_naming_the_header():
     model = {**_PLAIN_HTTP_ROUTE, "headers": {"X-Api-Key": "fake"}}
-    with pytest.raises(ValueError, match="https.*headers.X-Api-Key"):
+    with pytest.raises(ValueError, match=r"https.*headers.X-Api-Key"):
         create_client(model, 10)
 
 
@@ -1934,7 +1935,7 @@ GEMINI_4_MODELS = [
 @pytest.mark.parametrize("model", ["gemini-3.8-flash", *GEMINI_4_MODELS])
 def test_gemini_provider_options_cannot_bypass_the_planned_output_budget(model):
     client = create_client({"provider": "gemini", "model": model}, 10)
-    with pytest.raises(ValueError, match="request.max_output_tokens"):
+    with pytest.raises(ValueError, match=r"request.max_output_tokens"):
         client.body(
             "hello",
             {
@@ -4214,3 +4215,145 @@ def test_anthropic_later_invalid_input_count_is_not_priced_as_the_earlier_one(
     )
     assert result["models"][0]["summary"]["estimated_cost_usd"] is None
     assert result["decision"]["state"] == "inconclusive"
+
+
+_OPENROUTER_REPLIES = {
+    None: [{"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}],
+    "anthropic": [
+        {"type": "content_block_delta", "delta": {"text": "ok"}},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}},
+        {"type": "message_stop"},
+    ],
+}
+
+
+def _sent_body(monkeypatch, shape=None, provider_options=None, **model):
+    """The body an OpenRouter route posts, on the Chat, Responses or Messages shape."""
+    if shape == "openai_responses":  # one JSON object, not a stream
+        reply = json.dumps({"status": "completed", "output_text": "ok"}).encode()
+    else:
+        events = _OPENROUTER_REPLIES[shape]
+        reply = "".join(f"data: {json.dumps(event)}\n\n" for event in events).encode()
+    sent = []
+
+    def transport(request, timeout):
+        sent.append(json.loads(request.data))
+        return io.BytesIO(reply)
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", transport)
+    route = {"provider": "openrouter", "model": "vendor/model", "api_key_env": None}
+    if shape == "openai_responses":
+        route["adapter"] = shape
+    elif shape == "anthropic":
+        route.update(provider=shape, base_url="https://openrouter.ai/api/v1")
+    options = {"provider_options": provider_options or {}}
+    before = json.dumps(options)
+    sample = create_client({**route, **model}, 10).run("hi", options)
+    assert sample["ok"], sample["error"]
+    assert json.dumps(options) == before
+    return sent[0]
+
+
+@pytest.mark.parametrize("shape", [None, "openai_responses", "anthropic"])
+@pytest.mark.parametrize(
+    "provider_options",
+    [
+        {},
+        {"service_tier": None},
+        {"speed": "standard"},
+        {"provider": {"only": ["vendor/fp8"]}},
+    ],
+)
+def test_openrouter_request_without_a_tier_sends_default(
+    monkeypatch, shape, provider_options
+):
+    body = _sent_body(monkeypatch, shape, provider_options)
+
+    assert body["service_tier"] == "default"
+
+
+def test_openrouter_floor_suffix_sends_default(monkeypatch):
+    body = _sent_body(monkeypatch, model="vendor/model:floor")
+
+    assert body["service_tier"] == "default"
+
+
+@pytest.mark.parametrize(
+    "provider_options,model",
+    [
+        ({"service_tier": "flex"}, {}),
+        ({"service_tier": "auto"}, {}),
+        ({"serviceTier": "priority"}, {}),
+        ({"speed": "fast"}, {}),
+        ({"provider": {"order": ["vendor/fast"]}}, {}),
+        ({}, {"model": "vendor/model:nitro"}),
+        ({}, {"provider": "openai_compatible", "base_url": "https://a.example/v1"}),
+    ],
+)
+def test_default_tier_is_not_added(monkeypatch, provider_options, model):
+    body = _sent_body(monkeypatch, None, provider_options, **model)
+
+    assert body.get("service_tier") == provider_options.get("service_tier")
+
+
+@pytest.mark.parametrize(
+    "provider_options",
+    [
+        {},
+        {"service_tier": "default"},
+        {"service_tier": "auto"},
+        {"speed": "auto"},
+        {"serviceTier": "standard"},
+        {"provider": {"only": ["vendor"]}},
+    ],
+)
+def test_known_openrouter_cost_always_sends_default(monkeypatch, provider_options):
+    model = {"provider": "openrouter", "model": "vendor/model"}
+    known = not unpriced_tier_settings(model, {"provider_options": provider_options})
+
+    body = _sent_body(monkeypatch, None, provider_options)
+
+    assert not known or body["service_tier"] == "default"
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        {"provider": "openrouter", "model": "vendor/model@preset/x"},
+        {"provider": "openrouter", "model": "@preset/x"},
+        {"provider": "openrouter", "model": "vendor/model@PreSet/x"},
+        {"base_url": "https://eu.openrouter.ai/api/v1", "model": "@preset/x"},
+    ],
+)
+@pytest.mark.parametrize(
+    "priced,provider_options",
+    [
+        (None, {}),
+        (None, {"service_tier": "default"}),
+        ("standard", {}),
+        ("priority", {"service_tier": "priority"}),
+        ("flex", {"provider": {"only": ["vendor/flex"]}}),
+    ],
+)
+def test_openrouter_preset_has_no_known_price(model, priced, provider_options):
+    model = {**model, "pricing_metadata": {"service_tier": priced}}
+    options = {"provider_options": provider_options}
+
+    assert unpriced_tier_settings(model, options) == ["the @preset/ model ID"]
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        {"provider": "openrouter", "model": "vendor/model"},
+        {"provider": "openrouter", "model": "claude-3-haiku@20240307"},
+        {"provider": "openrouter", "model": "vendor/preset/model"},
+        {
+            "provider": "openai_compatible",
+            "base_url": "https://a.example/v1",
+            "model": "@preset/x",
+        },
+    ],
+)
+def test_other_model_ids_and_routes_keep_their_price(model):
+    assert unpriced_tier_settings(model, {}) == []

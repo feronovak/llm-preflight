@@ -116,7 +116,7 @@ def events_for(provider, model, usage=True, finish="stop"):
                 "billed_units": {"input_tokens": 1000, "output_tokens": 120},
                 "tokens": {"input_tokens": 1100, "output_tokens": 120},
             }
-        return events + [{"type": "message-end", "delta": end}]
+        return [*events, {"type": "message-end", "delta": end}]
     events = [
         {
             "model": model,
@@ -1040,7 +1040,7 @@ def test_priced_openai_models_accept_standard_service_tiers(model, adapter, sett
     ],
 )
 def test_openai_service_tier_refusal_reads_every_options_form(provider_options, extra):
-    with pytest.raises(ValueError, match="gpt-5.5 preflight supports standard"):
+    with pytest.raises(ValueError, match=r"gpt-5.5 preflight supports standard"):
         validate_native_request_options(
             {"provider": "openai", "model": "gpt-5.5", **extra},
             {"provider_options": provider_options},
@@ -1699,7 +1699,7 @@ def test_minimax_m4_refuses_unsupported_reasoning_settings(model, options, messa
 @pytest.mark.parametrize("model", ["claude-fable-5-1", "claude-mythos-5-1"])
 def test_fable_5_1_refuses_the_sampling_values_the_docs_reject(model):
     options = {"provider_options": {"anthropic": {"top_p": 0.9}}}
-    with pytest.raises(ValueError, match="top_p: it takes 0.99"):
+    with pytest.raises(ValueError, match=r"top_p: it takes 0.99"):
         validate_native_request_options(
             {"provider": "anthropic", "model": model}, options
         )

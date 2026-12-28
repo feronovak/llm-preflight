@@ -405,7 +405,7 @@ def tools() -> list[dict[str, Any]]:
                     "max_age_days": max_age_input,
                     "prompt": _path_input("The --prompt selection CI runs."),
                     "tests": _path_input("The --tests selection CI runs."),
-                    "environment": _path_input("The --environment CI runs."),
+                    "environment": _path_input("The --env CI runs."),
                     "migration_check": {
                         "type": "boolean",
                         "description": "True when CI runs --migration-check; not with prompt or tests.",

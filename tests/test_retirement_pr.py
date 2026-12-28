@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import shutil
@@ -34,7 +35,7 @@ def rows(monkeypatch):
         ("openai", "gpt-5.6-luna"): _row("active"),
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
     return table
 
 
@@ -373,9 +374,9 @@ def test_plan_change_between_check_and_receipt_runs_nothing(
     real = planning.candidate_plan
     calls = []
 
-    def changing(path):
+    def changing(path, **options):
         calls.append(path)
-        plan = real(path)
+        plan = real(path, **options)
         if len(calls) > 1:
             plan = {**plan, "possible_requests": plan["possible_requests"] + 1}
         return plan
@@ -1246,10 +1247,8 @@ def test_audit_source_still_reports_submodule_reference(
     monkeypatch.setattr(
         sys, "argv", ["llm-preflight", "--audit-source", str(repo), "--json"]
     )
-    try:
+    with contextlib.suppress(SystemExit):
         cli.main()
-    except SystemExit:
-        pass
     out = json.loads(capsys.readouterr().out)
     found = {r["path"]: r for r in out["references"]}
     assert found["sub/lib.py"]["retirement"]["status"] == "retiring"
@@ -1545,6 +1544,38 @@ def test_a_wrapped_key_lookup_or_list_is_kept_and_listed(
     assert (clean / "p.js").read_text() == text
     assert not result["swaps"]
     assert _why(result, "p.js") == ["not_used_as_model"]
+
+
+@pytest.mark.parametrize(
+    "condition",
+    ["('gpt-4o') == inputs.m", "inputs.m != (('gpt-4o'))"],
+    ids=["left", "right"],
+)
+def test_a_wrapped_comparison_in_an_expression_is_kept_and_listed(
+    rows, spend, tmp_path, monkeypatch, capsys, condition
+):
+    text = "if: ${{ " + condition + " }}\n"
+    clean = _clean(tmp_path, {"w.yaml": text})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert (clean / "w.yaml").read_text() == text
+    assert not result["swaps"]
+    assert _why(result, "w.yaml") == ["not_used_as_model"]
+
+
+@pytest.mark.parametrize(
+    "condition",
+    ["''gpt-4o'' == inputs.m", "inputs.m != ''gpt-4o''"],
+    ids=["left", "right"],
+)
+def test_a_comparison_in_a_single_quoted_expression_is_kept_and_listed(
+    rows, spend, tmp_path, monkeypatch, capsys, condition
+):
+    text = "if: '${{ " + condition + " }}'\n"
+    clean = _clean(tmp_path, {"w.yaml": text})
+    result = _prepare(monkeypatch, capsys, clean, config=None)
+    assert (clean / "w.yaml").read_text() == text
+    assert not result["swaps"]
+    assert _why(result, "w.yaml") == ["not_used_as_model"]
 
 
 def test_kept_key_does_not_block_the_contract(rows, spend, repo, monkeypatch, capsys):
@@ -1916,7 +1947,7 @@ def test_signal_stops_the_paid_check_and_keeps_what_finished(
 def test_retirement_pr_leaves_compiler_options_unchanged(
     spend, tmp_path, monkeypatch, capsys
 ):
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
     source = tmp_path / "repo"
     source.mkdir()
     files = {

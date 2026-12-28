@@ -33,6 +33,7 @@ import os
 import signal
 from datetime import date
 
+from llm_preflight import clock
 from llm_preflight import env, retirements, runner
 
 row = {"as_of": "2026-11-19", "source_url": "https://example.test/deprecations"}
@@ -45,7 +46,7 @@ retirements.PUBLIC_RETIREMENTS = {
     },
     ("openai", "gpt-5.6-luna"): {**row, "status": "active"},
 }
-retirements.today_utc = lambda: date(2026, 11, 20)
+clock.today_utc = lambda: date(2026, 11, 20)
 
 
 def benchmark(config, **kwargs):

@@ -66,7 +66,9 @@ settings such as temperature and system prompt are insufficient.
 
 Set the output limit with `request.max_output_tokens` only, as a positive whole
 number; zero, a negative number or a number above 2^53 makes the cost unknown, and anything that is not
-a whole number, `null` included, is [refused](configuration-schema.md#strict-settings). On Chat Completions
+a whole number, `null` included, is [refused](configuration-schema.md#strict-settings). Gemini 4
+models, `gemini-helium` included, instead refuse a limit of zero or less, or
+above 65,536, before any request. On Chat Completions
 routes, a model's `max_tokens_parameter` chooses the field name it is sent as:
 `max_tokens` or `max_completion_tokens`. Any other value is refused before any
 request. With `adapter: openai_responses` the limit is always sent as
@@ -414,6 +416,9 @@ for every supported key and default.
 
 ### Responses request options in 2.23.0
 
+Which providers take `adapter: openai_responses` is listed under
+[adapter names by provider](configuration-schema.md#adapter-names-by-provider).
+
 With `provider: openai` and `adapter: openai_responses`, the supported
 `request.provider_options.openai` fields are `reasoning`, `text`, `service_tier`,
 `prompt_cache_retention` and `prompt_cache_key`. The adapter forwards these
@@ -439,5 +444,25 @@ whole run. Remove the setting or use an allowed value.
 On routes that do not refuse it, a `service_tier`, `serviceTier` or `speed` that
 is not standard is sent, but the cost is unknown unless
 `pricing_metadata.service_tier` names it. A price declared for such a tier is
-used only for requests that send that tier. The `:nitro` suffix on an OpenRouter
-model counts as asking for `priority`. See [pricing and safety](../guides/pricing-and-safety.md).
+used only for requests that send that tier or, on an OpenRouter model, name only
+endpoints of that tier in `provider.order` and `provider.only`. A `flex` price
+for named endpoints also needs `provider.only` or `allow_fallbacks: false`. The
+`:nitro` suffix on an OpenRouter model counts as asking for `priority`.
+
+On an OpenRouter model, a request that asks for no tier is sent with
+`service_tier: "default"`, a `service_tier` other than `default` leaves the cost
+unknown, and so does a tier endpoint such as `fireworks/fast` in
+`provider.order` or `provider.only`. A model ID with `@preset/` has an unknown
+cost whatever its price says. See [OpenRouter
+tiers](../guides/pricing-and-safety.md#openrouter-tiers) and [pricing and
+safety](../guides/pricing-and-safety.md).
+
+Where a route does not refuse it, a request for a longer cache lifetime, such as
+a `ttl` of `1h`, also has an unknown cost on a model whose catalog price has a
+cache-write rate, on any `google/gemini-` model with a catalog price (where a
+`30m` in `cache_control` is longer too), or whose bundled or overlay row states one.
+A request that writes to the cache at any lifetime also has an unknown cost where
+a bundled or overlay price states no cache-write rate and the write costs more
+than input: Anthropic, Qwen, OpenRouter `google/gemini-`, and OpenAI GPT-5.6 and
+later, which writes unless the request turns writes off. See
+[pricing and safety](../guides/pricing-and-safety.md#pricing-confidence).

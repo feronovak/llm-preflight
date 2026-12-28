@@ -16,14 +16,14 @@ import shutil
 import subprocess  # nosec B404 - only CalledProcessError is used; run_git starts Git
 import tempfile
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from . import clock, redaction
 from . import compare as comparison
 from . import plan as planning
-from . import redaction
 from .approval import create_approval_receipt, write_approval_receipt
 from .call_sites import model_key, uncovered, unplaced_note, using
 from .git import run_git
@@ -310,7 +310,7 @@ def apply_swaps(
 
 def _plan_prefix(plan: dict[str, Any]) -> str:
     """First 8 hex of the plan fingerprint the approval receipt records."""
-    expiry = (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
+    expiry = (clock.now_utc() + timedelta(minutes=1)).isoformat()
     receipt = create_approval_receipt(plan, note="plan", expires_at=expiry)
     return str(receipt["plan_sha256"])[:8]
 
@@ -368,6 +368,7 @@ def _contract_gap(
     report: dict[str, Any] | None,
     swaps: list[dict[str, Any]],
     skipped: list[dict[str, Any]],
+    today: date,
 ) -> str | None:
     """Why the paid check cannot be offered, or None when the contract is usable."""
     if config is None:
@@ -391,7 +392,7 @@ def _contract_gap(
         return unneeded
     if plan["maximum_estimated_cost_usd"] is None:
         reason = (
-            planning.unknown_cost_reason(settings)
+            planning.unknown_cost_reason(settings, today=today)
             or "a replacement has no bundled price"
         )
         return f"the plan is unbounded: {reason}"
@@ -831,7 +832,7 @@ def run(
     swaps = _config_rows_kept(swaps, skipped, config, report, root)
     _mark_coverage(swaps, _smoked_keys(config, report))
     blocked = any(item["reason"] in _BLOCKING for item in skipped)
-    gap = _contract_gap(config, report, swaps, skipped)
+    gap = _contract_gap(config, report, swaps, skipped, today)
     plan = report["plan"] if report else None
     line = None if gap or plan is None else _approval_line(plan)
     state: dict[str, Any] = {"state": "missing"}
@@ -885,7 +886,7 @@ def _paid_check(
     workdir = Path(tempfile.mkdtemp(prefix="llm-preflight-approval-"))
     try:
         path = workdir / "receipt.json"
-        expiry = datetime.now(timezone.utc) + timedelta(minutes=RECEIPT_MINUTES)
+        expiry = clock.now_utc() + timedelta(minutes=RECEIPT_MINUTES)
         receipt = create_approval_receipt(
             plan, note=f"{approver} {url}", expires_at=expiry.isoformat()
         )

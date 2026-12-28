@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from . import __version__, constants, mcp_schema
+from . import __version__, clock, constants, mcp_schema
 from .redaction import FILE_CREDENTIALS, redact_secrets
 
 # Each function imports the rest itself, so that code loads when a tool is
@@ -844,12 +844,14 @@ def _paid_run(
     env_path = _env_path(arguments, config_path, workspace, config)
     with _env_file_keys(env_path):
         # Discovery is read once: the run sends to the models asked about.
+        today = clock.today_utc()
         notes: list[dict[str, str]] = []
-        models = catalog.resolve_models(config, notes=notes)
+        models = catalog.resolve_models(config, notes=notes, today=today)
         budget = planning.check_budget(
-            planning.config_with_profiles(config, None), models
+            planning.config_with_profiles(config, None), models, today
         )
         if not confirmed:
+            runner.require_text_models(models)
             import hashlib
 
             subject = [config, str(env_path), models, budget]
@@ -859,7 +861,9 @@ def _paid_run(
             if not (_answer(params) and _take_approval(params, digest)):
                 return _question(models, budget, digest)
         try:
-            result, path = runner.paid_run(config, results, resolved=(models, notes))
+            result, path = runner.paid_run(
+                config, results, resolved=(models, notes), today=today
+            )
         except runner.SaveFailed as failed:
             error = f"could not save the result: {failed}"
             if failed.partial:
@@ -896,19 +900,20 @@ def _call(
     standard: bool,
 ) -> dict[str, Any]:
     if name == "audit_source":
-        from . import reporting, retirements
+        from . import reporting
         from .scan.audit import audit_source
 
+        today = clock.today_utc()
         audit = audit_source(
             _path(arguments.get("path", "."), workspace),
-            today=retirements.today_utc(),
+            today=today,
             to=arguments.get("to"),
         )
         everything = arguments.get("all", False)
         return _tool_result(
             _bounded_audit(audit, everything=everything),
             standard=standard,
-            summary=reporting.format_audit_source(audit).splitlines()[0],
+            summary=reporting.format_audit_source(audit, today=today).splitlines()[0],
         )
     if name == "validate_config":
         from . import catalog, doctor
@@ -934,12 +939,11 @@ def _call(
         )
     if name == "dry_run_plan":
         from . import plan as planning
-        from . import retirements
         from .config import require_prompt_selection
 
         config = _readonly_config(_path(arguments["config"], workspace))
         require_prompt_selection(config, config.get("profiles"))
-        today = retirements.today_utc()
+        today = clock.today_utc()
         plan = planning.dry_run_plan(config, today=today, pricing_evidence=True)
         output = planning.dry_run_output(plan, today)
         return _tool_result(
@@ -948,18 +952,17 @@ def _call(
             brief=_plan_line(output),
         )
     if name == "migrate_plan":
-        from . import migrate, retirements
+        from . import migrate
 
         config_path = _path(arguments["config"], workspace)
         _readonly_config(config_path)
-        report = migrate.build_report(
-            config_path, retirements.today_utc(), source=workspace
-        )
+        today = clock.today_utc()
+        report = migrate.build_report(config_path, today, source=workspace)
         _cap_migrate_calls(report)
         return _tool_result(
             report,
             standard=standard,
-            summary=migrate.format_report(report).splitlines()[0],
+            summary=migrate.format_report(report, today=today).splitlines()[0],
         )
     if name == "draft_contract":
         from . import contract_draft
@@ -1006,26 +1009,26 @@ def _call(
             brief = "ok."
         return _tool_result(report, standard=standard, brief=f"Comparison: {brief}")
     if name == "verify":
-        from . import attestation, reporting, retirements
+        from . import attestation, reporting
 
         record_path = _path(arguments["record"], workspace)
         report = attestation.verify_record(
             attestation.load_record(record_path),
             record_path,
-            retirements.today_utc(),
+            clock.today_utc(),
             arguments.get("max_age_days", attestation.DEFAULT_MAX_AGE_DAYS),
             root=workspace,
         )
         summary = reporting.format_verify(report).splitlines()[0]
         return _tool_result(report, standard=standard, summary=summary)
     if name == "gate":
-        from . import attestation, reporting, retirements
+        from . import attestation, reporting
 
         selection = _gate_selection(arguments)
         report = attestation.gate(
             _path(arguments.get("config", "benchmark.json"), workspace),
             [_path(item, workspace) for item in arguments["records"]],
-            retirements.today_utc(),
+            clock.today_utc(),
             arguments.get("max_age_days", attestation.DEFAULT_MAX_AGE_DAYS),
             selection=selection,
             root=workspace,

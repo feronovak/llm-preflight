@@ -416,7 +416,7 @@ def test_no_save_writes_nothing(tmp_path):
 def test_a_run_that_sends_nothing_leaves_no_partial_file(tmp_path):
     with pytest.raises(ValueError, match="max_requests"):
         runner.paid_run(_config(max_requests=1), tmp_path / "results")
-    with pytest.raises(ValueError, match="base_url|null|prompt"):
+    with pytest.raises(ValueError, match=r"base_url|null|prompt"):
         runner.paid_run(_config(prompt=None), tmp_path / "results")
 
     assert not list(tmp_path.glob("results/*.jsonl"))
@@ -426,7 +426,7 @@ def test_discovery_is_read_once(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     reads = []
 
-    def discover(source):
+    def discover(source, *_):
         reads.append(source)
         return [{**MODEL, "model": f"found-{len(reads)}"}]
 
@@ -492,7 +492,7 @@ def test_mcp_run_checks_and_runs_one_discovery(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     reads = []
 
-    def discover(source):
+    def discover(source, *_):
         reads.append(source)
         return [{**PRICED, "model": f"found-{n}"} for n in range(len(reads))]
 

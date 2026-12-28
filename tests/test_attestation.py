@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import attestation, cli, model_data, pricing, runner
+from llm_preflight import attestation, cli, clock, model_data, pricing, runner
 from llm_preflight import config as settings
 from llm_preflight.catalog import resolve_models
 from llm_preflight.commands import run as run_command
@@ -63,7 +63,7 @@ def local_clock_and_environment(monkeypatch):
     """
     for name in GITHUB:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: TODAY)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: TODAY)
     wall_now = datetime.now
 
     class Pinned(datetime):
@@ -75,7 +75,7 @@ def local_clock_and_environment(monkeypatch):
                 return pinned.replace(tzinfo=None)
             return pinned.astimezone(tz)
 
-    monkeypatch.setattr(runner, "datetime", Pinned)
+    monkeypatch.setattr(clock, "datetime", Pinned)
 
 
 def _run(monkeypatch, capsys, *arguments):
@@ -952,7 +952,7 @@ def test_verify_freshness_boundary_is_inclusive_at_max_age_days(
     monkeypatch, capsys, tmp_path, today, state, exit_code
 ):
     record = _attest(monkeypatch, capsys, tmp_path)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: today)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: today)
 
     code, out, _ = _run(monkeypatch, capsys, "verify", record, "--json")
 
@@ -966,9 +966,7 @@ def test_verify_freshness_boundary_is_inclusive_at_max_age_days(
 def test_verify_marks_a_record_superseded_once_its_route_retires(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 15)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 15))
     record = _attest(monkeypatch, capsys, tmp_path, timestamp="2027-01-10T08:00:00Z")
 
     code, out, _ = _run(monkeypatch, capsys, "verify", record)
@@ -977,13 +975,9 @@ def test_verify_marks_a_record_superseded_once_its_route_retires(
     assert "Integrity: intact" in out
     assert "Freshness: superseded — checked 2027-01-10, 5 days ago" in out
     assert "- openai:gpt-4.1-mini retired on 2027-01-14" in out
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 14)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 14))
     assert _run(monkeypatch, capsys, "verify", record)[0] == 3
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 13)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 13))
     assert _run(monkeypatch, capsys, "verify", record)[0] == 0
 
 
@@ -994,9 +988,7 @@ def test_gemini_4_argon_record_is_superseded_from_its_routing_date(
         tmp_path,
         {**CONFIG, "models": [{"provider": "gemini", "model": "gemini-4-argon"}]},
     )
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 12, 14)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 12, 14))
     record = _attest(
         monkeypatch,
         capsys,
@@ -1007,9 +999,7 @@ def test_gemini_4_argon_record_is_superseded_from_its_routing_date(
     )
     assert _gate(monkeypatch, capsys, "--records", "results")[0] == 0
     assert _run(monkeypatch, capsys, "verify", record)[0] == 0
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 12, 15)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 12, 15))
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")
 
@@ -1037,9 +1027,7 @@ def _alias_route_record(monkeypatch, capsys, tmp_path):
 def test_verify_marks_a_record_superseded_when_its_route_is_a_retired_alias(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 10)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 10))
     record = _alias_route_record(monkeypatch, capsys, tmp_path)
 
     code, out, _ = _run(monkeypatch, capsys, "verify", record)
@@ -1052,9 +1040,7 @@ def test_verify_marks_a_record_superseded_when_its_route_is_a_retired_alias(
 def test_gate_blocks_a_record_whose_route_is_a_retired_alias(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 10)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 10))
     _alias_route_record(monkeypatch, capsys, tmp_path)
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")
@@ -1066,9 +1052,7 @@ def test_gate_blocks_a_record_whose_route_is_a_retired_alias(
 def test_gate_ignores_an_overlay_that_clears_a_retired_route(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 10)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 10))
     _alias_route_record(monkeypatch, capsys, tmp_path)
     row = {
         "status": "active",
@@ -1361,7 +1345,7 @@ def test_gate_freshness_boundary_under_a_shifted_clock(
     monkeypatch, capsys, tmp_path, today, reason_code, exit_code
 ):
     _attest(monkeypatch, capsys, tmp_path)
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: today)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: today)
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")
 
@@ -1392,14 +1376,10 @@ def test_gate_max_age_days_shortens_freshness(monkeypatch, capsys, tmp_path):
 def test_gate_blocks_a_record_superseded_by_the_verifier_snapshot(
     monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 13)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 13))
     _attest(monkeypatch, capsys, tmp_path, timestamp="2027-01-10T08:00:00Z")
     assert _gate(monkeypatch, capsys, "--records", "results")[0] == 0
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2027, 1, 14)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 14))
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")
 
@@ -1494,7 +1474,7 @@ def test_gate_cannot_fingerprint_discovered_routes_offline(
     )
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda _source: pytest.fail("network discovery"),
+        lambda *_: pytest.fail("network discovery"),
     )
 
     code, report = _gate(monkeypatch, capsys, "--records", "results")
@@ -1648,7 +1628,7 @@ def _selected_run(monkeypatch, capsys, tmp_path, *flags):
     # The verifier's clock is the run's own date, so freshness never depends on
     # when the suite runs.
     ran = date.fromisoformat(json.loads(result.read_text())["timestamp"][:10])
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: ran)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: ran)
     return result.with_suffix(".preflight.json")
 
 
@@ -2419,7 +2399,7 @@ def test_a_repository_name_that_looks_like_a_key_keeps_its_ci_identity(
         (result,) = (tmp_path / "results").glob("*-selection-*.json")
         code, out, err = _run(monkeypatch, capsys, "attest", result, "--json")
     ran = date.fromisoformat(json.loads(result.read_text())["timestamp"][:10])
-    monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: ran)
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: ran)
 
     assert json.loads(result.read_text())["ci"]["repository"] == repository
     assert (code, json.loads(out)["origin_reason"]) == (0, None), err
@@ -3855,6 +3835,151 @@ def test_gate_cannot_decide_on_a_link_to_a_target_it_may_not_reach(
 
     assert (code, report["reason_code"]) == (3, "record_error")
     assert "results/latest cannot be checked" in report["why"]
+
+
+@pytest.mark.parametrize("given", ["results", "results/closed", "alias"])
+@pytest.mark.parametrize("entry", ["plain-file", "inside-link"])
+def test_gate_cannot_decide_on_any_entry_in_a_folder_it_cannot_enter(
+    monkeypatch, capsys, tmp_path, entry, given
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    locked = tmp_path / "results/closed"
+    locked.mkdir()
+    for name in ("one", "two"):
+        if entry == "plain-file":
+            (locked / name).write_text("notes")
+        else:
+            (locked / name).symlink_to("..")
+    (tmp_path / "alias").symlink_to(locked)
+    _locked(locked, 0o444)
+    try:
+        code, report = _gate(
+            monkeypatch, capsys, "--records", *dict.fromkeys(["results", given])
+        )
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["reason_code"]) == (3, "record_error")
+    assert [
+        (item["path"], item["reason"])
+        for item in report["records"]
+        if item["verdict"] == "record_error"
+    ] == [("results/closed", "it can be listed but not entered")]
+
+
+def test_gate_cannot_decide_on_a_link_in_a_folder_it_cannot_enter(
+    monkeypatch, capsys, tmp_path
+):
+    _newer_failure_elsewhere(monkeypatch, capsys, tmp_path)
+    locked = tmp_path / "results/closed"
+    locked.mkdir()
+    (locked / "latest").symlink_to(tmp_path / "shared/run-2")
+    _locked(locked, 0o444)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", "results")
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["decision"], report["reason_code"]) == (
+        3,
+        "undecided",
+        "record_error",
+    )
+    assert report["why"].startswith(
+        "results/closed cannot be checked: it can be listed but not entered."
+    )
+    assert report["next"] == [
+        (
+            "allow the gate to enter results/closed, or move it out of the folders "
+            "given to --records"
+        )
+    ]
+
+
+def test_gate_passes_over_an_empty_folder_it_cannot_enter(
+    monkeypatch, capsys, tmp_path
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    locked = tmp_path / "results/closed"
+    locked.mkdir()
+    _locked(locked, 0o444)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", "results")
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["reason_code"]) == (0, "fresh_pass")
+
+
+@pytest.mark.parametrize(
+    "given",
+    [("results", "results/sub"), ("results/sub", "results")],
+    ids=["outer-first", "inner-first"],
+)
+def test_gate_names_each_problem_once_when_records_folders_overlap(
+    monkeypatch, capsys, tmp_path, given
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    sub = tmp_path / "results/sub"
+    (sub / "closed").mkdir(parents=True)
+    (tmp_path / "shared").mkdir()
+    (sub / "latest").symlink_to(tmp_path / "shared")
+    (sub / "gone.preflight.json").symlink_to("missing")
+    (tmp_path / "current").symlink_to(sub / "closed")
+    _locked(sub / "closed", 0)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", *given, "current")
+    finally:
+        (sub / "closed").chmod(0o700)
+
+    assert (code, report["reason_code"]) == (3, "record_error")
+    assert sorted(
+        item["path"] for item in report["records"] if item["verdict"] == "record_error"
+    ) == [
+        "results/sub/closed",
+        "results/sub/gone.preflight.json",
+        "results/sub/latest",
+    ]
+
+
+def test_gate_cannot_decide_on_a_link_to_a_file_it_may_not_reach(
+    monkeypatch, capsys, tmp_path
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    locked = tmp_path / "shared"
+    locked.mkdir()
+    (locked / "notes.txt").write_text("notes")
+    (tmp_path / "results/notes.txt").symlink_to(locked / "notes.txt")
+    _locked(locked, 0)
+    try:
+        code, report = _gate(monkeypatch, capsys, "--records", "results")
+    finally:
+        locked.chmod(0o700)
+
+    assert (code, report["reason_code"]) == (3, "record_error")
+    assert "results/notes.txt cannot be checked" in report["why"]
+
+
+def test_gate_asks_about_each_other_entry_of_a_records_folder_once(
+    monkeypatch, capsys, tmp_path
+):
+    _attest(monkeypatch, capsys, tmp_path)
+    names = [f"notes-{number}.txt" for number in range(50)]
+    for name in names:
+        (tmp_path / "results" / name).write_text("notes")
+    asked = []
+    lstat = os.lstat
+
+    def counted(path, *args, **kwargs):
+        asked.append(os.path.basename(path))
+        return lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", counted)
+
+    code, _ = _gate(monkeypatch, capsys, "--records", "results")
+
+    assert code == 0
+    assert sorted(name for name in asked if name in names) == sorted(names)
 
 
 def test_gate_ignores_a_link_to_a_file_that_is_not_a_record(

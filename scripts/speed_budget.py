@@ -192,7 +192,9 @@ def measure(
     first round only warms the bytecode and file caches.
     """
     bare, *others = _medians((BARE, *probes), runs, run)
-    return bare, {probe.name: value - bare for probe, value in zip(probes, others)}
+    return bare, {
+        probe.name: value - bare for probe, value in zip(probes, others, strict=False)
+    }
 
 
 def _medians(
@@ -200,7 +202,7 @@ def _medians(
 ) -> list[float]:
     """Each probe's median in ms, after a round that only warms the caches."""
     rounds = [[run(probe) for probe in probes] for _ in range(runs + 1)][1:]
-    return [statistics.median(column) * 1000 for column in zip(*rounds)]
+    return [statistics.median(column) * 1000 for column in zip(*rounds, strict=False)]
 
 
 def compare(

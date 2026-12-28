@@ -15,6 +15,7 @@ import pytest
 from llm_preflight import (
     catalog,
     client,
+    clock,
     env,
     github_actions,
     mcp,
@@ -381,7 +382,7 @@ def test_dry_run_plan_carries_the_same_retirement_report_as_the_cli(
             },
         },
     )
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
             {"prompt": "hi", "models": [{"provider": "openai", "model": "gpt-gone"}]}
@@ -555,7 +556,7 @@ def test_dry_run_plan_breach_sets_ok_false(tmp_path, cap, ok):
 
 def test_mcp_retirement_report_carries_valid_until(tmp_path, monkeypatch):
     provider, model = next(iter(retirements.PUBLIC_RETIREMENTS))
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
             {
@@ -605,7 +606,7 @@ def test_dry_run_plan_omits_a_next_command_whose_replacement_is_already_selected
             },
         },
     )
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
             {
@@ -1050,10 +1051,8 @@ def test_dry_run_plan_returns_the_cli_dry_run_plan_for_the_same_config(
 ):
     from llm_preflight import cli
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
-    )
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     config = tmp_path / "benchmark.json"
     config.write_text(
         json.dumps(
@@ -1181,7 +1180,7 @@ def _audit(workspace, arguments, meta=None):
 @pytest.fixture
 def audit_snapshot(monkeypatch):
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", AUDIT_TABLE)
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
 
 
 def test_audit_source_reports_a_retired_model_in_a_workspace_without_a_config(
@@ -1228,7 +1227,7 @@ def test_audit_source_tool_resolves_alias(tmp_path, monkeypatch):
         },
     }
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 10, 9))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "app.py").write_text('a = "claude-opus-4-1"\nb = "gpt-5"\n')
 
     result = _audit(tmp_path, {})["result"]
@@ -1250,9 +1249,7 @@ def test_audit_source_matches_the_cli_json_and_first_text_line(
 ):
     from llm_preflight import cli
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "app.py").write_text('a = "gpt-gone"\nb = "gpt-mystery"\n')
     (tmp_path / "models.yaml").write_text("model: gpt-new\n")
@@ -1523,9 +1520,7 @@ def test_audit_source_redacts_secret_like_paths_as_the_cli_json_does(
 ):
     from llm_preflight import cli
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 10, 9))
     (tmp_path / "sk-demo").mkdir()
     (tmp_path / "sk-demo" / "app.py").write_text('a = "gpt-gone"\n')
     monkeypatch.setattr(
@@ -1605,8 +1600,8 @@ def proof_workspace(tmp_path, monkeypatch, capsys):
         # The verifier's clock is the run's own date, so freshness never
         # depends on when the suite runs.
         ran = date.fromisoformat(json.loads(result.read_text())["timestamp"][:10])
-        monkeypatch.setattr("llm_preflight.retirements.today_utc", lambda: ran)
-        monkeypatch.setattr(retirements, "today_utc", lambda: ran)
+        monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: ran)
+        monkeypatch.setattr(clock, "today_utc", lambda: ran)
         assert _cli(monkeypatch, capsys, "attest", result)[0] == 0
     return tmp_path
 
@@ -2175,7 +2170,7 @@ def _migrate_rows(monkeypatch):
             ("openai", "new"): {**row, "status": "active"},
         },
     )
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 11, 5))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 11, 5))
 
 
 def _migrate_call(tmp_path, arguments):
@@ -2194,9 +2189,7 @@ def test_migrate_plan_tool_is_read_only_and_matches_cli(tmp_path, monkeypatch, c
     from llm_preflight import cli
 
     _migrate_rows(monkeypatch)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 5)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 5))
     config = tmp_path / "benchmark.json"
     config.write_text(
         json.dumps(
@@ -2566,9 +2559,7 @@ def test_validate_config_matches_doctor_for_models_without_inference_geo(
     tmp_path, monkeypatch, capsys, model
 ):
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 10, 9))
     config = _geo_config(
         tmp_path, [{"provider": "anthropic", "model": model}], request=GEO
     )
@@ -3362,7 +3353,7 @@ def test_audit_source_caps_unresolved(tmp_path, audit_snapshot):
 
 
 def test_mcp_caps_call_sites_and_reports_omitted(tmp_path, monkeypatch):
-    monkeypatch.setattr(retirements, "today_utc", lambda: date(2026, 12, 23))
+    monkeypatch.setattr(clock, "today_utc", lambda: date(2026, 12, 23))
     clean = "client.messages.create(model='claude-sonnet-5-6')\n" * 30
     breaking = "client.messages.create(model='claude-sonnet-5-6', temperature=0)\n"
     (tmp_path / "app.py").write_text(f"import anthropic\n{clean}{breaking}")
@@ -3551,6 +3542,31 @@ def test_mcp_gate_reports_an_unlistable_records_folder(proof_workspace):
     assert "locked cannot be checked" in content["why"]
 
 
+def test_mcp_gate_reports_a_folder_it_cannot_enter(proof_workspace):
+    locked = proof_workspace / "results" / "closed"
+    locked.mkdir()
+    (locked / "notes.txt").write_text("notes")
+    locked.chmod(0o444)
+    if os.access(locked, os.X_OK):
+        locked.chmod(0o700)
+        pytest.skip("directory permissions do not block reads here, as for root")
+    try:
+        response = _tool(
+            proof_workspace, "gate", {"repository": "acme/app", "records": ["results"]}
+        )
+    finally:
+        locked.chmod(0o700)
+
+    content = response["result"]["structuredContent"]
+    assert (content["decision"], content["reason_code"]) == (
+        "undecided",
+        "record_error",
+    )
+    assert (
+        "closed cannot be checked: it can be listed but not entered" in (content["why"])
+    )
+
+
 def test_mcp_dry_run_refuses_a_text_price(tmp_path):
     (tmp_path / "benchmark.json").write_text(
         '{"prompt":"ok","models":[{"provider":"openai_compatible",'
@@ -3597,6 +3613,26 @@ def test_mcp_dry_run_names_the_tier_setting(tmp_path):
     assert "request.provider_options.service_tier" in json.dumps(result)
 
 
+def test_dry_run_plan_has_no_cost_for_an_unpriced_cache_write(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "request": {
+                    "provider_options": {"cache_control": {"type": "ephemeral"}}
+                },
+                "models": [{"provider": "anthropic", "model": "claude-sonnet-5-5"}],
+            }
+        )
+    )
+
+    result = _tool(tmp_path, "dry_run_plan", {"config": "benchmark.json"})["result"]
+
+    plan = result["structuredContent"]
+    assert plan["estimated_cost_usd"] is None
+    assert plan["maximum_estimated_cost_usd"] is None
+
+
 # Paid approval on the newer protocol. Mock discovery makes the run count as
 # live, so these tests send no request to a provider.
 _ELICITING = {**META, "io.modelcontextprotocol/clientCapabilities": {"elicitation": {}}}
@@ -3631,7 +3667,7 @@ def _paid_call(workspace, state=None, answers=None, arguments=None):
 def discovery(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     found = {"provider": "mock", "model": "local", "response": "ok"}
-    monkeypatch.setattr(catalog, "discover_models", lambda source: [dict(found)])
+    monkeypatch.setattr(catalog, "discover_models", lambda source, *_: [dict(found)])
 
 
 @pytest.fixture
@@ -4304,7 +4340,7 @@ def sent(monkeypatch):
     steps = []
     found = {"provider": "mock", "model": "local", "response": "ok"}
 
-    def discover(source):
+    def discover(source, *_):
         steps.append("list")
         return [dict(found)]
 
@@ -5218,3 +5254,83 @@ def test_dry_run_plan_refuses_an_unusable_base_url(tmp_path, provider, base_url)
 
     assert response["result"]["isError"] is True
     assert UNUSABLE_REFUSAL in response["result"]["content"][0]["text"]
+
+
+_NOT_TEXT = (
+    "typed-decision and other non-text catalogue types are incompatible "
+    "with the text smoke adapter: openai:"
+)
+_NO_MODELS = "model discovery returned no models"
+_TEXT_ROW = {"provider": "openai", "model": "gpt-test"}
+_EMBEDDING_ROW = {"provider": "openai", "model": "embed", "catalog_type": "embedding"}
+
+
+@pytest.fixture
+def listed(monkeypatch):
+    """The rows discovery returns, and no client may be created for them."""
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    rows = []
+    monkeypatch.setattr(
+        catalog, "discover_models", lambda source, *_: [dict(row) for row in rows]
+    )
+    created = []
+    monkeypatch.setattr(runner, "create_client", lambda *args: created.append(args))
+    yield rows
+    assert created == []
+
+
+@pytest.mark.parametrize(
+    ("rows", "settings", "refusal"),
+    [
+        ([], {}, _NO_MODELS),
+        ([_EMBEDDING_ROW], {}, _NOT_TEXT + "embed"),
+        ([_TEXT_ROW, _EMBEDDING_ROW], {}, _NOT_TEXT + "embed"),
+        (
+            [],
+            {"models": [{"provider": "openai", "model": "jev-1"}], "discovery": []},
+            _NOT_TEXT + "jev-1",
+        ),
+    ],
+    ids=["no-models", "non-text", "mixed", "configured"],
+)
+def test_a_run_with_no_text_model_is_refused_before_the_question(
+    tmp_path, listed, rows, settings, refusal
+):
+    listed.extend(rows)
+    _paid_config(tmp_path, **settings)
+
+    reply = _paid_call(tmp_path)
+
+    assert reply["isError"] is True
+    assert reply["structuredContent"]["error"] == refusal
+    assert reply.get("resultType") != "input_required"
+    assert not (tmp_path / "results").exists()
+
+
+@pytest.mark.parametrize(
+    ("rows", "refusal"),
+    [([], _NO_MODELS), ([_EMBEDDING_ROW], _NOT_TEXT + "embed")],
+    ids=["no-models", "non-text"],
+)
+def test_confirmed_run_keeps_the_same_refusal(tmp_path, listed, rows, refusal):
+    listed.extend(rows)
+    _paid_config(tmp_path)
+
+    reply = _paid_call(tmp_path, arguments={"confirm_paid_run": True})
+
+    assert reply["isError"] is True
+    assert reply["structuredContent"]["error"] == refusal
+    assert not list((tmp_path / "results").glob("*.json"))
+
+
+def test_accepted_answer_is_refused_when_discovery_turns_empty(tmp_path, listed):
+    listed.append(_TEXT_ROW)
+    _paid_config(tmp_path)
+    question = _paid_call(tmp_path)
+    listed.clear()
+
+    reply = _paid_call(tmp_path, question["requestState"])
+
+    assert reply["isError"] is True
+    assert reply["structuredContent"]["error"] == _NO_MODELS
+    assert not (tmp_path / "results").exists()

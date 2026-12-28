@@ -16,12 +16,12 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
-from datetime import datetime, timezone
+from datetime import date
 from pathlib import Path
 from typing import Any
 
+from . import clock, reporting
 from . import decision as decisions
-from . import reporting
 from .catalog import (
     resolve_models,
 )
@@ -139,7 +139,10 @@ class RunControl:
         self,
         run_id: str | None = None,
         resolved: tuple[list[dict[str, Any]], list[dict[str, str]]] | None = None,
+        today: date | None = None,
     ):
+        # The one date the run is priced on.
+        self.today = today or clock.today_utc()
         self.run_id = run_id or str(uuid.uuid4())
         # Models and discovery notes the budget was checked against.
         self.resolved = resolved
@@ -669,6 +672,13 @@ def require_passing_contract(config: dict[str, Any]) -> None:
         )
 
 
+def require_text_models(models: list[dict[str, Any]]) -> None:
+    """Refuse a run with no model, or with one that does not generate text."""
+    if not models:
+        raise ValueError("model discovery returned no models")
+    assert_text_smoke_models(models)
+
+
 def run_benchmark(
     config: dict[str, Any],
     profile_selector: str | None = None,
@@ -721,19 +731,19 @@ def run_benchmark(
         resolved, discovery_notes = control.resolved
     else:
         discovery_notes = []
-        resolved = resolve_models(config, notes=discovery_notes)
-    pricing_resolution = resolve_pricing(resolved)
+        resolved = resolve_models(config, notes=discovery_notes, today=control.today)
+    pricing_resolution = resolve_pricing(resolved, {"today": control.today})
     models = pricing_resolution["models"]
-    if not models:
-        raise ValueError("model discovery returned no models")
     if config.get("require_current_pricing"):
-        coverage = pricing_coverage_report(models, require_current_pricing=True)
+        coverage = pricing_coverage_report(
+            models, control.today, require_current_pricing=True
+        )
         if not coverage["enforcement_ok"]:
             raise ValueError(
                 "pricing coverage is incomplete; run --pricing-check and resolve "
                 "unknown, undated, or stale model prices before a paid benchmark"
             )
-    assert_text_smoke_models(models)
+    require_text_models(models)
 
     request_total = (
         _profile_request_count(profiles, suite_repetitions) if profiles else repetitions
@@ -970,7 +980,7 @@ def _build_result(
     result = {
         "schema_version": 1,
         "run_id": control.run_id,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": clock.now_utc().isoformat(),
         "benchmark": benchmark_name(config),
         "prompt_name": config.get("prompt_name"),
         "prompt_sha256": hashlib.sha256(
@@ -1000,10 +1010,13 @@ def _build_result(
         ),
         "pricing_warnings": pricing_freshness_report(
             models,
+            control.today,
             enforce_override_freshness=bool(config.get("require_current_pricing")),
         )["warnings"],
         "pricing_coverage": pricing_coverage_report(
-            models, require_current_pricing=bool(config.get("require_current_pricing"))
+            models,
+            control.today,
+            require_current_pricing=bool(config.get("require_current_pricing")),
         ),
         "configuration_warnings": [
             *preset_warnings(config, models),
@@ -1121,6 +1134,7 @@ def paid_run(
     profile_selector: str | None = None,
     selection: Mapping[str, Any] | None = None,
     resolved: tuple[list[dict[str, Any]], list[dict[str, str]]] | None = None,
+    today: date | None = None,
 ) -> tuple[dict[str, Any], Path | None]:
     """The one way to a paid run: check the budget, lock, run and save.
 
@@ -1132,19 +1146,20 @@ def paid_run(
     from . import plan as planning
 
     require_supported_providers(config)
+    today = today or clock.today_utc()
     if resolved is None:
         notes: list[dict[str, str]] = []
-        resolved = (resolve_models(config, notes=notes), notes)
+        resolved = (resolve_models(config, notes=notes, today=today), notes)
     planning.check_budget(
-        planning.config_with_profiles(config, profile_selector), resolved[0]
+        planning.config_with_profiles(config, profile_selector), resolved[0], today
     )
-    control = RunControl(resolved=resolved)
+    control = RunControl(resolved=resolved, today=today)
     path = None
     with benchmark_run_lock(output_dir, create=save):
         partial = None
         if save:
             stem = _file_stem(
-                datetime.now(timezone.utc).isoformat(),
+                clock.now_utc().isoformat(),
                 benchmark_name(config),
                 control.run_id,
             )

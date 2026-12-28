@@ -6,8 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .. import reporting
-from .. import retirements as retirement_data
+from .. import clock, reporting
 from ..attestation import DEFAULT_MAX_AGE_DAYS, load_record, verify_record
 from . import common
 
@@ -38,7 +37,7 @@ def verify_main(argv: list[str]) -> None:
     report = verify_record(
         load_record(args.record),
         args.record,
-        retirement_data.today_utc(),
+        clock.today_utc(),
         args.max_age_days,
     )
     exit_code = _verify_exit_code(report)

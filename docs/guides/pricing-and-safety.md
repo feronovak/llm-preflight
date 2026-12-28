@@ -111,7 +111,10 @@ tools, so this figure does not come from them:
   read 2026-12-26). We found no figure for the others, so one can add more.
 
 Some settings leave both figures unknown, and a run with
-`max_estimated_cost_usd` is then refused:
+`max_estimated_cost_usd` is then refused. Gemini 4 models, `gemini-helium`
+included, are the exception for two of them: they refuse an output limit of zero
+or less, or above 65,536, and `cachedContent` before any request, with or
+without a cost limit.
 
 - an output limit of zero or less, or above 2^53 (`null` or text is refused
   when the config loads);
@@ -128,8 +131,9 @@ Some settings leave both figures unknown, and a run with
 - `request.input_images`;
 - a service tier other than standard: `service_tier`, `serviceTier` or `speed`
   in `request.provider_options` with a value other than `null`, `auto`,
-  `default`, `standard`, `standard_only` or `unspecified`. A cheaper tier such
-  as `flex` counts too. The results of such a run report no cost either. If the
+  `default`, `standard`, `standard_only` or `unspecified` (on an OpenRouter
+  model, `service_tier` counts as standard only when `null` or `default`). A
+  cheaper tier such as `flex` counts too. The results of such a run report no cost either. If the
   model's own prices are those of that tier, name it in
   `pricing_metadata.service_tier`, for example `"priority"`, and the cost is
   known;
@@ -139,9 +143,15 @@ Some settings leave both figures unknown, and a run with
   `pricing_metadata.service_tier` to `"priority"` and the cost is known.
   Sending `service_tier: "default"` does not lift this: the cost stays unknown,
   with standard or priority prices;
+- a [tier endpoint](#openrouter-tiers) in `provider.order` or `provider.only` of
+  `request.provider_options` on an OpenRouter model;
 - a model whose `pricing_metadata.service_tier` names a tier other than
-  standard, when the request does not send that tier. A `:nitro` suffix counts as
-  asking for `priority`.
+  standard, when the request does not send that tier or, on an OpenRouter model,
+  name [only endpoints of that tier](#openrouter-tiers). A `:nitro` suffix
+  counts as asking for `priority`;
+- an OpenRouter model ID with `@preset/`, such as `vendor/model@preset/x` or
+  `@preset/x`. The preset's `provider` settings can name a tier endpoint. No
+  price or `pricing_metadata.service_tier` makes this cost known.
 
 An OpenRouter model here is one on `provider: openrouter`, or with a `base_url`
 on `openrouter.ai` or one of its subdomains. A suffix counts in any letter case.
@@ -164,6 +174,48 @@ It also counts one completion per request: `n`, `best_of` and Gemini's
 `generationConfig.candidateCount` cannot ask for more, and
 `generationConfig.candidate_count` is refused.
 
+## OpenRouter tiers
+
+OpenRouter can serve a request that names no tier from a priority or `flex`
+endpoint. `service_tier: "default"` keeps both out. So on an OpenRouter model, llm-preflight adds `service_tier: "default"` to the
+request body when `service_tier` is absent or `null`, `serviceTier` and `speed`
+are absent or standard, and there is no `:nitro` suffix or tier endpoint. Your
+config, the plan and the fingerprints do not change.
+
+A check therefore does not reach priority or `flex` endpoints that your
+application may reach. This includes a `:floor` model, which admits `flex`
+endpoints when no tier is sent, and an open-weight model with two or more
+providers and no suffix. Such a check uses standard endpoints, which can cost
+more than `flex` ones. To test `flex`, set `service_tier: "flex"` in
+`request.provider_options`, set the model's prices to the `flex` rates and name
+them with `pricing_metadata.service_tier: "flex"`. Do the same with `priority`
+to test priority endpoints.
+
+Of the `service_tier` values, only `default` is documented to keep priority
+and `flex` endpoints out. `auto`, `standard`, `standard_only` and `unspecified` are sent as
+you wrote them, and the cost is unknown.
+
+A tier endpoint is an entry of `provider.order` or `provider.only` with a `/`
+whose last part, in any letter case, is `priority`, `fast`, `turbo`,
+`highspeed`, `prime`, `flex` or `ultrafast`, such as `fireworks/fast` (endings
+read from OpenRouter's endpoint list on 2026-12-27; an ending added later is
+priced as standard). A bare provider name, a region or a quantization is not
+one. Three endpoints listed then end in `turbo` or `fast` but report no tier
+(`deepinfra/turbo` on two models and `wafer/fast`); they count as tier endpoints
+too.
+
+Such an endpoint makes the cost unknown, also with `service_tier: "default"`.
+If your prices are for that tier, name it in `pricing_metadata.service_tier`.
+The cost is then known when every entry in both lists is an endpoint of that
+tier, and any `service_tier`, `serviceTier`, `speed` or `:nitro` suffix matches
+it. `priority`, `fast`, `turbo`, `highspeed` and `prime` endpoints count as one
+tier. A `flex` price with `order` and no `only` also needs
+`allow_fallbacks: false`, because the fallback costs more.
+
+A model ID with `@preset/`, in any letter case, has an unknown cost: the preset
+is kept at OpenRouter, and its `provider` settings can name such an endpoint.
+The request is still sent when no cost limit is set.
+
 ## Pricing confidence
 
 OpenRouter pricing comes from its live catalog and is labelled `openrouter
@@ -178,9 +230,18 @@ the reported cost of a longer prompt use the listed rate. A long cached prompt i
 priced at that input rate, not at a `cached_input_cost_per_million` of your own,
 and written cache tokens above the size cost at least that input rate, also where
 your own `cache_write_input_cost_per_million` is lower.
-A listing whose conditions cannot be read gets no price. Prices for hours of the
-day are not applied: the price listed when the catalog is read is used.
-`pricing_metadata.prompt_sizes` `"all"` says these prices were read. A price
+A listing whose conditions cannot be read gets no price.
+
+Some OpenRouter models charge more at some hours of the day, and the listing's
+own price is the one in force when it is read. The catalog, `pricing-refresh` and
+a live catalog price use the dearest listed rate of each kind (input, output,
+cache write) for every hour and above every prompt size, so the estimate, the
+maximum and the reported cost can be above the bill in cheaper hours. Such a model
+always has `pricing_tiers`, and a cached prompt is priced at the input rate. It
+gets no price when its hour entries do not add up to one week, or an entry cannot
+be read, leaves out a price another states, or adds a request fee.
+`pricing_metadata.prompt_sizes` `"all"` says the prices by prompt size and hour
+were read. A price
 labelled `live catalog` or `openrouter routed` without it and without
 `pricing_tiers`, such as one saved by an earlier version, has an unknown cost
 above 32,000 input tokens, the smallest size listed: a run with a cost limit is
@@ -189,12 +250,88 @@ refused, one without a limit ends `inconclusive`, and `--pricing-check` warns
 replaces or removes `pricing_tiers` together with the rates, tiers you added by
 hand too, unless the price's `pricing_metadata.source` is `user override`.
 
+A price saved without that marker for `minimax/minimax-m3.1-flash`,
+`deepseek/deepseek-v4.1-flash-1214` or `~deepseek/deepseek-flash-latest`, which
+were priced by hour on 2026-12-27, may be the cheap one. Its cost is unknown at
+every prompt size: a run with a cost limit is refused, one without a limit ends
+`inconclusive`, and `--pricing-check` warns (`hours_unread`). `pricing-refresh
+CONFIG --write` reads it again. For a model that becomes priced by hour later, a
+price saved by an earlier version cannot be recognised: refresh it.
+
+Some OpenRouter models charge more for writing to the cache than for input
+(`input_cache_write` in the listing). When any listed write price, at any prompt
+size, is above its input price, the model and each of its `pricing_tiers` carry
+`cache_write_input_cost_per_million`, the listed rate and never below input, so
+the maximum and the reported cost of written tokens use it. A listing whose write
+price cannot be read gets no price. `pricing-refresh CONFIG --write` replaces a
+saved write rate with the listed one, one you added by hand too, unless the
+price is `user override`; where none dearer is listed, the saved rate stays, raised
+to the new input price if it is below it.
+
+For a `google/gemini-` model the listed write price is the cache storage price
+alone: [OpenRouter charges](https://openrouter.ai/docs/guides/best-practices/prompt-caching)
+a write as input plus storage. Its `cache_write_input_cost_per_million` is the
+input rate plus the listed one, at every prompt size, and counts for every
+request, also one without `cache_control`. A model that lists no write price, or
+a price of 0, gets no write rate from it.
+
+A price labelled `live catalog` or `openrouter routed` for an `openai`,
+`anthropic`, `qwen` or `google/gemini-` model, with no write rate and without
+`pricing_metadata.prompt_sizes` `"all"`, does not say what cache writes cost.
+The cost before a run is unknown at any size: a run with a cost limit is refused
+and `--pricing-check` warns (`cache_writes_unread`). A reply that reports no
+written tokens is still priced. `pricing-refresh CONFIG --write` reads the price
+again. The same holds for a `google/gemini-` price with one of these labels
+whose write rate is below its input rate, such as the listed storage price added
+by hand: its written tokens also have no known cost.
+
+A write rate from a catalog, a bundled row or an overlay row is for the default
+cache lifetime. One you add to a bundled or overlay row that states none is yours
+and is trusted. A request can ask for a longer one: a `ttl` in `cache_control`,
+`prompt_cache_options` or `prompt_cache_breakpoint`, in
+`request.provider_options` or in a part of a `system_prompt` list, or
+`prompt_cache_retention`, with a value other than `5m`, `30m` or `null`. On a
+`google/gemini-` model, a `ttl` of `30m` in `cache_control` is a longer one too:
+only `5m` or `null` is the default there. On a
+model whose price states a write rate, and on any `google/gemini-` model with a
+catalog price, the cost of such a request is unknown: a
+run with a cost limit is refused, and without one a run whose requests write, or
+do not report what they wrote, ends `inconclusive`. A `user override` price is
+trusted, so state in it the write rate for the lifetime you use.
+
 The refresh cannot help when your `discovery` filter leaves the model out, when
 OpenRouter no longer lists it, or when a route other than OpenRouter carries one
 of these labels. Then check the price and set `pricing_metadata.source` to
 `user override`, or add `pricing_tiers`. A `--replay` takes its prices from the
 saved result, so refreshing the config does not change them: run the refreshed
 config again instead.
+
+Some providers bill a cache write above the input rate. Where a bundled or
+overlay price states no write rate for one of these models, a request that
+writes to the cache has an unknown cost at any lifetime:
+
+| Model | The request writes when it has |
+|---|---|
+| Anthropic (`anthropic`, or an overlay row behind `openrouter` or `bedrock`) | a mark: a `cache_control` with `type: "ephemeral"` or a `ttl`; behind `openrouter` also a `prompt_cache_breakpoint` |
+| Qwen (`qwen`, or an overlay row behind `openrouter`) | a mark outside `tools`, where Alibaba ignores it; a `prompt_cache_breakpoint`; a `prompt_cache_options` with `mode: "implicit"`; with `adapter: openai_responses`, a `prompt_cache_options` without a `mode` (also an empty one) or the model header `x-dashscope-session-cache: enable` |
+| `google/gemini-` behind `openrouter` (overlay row) | a mark or a `prompt_cache_breakpoint` |
+| OpenAI GPT-5.6 and later (overlay row, direct or behind `openrouter`) | no setting: it writes unless `prompt_cache_options` has `mode: "explicit"` and nothing sets a breakpoint (a `prompt_cache_breakpoint`; behind `openrouter` also a mark) |
+
+A mark counts in `request.provider_options` or in a `system_prompt` part, a
+breakpoint in a `system_prompt` part. A run with a cost limit is then refused.
+Without one it runs and the dry run shows no estimate or maximum. A run that
+reports written tokens ends `inconclusive`, except on older Qwen models, such as
+`qwen3.8-max`, on `openai_responses` with the session-cache header: they report
+written tokens in a field that is not read yet, so those are priced as input.
+
+To keep a known cost, keep the request from writing, or give the model its own
+`input_cost_per_million`, `output_cost_per_million` and
+`cache_write_input_cost_per_million` for the lifetime used, with
+`pricing_tiers` where the price has sizes. The direct OpenAI
+`openai_responses` route does not take `prompt_cache_options`, so only your own
+price keeps it known. `init` writes a starter without that setting, so for such
+an overlay row its own cost limit refuses the starter until you add one of the
+two.
 
 Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`

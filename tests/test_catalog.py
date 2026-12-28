@@ -339,7 +339,7 @@ def test_discovery_refuses_a_response_that_cannot_be_decoded(error, monkeypatch)
 
     monkeypatch.setattr("llm_preflight.catalog._get_json", fail)
 
-    with pytest.raises(ValueError, match="^openai catalog listing is malformed"):
+    with pytest.raises(ValueError, match=r"^openai catalog listing is malformed"):
         discover_models({"provider": "openai", "limit": 1, "api_key_env": None})
 
 
@@ -362,7 +362,7 @@ def test_discovery_does_not_blame_the_listing_for_a_header_it_cannot_send(
     monkeypatch.setattr("llm_preflight.catalog.require_http_url", lambda url: None)
     monkeypatch.setattr("llm_preflight.catalog.open_public_url", fail)
 
-    with pytest.raises(ValueError, match="^discovery request cannot be sent"):
+    with pytest.raises(ValueError, match=r"^discovery request cannot be sent"):
         discover_models(
             {
                 "provider": "openai",
@@ -459,7 +459,7 @@ def test_resolve_deduplicates_explicit_and_discovered(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [{"provider": "openai", "model": "same"}],
+        lambda source, *_: [{"provider": "openai", "model": "same"}],
     )
     models = resolve_models(
         {
@@ -503,7 +503,7 @@ def test_resolve_models_keeps_entries_with_distinct_names():
 def test_resolve_models_refuses_entries_sharing_provider_model_and_name(
     monkeypatch, entries
 ):
-    def fail_discovery(source):
+    def fail_discovery(source, *_):
         raise AssertionError("discovery must not run before the refusal")
 
     monkeypatch.setattr("llm_preflight.catalog.discover_models", fail_discovery)
@@ -531,7 +531,7 @@ def test_discovery_row_repeating_a_config_row_is_skipped_with_a_warning(monkeypa
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [{"provider": "openai", "model": "same"}],
+        lambda source, *_: [{"provider": "openai", "model": "same"}],
     )
     notes = []
 
@@ -554,7 +554,7 @@ def test_two_discovery_sources_returning_one_model_warn_once(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [{"provider": "openai", "model": "same"}],
+        lambda source, *_: [{"provider": "openai", "model": "same"}],
     )
     notes = []
 
@@ -1355,8 +1355,8 @@ def test_pricing_check_fails_for_a_model_with_a_request_fee(
     assert json.loads(capsys.readouterr().out)["summary"]["unknown"] == unknown
 
 
-def _openrouter_priced(monkeypatch, pricing):
-    payload = {"data": [{"id": "vendor/long", "pricing": pricing}]}
+def _openrouter_priced(monkeypatch, pricing, model_id="vendor/long"):
+    payload = {"data": [{"id": model_id, "pricing": pricing}]}
     monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: payload)
     (model,) = discover_models({"provider": "openrouter", "limit": 1})
@@ -1431,14 +1431,161 @@ def test_openrouter_unreadable_size_price_is_unknown(overrides, monkeypatch):
     assert "pricing_tiers" not in model
 
 
-def test_openrouter_time_priced_model_is_priced_as_before(monkeypatch):
-    hours = {"utc_start": "15:00", "utc_end": "01:00", "utc_days": [1], **_DEARER}
+_WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday"]
+_WEEKEND = ["saturday", "sunday"]
 
-    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": [hours]})
 
-    assert model["input_cost_per_million"] == 1
-    assert model["output_cost_per_million"] == 2
+def _window(start, end, prices, days=None):
+    listed = {"utc_start": start, "utc_end": end, **prices}
+    return listed if days is None else {"utc_days": days, **listed}
+
+
+def _hourly(now, *overrides):
+    """A listing read while `now` is the price in effect."""
+    return {**now, "overrides": list(overrides)}
+
+
+_DEAR_INPUT = {"prompt": "0.000003", "completion": "0.000002"}
+_DEAR_OUTPUT = {"prompt": "0.000001", "completion": "0.000004"}
+
+
+@pytest.mark.parametrize(
+    "now", [_BASE_PRICES, _DEAR_INPUT, _DEAR_OUTPUT], ids=["cheap", "input", "output"]
+)
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        [
+            _window(100, 400, _DEAR_INPUT),
+            _window(400, 600, _DEAR_OUTPUT),
+            _window(600, 100, _BASE_PRICES),
+        ],
+        [
+            {"utc_days": _WEEKEND, **_BASE_PRICES},
+            _window(0, 100, _DEAR_INPUT, _WEEKDAYS),
+            _window(100, 1030, _DEAR_OUTPUT, _WEEKDAYS),
+            _window(1030, 0, _BASE_PRICES, _WEEKDAYS),
+        ],
+    ],
+    ids=["over-midnight", "weekdays"],
+)
+def test_openrouter_hour_prices_use_the_dearest_rate(now, overrides, monkeypatch):
+    model = _openrouter_priced(monkeypatch, _hourly(now, *overrides))
+
+    assert model["input_cost_per_million"] == pytest.approx(3)
+    assert model["output_cost_per_million"] == pytest.approx(4)
+    assert model["pricing_tiers"] == [
+        pytest.approx(_tier(None, 3, 4, cached_input_cost_per_million=3))
+    ]
+    assert model["pricing_metadata"]["prompt_sizes"] == "all"
+
+
+@pytest.mark.parametrize(
+    ("model_id", "written"),
+    [("anthropic/long", 5), ("google/gemini-x", 3 + 5)],
+    ids=["replaces-input", "storage-only"],
+)
+def test_openrouter_hour_prices_cover_cache_writes(model_id, written, monkeypatch):
+    cheap = {**_BASE_PRICES, "input_cache_write": "0.000002"}
+    dear = {**_DEARER, "input_cache_write": "0.000005"}
+    listing = _hourly(cheap, _window(0, 1200, cheap), _window(1200, 0, dear))
+
+    model = _openrouter_priced(monkeypatch, listing, model_id)
+
+    assert model["cache_write_input_cost_per_million"] == pytest.approx(written)
+    (tier,) = model["pricing_tiers"]
+    assert tier["cache_write_input_cost_per_million"] == pytest.approx(written)
+
+
+def test_openrouter_hour_and_size_prices_combine(monkeypatch):
+    # The long prompt's own input price is below the dearest hour's.
+    listing = _hourly(
+        _BASE_PRICES,
+        _window(0, 1200, _BASE_PRICES),
+        _window(1200, 0, _DEARER),
+        {"min_prompt_tokens": 100, "completion": "0.000008"},
+        {"min_prompt_tokens": 200, "prompt": "0.000002"},
+    )
+
+    model = _openrouter_priced(monkeypatch, listing)
+
+    assert model["pricing_tiers"] == [
+        pytest.approx(tier)
+        for tier in (
+            _tier(100, 3, 4, cached_input_cost_per_million=3),
+            _tier(200, 3, 8, cached_input_cost_per_million=3),
+            _tier(None, 3, 4, cached_input_cost_per_million=3),
+        )
+    ]
+
+
+_FIRST_HALF = _window(0, 1200, _BASE_PRICES)
+_SECOND_HALF = _window(1200, 0, _DEARER)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        [_SECOND_HALF],
+        [_FIRST_HALF, _SECOND_HALF, _window(0, 100, _DEARER)],
+        [_window("00:00", "12:00", _BASE_PRICES), _SECOND_HALF],
+        [_window(0, 1160, _BASE_PRICES), _window(1160, 0, _DEARER)],
+        [_window(0, 2500, _BASE_PRICES), _SECOND_HALF],
+        [_window(0.0, 1200, _BASE_PRICES), _SECOND_HALF],
+        [{"utc_start": 0, **_BASE_PRICES}],
+        [{"utc_end": 0, **_BASE_PRICES}],
+        [{"utc_days": [*_WEEKDAYS, *_WEEKEND, "holiday"], **_BASE_PRICES}],
+        [{"utc_days": [1, 2, 3, 4, 5, 6, 7], **_BASE_PRICES}],
+        [{"utc_days": [["monday"]], **_BASE_PRICES}],
+        [{"utc_days": "monday", **_BASE_PRICES}],
+        [_window(0, 1200, {"prompt": "0.000001"}), _SECOND_HALF],
+        [_window(0, 1200, {**_BASE_PRICES, "prompt": "-1"}), _SECOND_HALF],
+        [_window(0, 1200, {**_BASE_PRICES, "completion": None}), _SECOND_HALF],
+        [
+            _window(0, 1200, {**_BASE_PRICES, "request": "0"}),
+            _window(1200, 0, {**_DEARER, "request": "0"}),
+        ],
+        [{"min_prompt_tokens": 10, **_SECOND_HALF}, _FIRST_HALF, _SECOND_HALF],
+    ],
+    ids=[
+        "gap",
+        "more-than-a-week",
+        "text-clock",
+        "minutes-over-59",
+        "after-midnight",
+        "fraction",
+        "start-only",
+        "end-only",
+        "unknown-day",
+        "numbered-days",
+        "nested-day",
+        "days-not-a-list",
+        "missing-price",
+        "negative-price",
+        "null-price",
+        "request-fee-the-listing-lacks",
+        "hour-and-size",
+    ],
+)
+def test_openrouter_unreadable_hour_price_is_unknown(overrides, monkeypatch):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": overrides})
+
+    assert "input_cost_per_million" not in model
+    assert "output_cost_per_million" not in model
     assert "pricing_tiers" not in model
+
+
+def test_openrouter_request_fee_in_one_hour_is_unknown(monkeypatch):
+    free = {**_BASE_PRICES, "request": "0"}
+    listing = _hourly(
+        free,
+        _window(0, 1200, free),
+        _window(1200, 0, {**free, "request": "0.01"}),
+    )
+
+    model = _openrouter_priced(monkeypatch, listing)
+
+    assert "input_cost_per_million" not in model
 
 
 @pytest.mark.parametrize(
@@ -1458,3 +1605,155 @@ def test_openrouter_model_without_size_prices_is_unchanged(pricing, rates, monke
         model.get("input_cost_per_million"),
         model.get("output_cost_per_million"),
     ) == rates
+
+
+_WRITE = "cache_write_input_cost_per_million"
+
+
+@pytest.mark.parametrize(
+    ("pricing", "base", "tiers"),
+    [
+        ({"input_cache_write": "0.00000125"}, 1.25, []),
+        (
+            {
+                "input_cache_write": "0.00000125",
+                "overrides": [
+                    {
+                        "min_prompt_tokens": 100,
+                        "input_cache_write": "0.000005",
+                        **_DEARER,
+                    }
+                ],
+            },
+            1.25,
+            [1.25, 5],
+        ),
+        # A size entry without a write price keeps the base one, never below input.
+        (
+            {
+                "input_cache_write": "0.00000125",
+                "overrides": [{"min_prompt_tokens": 100, **_DEARER}],
+            },
+            1.25,
+            [1.25, 3],
+        ),
+    ],
+    ids=["base-only", "with-sizes", "size-without-write-price"],
+)
+def test_openrouter_dearer_write_rate_is_read(pricing, base, tiers, monkeypatch):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, **pricing})
+
+    assert model[_WRITE] == pytest.approx(base)
+    assert [tier[_WRITE] for tier in model.get("pricing_tiers", [])] == pytest.approx(
+        tiers
+    )
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        {"input_cache_write": "0.000001"},
+        {"input_cache_write": "0.0000001"},
+        {"input_cache_write": None},
+        {},
+    ],
+    ids=["equal", "lower", "null", "absent"],
+)
+def test_openrouter_write_rate_not_above_input_adds_no_key(written, monkeypatch):
+    sizes = [{"min_prompt_tokens": 100, **_DEARER}]
+    model = _openrouter_priced(
+        monkeypatch, {**_BASE_PRICES, **written, "overrides": sizes}
+    )
+
+    assert model["input_cost_per_million"] == 1
+    assert _WRITE not in model
+    assert not any(_WRITE in tier for tier in model["pricing_tiers"])
+
+
+@pytest.mark.parametrize("model_id", ["google/gemini-x", "~google/gemini-x-latest"])
+@pytest.mark.parametrize(
+    ("pricing", "base", "tiers"),
+    [
+        ({"input_cache_write": "0.000000375"}, 1.375, []),
+        # Storage can cost more than input on a cheap model.
+        ({"input_cache_write": "0.000005"}, 6, []),
+        (
+            {
+                "input_cache_write": "0.000000375",
+                "overrides": [{"min_prompt_tokens": 100, **_DEARER}],
+            },
+            1.375,
+            [1.375, 3.375],
+        ),
+        (
+            {
+                "input_cache_write": "0.000000375",
+                "overrides": [
+                    {
+                        "min_prompt_tokens": 100,
+                        "input_cache_write": "0.000001",
+                        **_DEARER,
+                    }
+                ],
+            },
+            1.375,
+            [1.375, 4],
+        ),
+    ],
+    ids=["base", "above-input", "with-size", "size-with-write-price"],
+)
+def test_openrouter_gemini_write_rate_adds_input(
+    model_id, pricing, base, tiers, monkeypatch
+):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, **pricing}, model_id)
+
+    assert model[_WRITE] == pytest.approx(base)
+    assert [tier[_WRITE] for tier in model.get("pricing_tiers", [])] == pytest.approx(
+        tiers
+    )
+
+
+@pytest.mark.parametrize(
+    "written",
+    [{"input_cache_write": "0"}, {"input_cache_write": None}, {}],
+    ids=["zero", "null", "absent"],
+)
+def test_openrouter_gemini_without_a_write_price_adds_no_key(written, monkeypatch):
+    sizes = [{"min_prompt_tokens": 100, **_DEARER}]
+    model = _openrouter_priced(
+        monkeypatch,
+        {**_BASE_PRICES, **written, "overrides": sizes},
+        "google/gemini-x",
+    )
+
+    assert _WRITE not in model
+    assert not any(_WRITE in tier for tier in model["pricing_tiers"])
+
+
+@pytest.mark.parametrize("model_id", ["google/gemma-x", "google/lyria-x", "vendor/x"])
+def test_openrouter_write_rate_below_input_is_unchanged_for_others(
+    model_id, monkeypatch
+):
+    model = _openrouter_priced(
+        monkeypatch,
+        {**_BASE_PRICES, "input_cache_write": "0.000000375"},
+        model_id,
+    )
+
+    assert _WRITE not in model
+
+
+@pytest.mark.parametrize("price", ["free", "-1", "NaN"])
+@pytest.mark.parametrize("at_size", [False, True], ids=["base", "size"])
+def test_openrouter_unreadable_write_rate_gives_no_price(price, at_size, monkeypatch):
+    entry = {"input_cache_write": price}
+    if at_size:
+        # With a base write price, the entry's is a price and not a condition.
+        sizes = [{"min_prompt_tokens": 100, **entry}]
+        entry = {"input_cache_write": "0.000001", "overrides": sizes}
+
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, **entry})
+
+    assert "input_cost_per_million" not in model
+    assert "output_cost_per_million" not in model
+    assert "pricing_tiers" not in model

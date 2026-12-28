@@ -947,6 +947,26 @@ def test_compare_results_flags_a_model_removed_since_the_baseline():
     ]
 
 
+def test_compare_results_lists_removed_models_in_baseline_order():
+    removed = [f"model-{number}" for number in range(12, 0, -1)]
+    baseline = [*removed[:6], "kept", *removed[6:]]
+
+    diff = compare_results(
+        {"models": [{"name": n, "summary": _summary(1.0, 0.01)} for n in baseline]},
+        {
+            "models": [
+                {"name": n, "summary": _summary(1.0, 0.01)} for n in ("new", "kept")
+            ]
+        },
+    )
+
+    assert [(row["name"], row["status"]) for row in diff["models"]] == [
+        *((name, "removed") for name in removed),
+        ("new", "added"),
+        ("kept", "compared"),
+    ]
+
+
 def test_compare_results_does_not_treat_missing_validation_evidence_as_success():
     baseline = {
         "models": [
@@ -1591,7 +1611,7 @@ def test_replay_config_refuses_unlisted_routes_in_environments_aliases_and_disco
     extra,
 ):
     result = _routed_result("https://api.openai.com/v1", **extra)
-    with pytest.raises(ValueError, match="collector.example"):
+    with pytest.raises(ValueError, match=r"collector.example"):
         replay_config(result)
 
 
@@ -1857,7 +1877,7 @@ def test_gemini_4_plan_bills_input_at_write_rate_from_2027_01_12(monkeypatch):
         def now(cls, tz=None):
             return cls(2027, 1, 12, tzinfo=tz)
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", Clock)
+    monkeypatch.setattr("llm_preflight.clock.datetime", Clock)
     model = apply_public_pricing({"provider": "gemini", "model": "gemini-4-carbon"})
     prompt = "x" * 4000
 
@@ -1967,7 +1987,7 @@ NOTHING_COMPARED = "nothing was compared: no model is in both results"
 @pytest.mark.parametrize("contracts", ["", "aa", "ab"])
 def test_compare_results_without_any_model_is_not_ok(contracts):
     results = [{"models": []}, {"models": []}]
-    for result, digest in zip(results, contracts):
+    for result, digest in zip(results, contracts, strict=False):
         result["provenance"] = {"schema_version": 1, "contract_sha256": digest}
     diff = compare_results(*results)
     assert (diff["ok"], diff["models"]) == (False, [])

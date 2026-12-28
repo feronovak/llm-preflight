@@ -122,7 +122,7 @@ def test_meta_sends_max_completion_tokens(monkeypatch):
 )
 def test_meta_rejects_unsupported_request_options(provider_options):
     model = {"provider": "meta", "model": "muse-spark-1.3"}
-    with pytest.raises(ValueError, match="meta|hosted retrieval"):
+    with pytest.raises(ValueError, match=r"meta|hosted retrieval"):
         validate_native_request_options(
             model, {"provider_options": {"meta": provider_options}}
         )
@@ -230,7 +230,7 @@ def test_meta_ember_1_1_is_never_free(monkeypatch, day):
         def now(cls, tz=None):
             return cls(2026, 12, day, tzinfo=tz)
 
-    monkeypatch.setattr("llm_preflight.pricing.datetime", FixedDatetime)
+    monkeypatch.setattr("llm_preflight.clock.datetime", FixedDatetime)
     priced = apply_public_pricing({"provider": "meta", "model": "muse-ember-1.1"})
     assert (
         priced["input_cost_per_million"],

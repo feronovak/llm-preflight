@@ -30,38 +30,40 @@ SCHEMA_TYPES = {"object", "array", "string", "number", "integer", "boolean"}
 _REASON_RESPONSE_CHARS = 80
 
 
-def validation_evaluator(validation: dict[str, Any] | None) -> dict[str, Any]:
-    """Translate the public validation configuration to the profile evaluator.
+# The rules after `numeric_answer`, in the order they run: the validation key,
+# also the evaluator type, and the evaluator field that takes its value.
+_VALUE_RULES = (
+    ("max_chars", "maximum"),
+    ("regex", "regex"),
+    ("contains", "contains"),
+    ("exact", "expected"),
+    ("golden", "expected"),
+)
 
-    A null `validation` is not set. It stays in the config, so the contract
-    fingerprint of a config that holds one does not change.
-    """
-    validation = validation or {}
+
+def _json_evaluators(validation: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rules that parse the response; `allow_fenced_json` applies to each."""
     evaluators: list[dict[str, Any]] = []
     if "json_schema" in validation:
-        evaluator = {"type": "json_schema", "schema": validation["json_schema"]}
-        if "allow_fenced_json" in validation:
-            evaluator["allow_fenced_json"] = validation["allow_fenced_json"]
-        evaluators.append(evaluator)
-    for key, evaluator_type in (
-        ("json_object", "json_object"),
-        ("json_array", "json_array"),
-    ):
-        if validation.get(key):
-            evaluator = {"type": evaluator_type}
-            if "allow_fenced_json" in validation:
-                evaluator["allow_fenced_json"] = validation["allow_fenced_json"]
-            evaluators.append(evaluator)
+        evaluators.append({"type": "json_schema", "schema": validation["json_schema"]})
+    evaluators.extend(
+        {"type": key} for key in ("json_object", "json_array") if validation.get(key)
+    )
     if "exact_count" in validation:
-        evaluator = {"type": "exact_count", "expected": validation["exact_count"]}
-        if "allow_fenced_json" in validation:
-            evaluator["allow_fenced_json"] = validation["allow_fenced_json"]
-        evaluators.append(evaluator)
+        evaluators.append(
+            {"type": "exact_count", "expected": validation["exact_count"]}
+        )
     if "json_set" in validation:
-        evaluator = {"type": "json_set", **validation["json_set"]}
-        if "allow_fenced_json" in validation:
+        evaluators.append({"type": "json_set", **validation["json_set"]})
+    if "allow_fenced_json" in validation:
+        for evaluator in evaluators:
             evaluator["allow_fenced_json"] = validation["allow_fenced_json"]
-        evaluators.append(evaluator)
+    return evaluators
+
+
+def _text_evaluators(validation: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rules that read the response as text."""
+    evaluators: list[dict[str, Any]] = []
     if validation.get("no_markdown"):
         evaluators.append({"type": "no_markdown"})
     if "allowed_values" in validation:
@@ -73,16 +75,22 @@ def validation_evaluator(validation: dict[str, Any] | None) -> dict[str, Any]:
         if "numeric_tolerance" in validation:
             evaluator["tolerance"] = validation["numeric_tolerance"]
         evaluators.append(evaluator)
-    if "max_chars" in validation:
-        evaluators.append({"type": "max_chars", "maximum": validation["max_chars"]})
-    if "regex" in validation:
-        evaluators.append({"type": "regex", "regex": validation["regex"]})
-    if "contains" in validation:
-        evaluators.append({"type": "contains", "contains": validation["contains"]})
-    if "exact" in validation:
-        evaluators.append({"type": "exact", "expected": validation["exact"]})
-    if "golden" in validation:
-        evaluators.append({"type": "golden", "expected": validation["golden"]})
+    evaluators.extend(
+        {"type": key, field: validation[key]}
+        for key, field in _VALUE_RULES
+        if key in validation
+    )
+    return evaluators
+
+
+def validation_evaluator(validation: dict[str, Any] | None) -> dict[str, Any]:
+    """Translate the public validation configuration to the profile evaluator.
+
+    A null `validation` is not set. It stays in the config, so the contract
+    fingerprint of a config that holds one does not change.
+    """
+    validation = validation or {}
+    evaluators = [*_json_evaluators(validation), *_text_evaluators(validation)]
     if not evaluators:
         return {"type": "nonempty"}
     evaluator = (
@@ -136,7 +144,8 @@ def _validate_output_contract(validation: Any, location: str) -> None:
         validate_output_schema(validation["json_schema"], f"{location}.json_schema")
 
 
-def validate_output_schema(schema: Any, location: str) -> None:
+# Flat ordered checks, not split: the first that fails is the error a user sees.
+def validate_output_schema(schema: Any, location: str) -> None:  # noqa: C901, PLR0912, PLR0915
     """Reject output constraints that the portable validator cannot enforce."""
     if not isinstance(schema, dict):
         raise ValueError(f"{location} must be an object")  # noqa: TRY004 - callers catch ValueError
@@ -302,7 +311,8 @@ def _validate_tools(tools: Any) -> None:
         _validate_tool_schema(tool["parameters"], f"{location}.parameters", root=True)
 
 
-def _validate_tool_schema(schema: Any, location: str, *, root: bool = False) -> None:
+# Flat ordered checks, not split: the first that fails is the error a user sees.
+def _validate_tool_schema(schema: Any, location: str, *, root: bool = False) -> None:  # noqa: C901, PLR0912
     if not isinstance(schema, dict):
         raise ValueError(  # noqa: TRY004 - public config error
             f"{location} must be an object"

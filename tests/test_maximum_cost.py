@@ -3,16 +3,18 @@
 import json
 import random
 import unicodedata
+from datetime import date
 from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp
-from llm_preflight.catalog import resolve_models
+from llm_preflight import cli, mcp, pricing
+from llm_preflight.catalog import discover_models, resolve_models
 from llm_preflight.client import (
     PROVIDER_DEFAULTS,
     MockClient,
     create_client,
+    longer_cache_settings,
     validate_native_request_options,
 )
 from llm_preflight.config import load_config
@@ -21,7 +23,12 @@ from llm_preflight.plan import (
     estimate_budget,
     estimate_prompt_tokens,
 )
-from llm_preflight.pricing import estimate_sample_cost, tier_ends
+from llm_preflight.pricing import (
+    apply_live_catalog_pricing,
+    estimate_sample_cost,
+    resolve_pricing,
+    tier_ends,
+)
 
 # One dollar per input or output token, so a cost reads as a token count.
 PER_TOKEN = 1_000_000
@@ -124,7 +131,10 @@ def test_estimate_and_request_use_one_limit(route, request_options, sent):
 @pytest.mark.parametrize(
     "prompt,system_prompt",
     [
-        ("Привет, как у тебя дела сегодня вечером?", "Отвечай коротко."),
+        (
+            "Привет, как \N{CYRILLIC SMALL LETTER U} тебя дела сегодня вечером?",
+            "Отвечай коротко.",
+        ),
         ('{"a":[1,2,3],"b":{}}', ""),
         ("日本語の文章です", "🙂🙂🙂"),
         ("", ""),
@@ -308,7 +318,10 @@ def _maximum(request_options, **model):
     return estimate_budget(config)["maximum_estimated_cost_usd"]
 
 
-SCHEMA = {"type": "object", "properties": {"ответ": {"description": "х" * 5000}}}
+SCHEMA = {
+    "type": "object",
+    "properties": {"ответ": {"description": "\N{CYRILLIC SMALL LETTER HA}" * 5000}},
+}
 
 
 @pytest.mark.parametrize(
@@ -487,7 +500,7 @@ def test_gemini_4_says_what_the_limit_must_be(limit):
         10,
     )
 
-    with pytest.raises(ValueError, match="request.max_output_tokens"):
+    with pytest.raises(ValueError, match=r"request.max_output_tokens"):
         client.body("hi", {"max_output_tokens": limit})
 
 
@@ -1091,7 +1104,7 @@ def test_cost_limit_refusal_names_pricing_refresh():
     config = _config({"max_output_tokens": 1}, "a" * 40_000)
     config["models"] = [_saved_openrouter()]
 
-    with pytest.raises(ValueError, match="'vendor/long'.*pricing-refresh.*--write"):
+    with pytest.raises(ValueError, match=r"'vendor/long'.*pricing-refresh.*--write"):
         check_budget(config)
 
 
@@ -1110,8 +1123,851 @@ def test_cost_limit_refusal_names_pricing_refresh():
 def test_cost_limit_refusal_names_the_way_out_without_a_refresh(way_out):
     config = _config({"max_output_tokens": 1}, "a" * 40_000)
     config["models"] = [_saved_openrouter()]
-    with pytest.raises(ValueError, match='"user override".*pricing_tiers'):
+    with pytest.raises(ValueError, match=r'"user override".*pricing_tiers'):
         check_budget(config)
     config["models"] = [_saved_openrouter() | way_out]
 
     assert check_budget(config)["maximum_estimated_cost_usd"] > 0
+
+
+def _listed_openrouter(monkeypatch, pricing, model_id="openai/long"):
+    """A config whose one model is discovered from a listing with `pricing`."""
+    listing = {"data": [{"id": model_id, "pricing": pricing}]}
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    config = _config({"max_output_tokens": 1}, "word " * 100)
+    config["discovery"] = [{"provider": "openrouter", "limit": 1}]
+    config["models"] = []
+    return config
+
+
+@pytest.mark.parametrize(("below", "rate"), [(0, 2), (1, 5)], ids=["at", "above"])
+def test_openrouter_maximum_covers_the_listed_write_rate(below, rate, monkeypatch):
+    pricing = {"prompt": "1", "completion": "0", "input_cache_write": "2"}
+    config = _listed_openrouter(monkeypatch, pricing)
+    size = estimate_budget(config)["maximum_estimated_cost_usd"]
+    assert size % 2 == 0
+    size = int(size) // 2
+    pricing["overrides"] = [
+        {"min_prompt_tokens": size - below, "input_cache_write": "5"}
+    ]
+
+    budget = estimate_budget(config)
+
+    assert budget["maximum_estimated_cost_usd"] == rate * size
+
+
+@pytest.mark.parametrize(("below", "rate"), [(0, 3), (1, 5)], ids=["at", "above"])
+def test_openrouter_gemini_maximum_covers_input_and_storage(below, rate, monkeypatch):
+    pricing = {"prompt": "1", "completion": "0", "input_cache_write": "2"}
+    config = _listed_openrouter(monkeypatch, pricing, "google/gemini-x")
+    size = estimate_budget(config)["maximum_estimated_cost_usd"]
+    assert size % 3 == 0
+    size = int(size) // 3
+    pricing["overrides"] = [{"min_prompt_tokens": size - below, "prompt": "3"}]
+
+    budget = estimate_budget(config)
+
+    assert budget["maximum_estimated_cost_usd"] == rate * size
+
+
+@pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
+@pytest.mark.parametrize(
+    "model_id",
+    [
+        "openai/long",
+        "anthropic/long",
+        "qwen/long",
+        "~openai/long-latest",
+        "google/gemini-x",
+        "~google/gemini-x",
+    ],
+)
+def test_saved_price_without_a_write_rate_is_unknown(source, model_id):
+    saved = _saved_openrouter(source, model=model_id)
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+    with pytest.raises(ValueError) as refusal:
+        check_budget(config)
+    message = str(refusal.value)
+    assert repr(model_id) in message
+    assert "cache writes" in message
+    assert "pricing-refresh CONFIG --write" in message
+    assert "cache_write_input_cost_per_million" in message
+    # A reply that reports no writes still has a known cost.
+    assert estimate_sample_cost({"input_tokens": 5, "output_tokens": 0}, saved) == 5
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [
+        _saved_openrouter(model="vendor/long"),
+        _saved_openrouter(
+            model="openai/long", cache_write_input_cost_per_million=PER_TOKEN
+        ),
+        _saved_openrouter("user override", model="openai/long"),
+        _saved_openrouter(
+            model="openai/long",
+            pricing_metadata={"source": "live catalog", "prompt_sizes": "all"},
+        ),
+        _saved_openrouter(model="google/gemma-x"),
+        _saved_openrouter("user override", model="google/gemini-x"),
+        _saved_openrouter(
+            model="google/gemini-x", cache_write_input_cost_per_million=PER_TOKEN
+        ),
+        _saved_openrouter(
+            model="google/gemini-x",
+            pricing_metadata={"source": "live catalog", "prompt_sizes": "all"},
+        ),
+    ],
+    ids=[
+        "other-author",
+        "own-write-rate",
+        "user-override",
+        "read-by-this-version",
+        "gemma",
+        "gemini-user-override",
+        "gemini-own-write-rate",
+        "gemini-read-by-this-version",
+    ],
+)
+def test_saved_price_that_covers_writes_is_known(saved):
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
+
+
+def _written_model(route):
+    """A priced model that states a write rate, on each route."""
+    if route == "openrouter":
+        return _saved_openrouter(
+            model="anthropic/long",
+            cache_write_input_cost_per_million=PER_TOKEN,
+            pricing_metadata={"source": "openrouter routed", "prompt_sizes": "all"},
+        )
+    provider, model_id = {
+        "anthropic": ("anthropic", "claude-mythos-5-1"),
+        "openai": ("openai", "gpt-6.2-sol"),
+    }[route]
+    return {"provider": provider, "model": model_id}
+
+
+_CONTROL = {"type": "ephemeral"}
+
+
+def _lifetime_request(place, ttl):
+    control = {**_CONTROL, "ttl": ttl}
+    if place == "top":
+        return {"provider_options": {"cache_control": control}}
+    if place == "tool":
+        tool = {"type": "function", "function": {"name": "f"}, "cache_control": control}
+        return {"provider_options": {"tools": [tool]}}
+    if place == "options":
+        return {"provider_options": {"prompt_cache_options": {"ttl": ttl}}}
+    if place == "retention":
+        return {"provider_options": {"prompt_cache_retention": ttl}}
+    part = {"type": "text", "text": "x", "prompt_cache_breakpoint": {"ttl": ttl}}
+    return {"system_prompt": [part]}
+
+
+@pytest.mark.parametrize("route", ["openrouter", "anthropic", "openai"])
+@pytest.mark.parametrize(
+    ("place", "ttl", "setting"),
+    [
+        ("top", "1h", "request.provider_options.cache_control"),
+        ("tool", "1h", "request.provider_options.tools"),
+        ("options", "12h", "request.provider_options.prompt_cache_options"),
+        ("retention", "24h", "request.provider_options.prompt_cache_retention"),
+        ("system", "12h", "request.system_prompt"),
+    ],
+)
+def test_longer_cache_lifetime_makes_the_cost_unknown(route, place, ttl, setting):
+    model = _written_model(route)
+
+    priced = resolve_pricing([model])["models"][0]
+    assert longer_cache_settings(priced, _lifetime_request(place, ttl)) == [
+        f"the cache lifetime in {setting}"
+    ]
+
+
+@pytest.mark.parametrize("route", ["openrouter", "anthropic", "openai"])
+def test_longer_cache_lifetime_is_refused_under_a_cost_limit(route):
+    model = _written_model(route)
+    config = _config(
+        {"max_output_tokens": 1, **_lifetime_request("top", "1h")}, output_rate=0
+    )
+    config["models"] = [model]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+    with pytest.raises(ValueError) as refusal:
+        check_budget(config)
+    message = str(refusal.value)
+    assert "the cache lifetime in request.provider_options.cache_control" in message
+    assert repr(model["model"]) in message
+    assert "user override" in message
+    assert "cache_write_input_cost_per_million" in message
+
+
+@pytest.mark.parametrize(
+    ("model", "request_options"),
+    [
+        (
+            _written_model("openrouter"),
+            {"provider_options": {"cache_control": _CONTROL}},
+        ),
+        (_written_model("openrouter"), _lifetime_request("top", "5m")),
+        (_written_model("openrouter"), _lifetime_request("options", "30m")),
+        (_written_model("openrouter"), _lifetime_request("retention", None)),
+        (
+            _saved_openrouter(
+                "user override",
+                model="anthropic/long",
+                cache_write_input_cost_per_million=PER_TOKEN,
+            ),
+            _lifetime_request("top", "1h"),
+        ),
+        (_saved_openrouter(model="vendor/long"), _lifetime_request("top", "1h")),
+        (
+            _written_model("openrouter"),
+            {
+                "provider_options": {
+                    "tools": [
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": "f",
+                                "parameters": {
+                                    "properties": {
+                                        "cache_control": {"type": "string"},
+                                        "prompt_cache_retention": {"type": "string"},
+                                    }
+                                },
+                            },
+                        }
+                    ]
+                }
+            },
+        ),
+    ],
+    ids=["no-ttl", "5m", "30m", "null", "user-override", "no-write-rate", "parameter"],
+)
+def test_default_lifetime_and_owner_price_stay_known(model, request_options):
+    assert longer_cache_settings(model, request_options) == []
+
+
+@pytest.mark.parametrize(
+    "rate",
+    [{}, {"cache_write_input_cost_per_million": PER_TOKEN}],
+    ids=["no-write-rate", "write-rate"],
+)
+def test_longer_lifetime_on_openrouter_gemini_is_unknown(rate):
+    model = _saved_openrouter(
+        "openrouter routed",
+        model="google/gemini-x",
+        pricing_metadata={"source": "openrouter routed", "prompt_sizes": "all"},
+        **rate,
+    )
+    longer = _lifetime_request("top", "1h")
+
+    assert longer_cache_settings(model, longer) == [
+        "the cache lifetime in request.provider_options.cache_control"
+    ]
+    assert longer_cache_settings(model, _lifetime_request("top", "5m")) == []
+    assert longer_cache_settings(model, {"provider_options": {}}) == []
+    owned = {**model, "pricing_metadata": {"source": "user override"}}
+    assert longer_cache_settings(owned, longer) == []
+
+
+@pytest.mark.parametrize(
+    "request_options",
+    [
+        _lifetime_request("top", "30m"),
+        _lifetime_request("tool", "30m"),
+        {"system_prompt": [{"type": "text", "cache_control": {"ttl": "30m"}}]},
+    ],
+    ids=["top", "tool", "system"],
+)
+def test_thirty_minutes_on_openrouter_gemini_is_unknown(request_options):
+    model = _saved_openrouter(
+        model="google/gemini-x", cache_write_input_cost_per_million=PER_TOKEN
+    )
+    config = _config({"max_output_tokens": 1, **request_options}, output_rate=0)
+    config["models"] = [model]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+
+
+@pytest.mark.parametrize(
+    ("model_id", "request_options"),
+    [
+        # OpenRouter drops this `ttl` toward Google.
+        ("google/gemini-x", _lifetime_request("system", "30m")),
+        ("google/gemma-x", _lifetime_request("top", "30m")),
+        ("anthropic/long", _lifetime_request("top", "30m")),
+    ],
+    ids=["gemini-breakpoint", "gemma", "anthropic"],
+)
+def test_thirty_minutes_elsewhere_stays_known(model_id, request_options):
+    model = _saved_openrouter(
+        model=model_id, cache_write_input_cost_per_million=PER_TOKEN
+    )
+
+    assert longer_cache_settings(model, request_options) == []
+
+
+@pytest.mark.parametrize(
+    "rates",
+    [
+        {"cache_write_input_cost_per_million": PER_TOKEN / 2},
+        {
+            "pricing_tiers": [
+                {
+                    "input_cost_per_million": PER_TOKEN,
+                    "output_cost_per_million": 0,
+                    "cache_write_input_cost_per_million": PER_TOKEN / 2,
+                }
+            ]
+        },
+    ],
+    ids=["model", "tier"],
+)
+@pytest.mark.parametrize("sizes", [{}, {"prompt_sizes": "all"}], ids=["old", "all"])
+def test_saved_gemini_write_rate_below_input_is_unknown(rates, sizes):
+    saved = _saved_openrouter(
+        model="google/gemini-x",
+        pricing_metadata={"source": "live catalog", **sizes},
+        **rates,
+    )
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+    written = {"input_tokens": 5, "cache_write_input_tokens": 5, "output_tokens": 0}
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is None
+    assert estimate_sample_cost(written, saved) is None
+    unwritten = {**written, "cache_write_input_tokens": 0}
+    assert estimate_sample_cost(unwritten, saved) == 5
+    owned = {**saved, "pricing_metadata": {"source": "user override"}}
+    assert estimate_sample_cost(written, owned) == 2.5
+
+
+def test_saved_gemini_write_rate_at_input_covers_a_dearer_size():
+    """A refresh with no listed write price keeps a rate the tiers do not state."""
+    tier = {"input_cost_per_million": 2 * PER_TOKEN, "output_cost_per_million": 0}
+    saved = _saved_openrouter(
+        model="google/gemini-x",
+        pricing_metadata={"source": "live catalog", "prompt_sizes": "all"},
+        cache_write_input_cost_per_million=PER_TOKEN,
+        pricing_tiers=[{"up_to_input_tokens": 1, **tier}, tier],
+    )
+    written = {"input_tokens": 5, "cache_write_input_tokens": 5, "output_tokens": 0}
+
+    assert estimate_sample_cost(written, saved) == 10
+
+
+def _sonnet_config(**rate):
+    config = _config(
+        {"max_output_tokens": 1000, **_lifetime_request("top", "1h")}, output_rate=0
+    )
+    config["models"] = [{"provider": "anthropic", "model": "claude-sonnet-5-5", **rate}]
+    return config
+
+
+def test_own_write_rate_on_a_bundled_row_without_one_is_trusted():
+    config = _sonnet_config(cache_write_input_cost_per_million=4)
+    (model,) = resolve_models(config)
+    writes = {
+        "input_tokens": 1000,
+        "cache_write_input_tokens": 1000,
+        "cache_write_1h": True,
+        "output_tokens": 0,
+    }
+
+    assert longer_cache_settings(model, config["request"]) == []
+    # The owner's rate is above input, so it still raises the maximum.
+    unwritten = _sonnet_config()
+    del unwritten["request"]["provider_options"]
+    assert (
+        check_budget(config)["maximum_estimated_cost_usd"]
+        > check_budget(unwritten)["maximum_estimated_cost_usd"]
+    )
+    assert estimate_sample_cost(writes, model) == pytest.approx(0.004)
+
+
+def test_a_bundled_write_rate_that_starts_on_a_date_is_not_the_owners(monkeypatch):
+    change = (date(2020, 1, 1), {"cache_write_input_cost_per_million": 5})
+    monkeypatch.setitem(
+        pricing.PUBLIC_PRICING_CHANGES, ("anthropic", "claude-sonnet-5-5"), change
+    )
+    (model,) = resolve_models(_sonnet_config())
+
+    assert longer_cache_settings(model, _lifetime_request("top", "1h")) == [
+        "the cache lifetime in request.provider_options.cache_control"
+    ]
+
+
+def test_a_bundled_null_write_rate_states_none():
+    config = _config(
+        {"max_output_tokens": 10, **_lifetime_request("top", "1h")}, output_rate=0
+    )
+    config["models"] = [{"provider": "qwen", "model": "qwen4-max"}]
+    (model,) = resolve_models(config)
+
+    assert longer_cache_settings(model, config["request"]) == []
+    _assert_cost_unknown(config)
+
+
+# Every bundled row of a provider that bills a write above input but states no rate.
+UNRATED_WRITE_ROWS = sorted(
+    key
+    for key, row in pricing.BUNDLED_PRICES.items()
+    if key[0] in ("anthropic", "qwen")
+    and row.get("cache_write_input_cost_per_million") is None
+)
+
+
+def _write_request(place, ttl):
+    control = {**_CONTROL, **({"ttl": ttl} if ttl else {})}
+    if place == "top":
+        return {"provider_options": {"cache_control": control}}
+    if place == "tool":
+        tool = {"type": "function", "function": {"name": "f"}, "cache_control": control}
+        return {"provider_options": {"tools": [tool]}}
+    return {"system_prompt": [{"type": "text", "text": "x", "cache_control": control}]}
+
+
+def _row_config(provider, model_id, request, **model):
+    config = _config({"max_output_tokens": 10, **request}, output_rate=0)
+    config["models"] = [{"provider": provider, "model": model_id, **model}]
+    return config
+
+
+@pytest.mark.parametrize(("provider", "model_id"), UNRATED_WRITE_ROWS)
+def test_a_requested_write_without_a_rate_is_unknown(provider, model_id):
+    # Alibaba ignores a mark on a tool definition.
+    places = ("top", "system") if provider == "qwen" else ("top", "tool", "system")
+    for place in places:
+        for ttl in (None, "5m", "1h"):
+            config = _row_config(provider, model_id, _write_request(place, ttl))
+            budget = estimate_budget(config)
+
+            assert budget["estimated_cost_usd"] is None, (place, ttl)
+            assert budget["maximum_estimated_cost_usd"] is None, (place, ttl)
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id", "place", "setting"),
+    [
+        (*row, place, setting)
+        for row in (("anthropic", "claude-sonnet-5-5"), ("qwen", "qwen4-max"))
+        for place, setting in (
+            ("top", "request.provider_options.cache_control"),
+            ("tool", "request.provider_options.tools"),
+            ("system", "request.system_prompt"),
+        )
+        if (row[0], place) != ("qwen", "tool")
+    ],
+)
+def test_a_requested_write_without_a_rate_is_refused_under_a_cost_limit(
+    provider, model_id, place, setting
+):
+    config = _row_config(provider, model_id, _write_request(place, None))
+
+    with pytest.raises(ValueError, match="cannot enforce") as refusal:
+        check_budget(config)
+    message = str(refusal.value)
+    assert f"the cache write in {setting}" in message
+    assert repr(model_id) in message
+    assert "keep the request from writing" in message
+    for key in ("input", "output", "cache_write_input"):
+        assert f"{key}_cost_per_million" in message
+
+
+_SESSION_CACHE = {"x-dashscope-session-cache": "enable"}
+_PART = {"type": "text", "text": "x", "prompt_cache_breakpoint": {"mode": "explicit"}}
+
+
+@pytest.mark.parametrize(
+    ("request_options", "model", "setting"),
+    [
+        (
+            {"provider_options": {"prompt_cache_options": {"mode": "implicit"}}},
+            {},
+            "request.provider_options.prompt_cache_options",
+        ),
+        ({"system_prompt": [_PART]}, {}, "request.system_prompt"),
+        (
+            {"provider_options": {"prompt_cache_options": {}}},
+            {"adapter": "openai_responses"},
+            "request.provider_options.prompt_cache_options",
+        ),
+        (
+            {"provider_options": {"prompt_cache_options": {"ttl": "5m"}}},
+            {"adapter": "openai_responses"},
+            "request.provider_options.prompt_cache_options",
+        ),
+        (
+            {},
+            {"adapter": "openai_responses", "headers": _SESSION_CACHE},
+            "the x-dashscope-session-cache header",
+        ),
+        (
+            {},
+            {
+                "adapter": "openai_responses",
+                "headers": {"X-DashScope-Session-Cache": "Enable"},
+            },
+            "the x-dashscope-session-cache header",
+        ),
+    ],
+    ids=[
+        "cache-options",
+        "breakpoint",
+        "responses-empty",
+        "responses-no-mode",
+        "header",
+        "header-any-case",
+    ],
+)
+def test_qwen_cache_options_breakpoint_and_session_header_ask_for_a_write(
+    request_options, model, setting
+):
+    config = _row_config("qwen", "qwen4-max", request_options, **model)
+
+    _assert_cost_unknown(config)
+    with pytest.raises(ValueError, match=f"the cache write in {setting}"):
+        check_budget(config)
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id", "request_options", "model"),
+    [
+        ("anthropic", "claude-sonnet-5-5", {}, {}),
+        (
+            "anthropic",
+            "claude-sonnet-5-5",
+            {"provider_options": {"cache_control": None}},
+            {},
+        ),
+        (
+            "anthropic",
+            "claude-sonnet-5-5",
+            {
+                "provider_options": {
+                    "tools": [
+                        {
+                            "name": "f",
+                            "input_schema": {
+                                "properties": {"cache_control": {"type": "string"}}
+                            },
+                        }
+                    ]
+                }
+            },
+            {},
+        ),
+        ("qwen", "qwen4-max", {"provider_options": {"prompt_cache_options": {}}}, {}),
+        ("qwen", "qwen4-max", {}, {"headers": _SESSION_CACHE}),
+        ("qwen", "qwen4-max", _write_request("tool", "1h"), {}),
+        (
+            "qwen",
+            "qwen4-max",
+            {"provider_options": {"prompt_cache_options": {"ttl": "5m"}}},
+            {},
+        ),
+        (
+            "qwen",
+            "qwen4-max",
+            {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}},
+            {},
+        ),
+        (
+            "qwen",
+            "qwen4-max",
+            {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}},
+            {"adapter": "openai_responses"},
+        ),
+    ],
+    ids=[
+        "no-marker",
+        "null",
+        "tool-parameter",
+        "empty-options",
+        "chat-header",
+        "qwen-tool-mark",
+        "chat-ttl-only",
+        "chat-explicit",
+        "responses-explicit",
+    ],
+)
+def test_requests_that_cannot_write_keep_their_cost(
+    provider, model_id, request_options, model
+):
+    _assert_cost_known(_row_config(provider, model_id, request_options, **model))
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id"),
+    [("openai", "gpt-5.5"), ("minimax", "MiniMax-M4"), ("deepseek", "deepseek-flash")],
+)
+def test_models_without_a_write_surcharge_keep_their_cost(provider, model_id):
+    plain = _row_config(provider, model_id, {})
+    marked = _row_config(
+        provider, model_id, {"system_prompt": [{"type": "text", "text": "x"}]}
+    )
+    marked["request"]["system_prompt"][0]["cache_control"] = _CONTROL
+
+    _assert_cost_known(plain)
+    _assert_cost_known(marked)
+
+
+@pytest.mark.parametrize(
+    ("provider", "model_id", "rates"),
+    [
+        (
+            "anthropic",
+            "claude-sonnet-5-5",
+            {"cache_write_input_cost_per_million": 4},
+        ),
+        (
+            "qwen",
+            "qwen4-max",
+            {
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 2,
+                "cache_write_input_cost_per_million": 3,
+            },
+        ),
+        (
+            "anthropic",
+            "claude-sonnet-5-5",
+            {"input_cost_per_million": 1, "output_cost_per_million": 2},
+        ),
+    ],
+    ids=["write-rate-alone", "all-rates", "own-price-without-write-rate"],
+)
+def test_owner_write_rate_keeps_the_cost_known(provider, model_id, rates):
+    _assert_cost_known(
+        _row_config(provider, model_id, _write_request("top", "1h"), **rates)
+    )
+
+
+TIER_ENDINGS = ["priority", "fast", "turbo", "highspeed", "prime", "flex", "ultrafast"]
+
+
+def _routed(routing, *, route=OPENROUTER_ROUTES[0], options=None, **model):
+    """A config whose request sends `routing` as OpenRouter's `provider` object."""
+    return _config(
+        {
+            "max_output_tokens": 10,
+            "provider_options": {"provider": routing, **(options or {})},
+        },
+        model="vendor/model",
+        **route,
+        **model,
+    )
+
+
+def _assert_cost_known(config):
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
+
+
+@pytest.mark.parametrize("route", OPENROUTER_ROUTES)
+@pytest.mark.parametrize("key", ["order", "only"])
+@pytest.mark.parametrize("ending", TIER_ENDINGS)
+def test_openrouter_tier_endpoint_makes_cost_unknown(route, key, ending):
+    _assert_cost_unknown(_routed({key: [f"vendor/{ending}"]}, route=route))
+
+
+@pytest.mark.parametrize(
+    "routing,options",
+    [
+        ({"only": ["vendor/FAST"]}, {}),
+        ({"order": ["vendor/us-east/Flex"]}, {}),
+        ({"only": "vendor/fast"}, {}),
+        ({"only": ["vendor", 7, "vendor/fast"]}, {}),
+        ({"only": ["vendor/fast"]}, {"service_tier": "default"}),
+    ],
+)
+def test_other_forms_of_a_tier_endpoint_make_cost_unknown(routing, options):
+    _assert_cost_unknown(_routed(routing, options=options))
+
+
+@pytest.mark.parametrize("key", ["order", "only"])
+def test_a_refusal_names_the_provider_field(key):
+    named = rf"request\.provider_options\.provider\.{key}"
+
+    with pytest.raises(ValueError, match=named):
+        check_budget(_routed({key: ["vendor/fast"]}))
+
+
+@pytest.mark.parametrize(
+    "routing",
+    [
+        {"only": ["vendor"]},
+        {"only": ["vendor/fp8"]},
+        {"order": ["vendor/us-east5"]},
+        {"order": ["vendor/zdr"]},
+        {"only": ["turbo"]},
+        {"only": ["vendor/fast/us"]},
+        {"only": []},
+        {"order": None},
+        {"only": {"vendor/fast": 1}},
+        {"only": [7, None]},
+        {},
+        None,
+        "vendor/fast",
+    ],
+)
+def test_other_endpoint_names_keep_a_known_cost(routing):
+    _assert_cost_known(_routed(routing))
+
+
+def test_a_tier_endpoint_on_another_host_keeps_a_known_cost():
+    _assert_cost_known(_routed({"only": ["vendor/fast"]}, route={}))
+
+
+@pytest.mark.parametrize(
+    "priced,routing,options",
+    [
+        *[
+            (priced, {"only": [f"vendor/{ending}", f"other/{ending}"]}, {})
+            for priced, ending in (
+                ("priority", "fast"),
+                ("priority", "turbo"),
+                ("priority", "highspeed"),
+                ("priority", "prime"),
+                ("fast", "priority"),
+                ("ultrafast", "ultrafast"),
+                ("flex", "flex"),
+            )
+        ],
+        ("priority", {"order": ["vendor/fast"]}, {"service_tier": "priority"}),
+        ("priority", {"only": ["vendor"]}, {"service_tier": "priority"}),
+        ("flex", {"order": ["vendor/flex"], "allow_fallbacks": False}, {}),
+    ],
+)
+def test_an_owner_tier_price_covers_its_endpoint(priced, routing, options):
+    metadata = {"service_tier": priced}
+
+    _assert_cost_known(_routed(routing, options=options, pricing_metadata=metadata))
+
+
+@pytest.mark.parametrize(
+    "priced,routing,options",
+    [
+        ("priority", {"only": ["vendor/fast", "vendor"]}, {}),
+        ("priority", {"order": ["vendor/fast"], "only": ["vendor"]}, {}),
+        ("priority", {"only": ["vendor/fast", "vendor/flex"]}, {}),
+        ("priority", {"only": ["vendor/ultrafast"]}, {}),
+        ("ultrafast", {"only": ["vendor/fast"]}, {}),
+        ("priority", {"only": ["vendor/fast"]}, {"service_tier": "default"}),
+        ("fast", {"only": ["vendor/fast"]}, {"service_tier": "priority"}),
+        (["priority"], {"only": ["vendor/fast"]}, {}),
+    ],
+)
+def test_an_owner_tier_price_does_not_cover_a_mixed_list(priced, routing, options):
+    metadata = {"service_tier": priced}
+
+    _assert_cost_unknown(_routed(routing, options=options, pricing_metadata=metadata))
+
+
+@pytest.mark.parametrize(
+    "routing",
+    [
+        {"order": ["vendor/flex"]},
+        {"order": ["vendor/flex"], "allow_fallbacks": True},
+        {"order": ["vendor/flex"], "only": []},
+    ],
+)
+def test_flex_order_needs_fallbacks_off(routing):
+    _assert_cost_unknown(_routed(routing, pricing_metadata={"service_tier": "flex"}))
+
+
+@pytest.mark.parametrize("route", OPENROUTER_ROUTES)
+@pytest.mark.parametrize("tier", ["auto", "standard", "standard_only", "unspecified"])
+def test_openrouter_auto_tier_makes_cost_unknown(route, tier):
+    config = _config(
+        {"max_output_tokens": 10, "provider_options": {"service_tier": tier}},
+        model="vendor/model",
+        **route,
+    )
+
+    _assert_cost_unknown(config)
+    with pytest.raises(ValueError, match=r"request\.provider_options\.service_tier"):
+        check_budget(config)
+
+
+_HOUR_PRICED = [
+    "minimax/minimax-m3.1-flash",
+    "deepseek/deepseek-v4.1-flash-1214",
+    "~deepseek/deepseek-flash-latest",
+]
+
+
+def test_openrouter_maximum_covers_the_dearest_hour(monkeypatch):
+    cheap = {"prompt": "0.000001", "completion": "0.000001"}
+    dear = {"prompt": "0.000002", "completion": "0.000002"}
+    hours = [
+        {"utc_start": 0, "utc_end": 1200, **cheap},
+        {"utc_start": 1200, "utc_end": 0, **dear},
+    ]
+    payload = {
+        "data": [{"id": "vendor/long", "pricing": {**cheap, "overrides": hours}}]
+    }
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: payload)
+    (listed,) = discover_models({"provider": "openrouter", "limit": 1})
+    config = _config({"max_output_tokens": 1})
+    flat = {**config, "models": [_saved_openrouter(output_cost_per_million=1)]}
+    (saved,), _ = apply_live_catalog_pricing(flat["models"], [listed])
+
+    cost = estimate_budget({**config, "models": [saved]})
+
+    dearest = {**_saved_openrouter(), "output_cost_per_million": 2}
+    dearest["input_cost_per_million"] = 2
+    dearest["pricing_metadata"] = {"source": "user override"}
+    expected = estimate_budget({**config, "models": [dearest]})
+    assert cost["estimated_cost_usd"] == expected["estimated_cost_usd"]
+    assert cost["maximum_estimated_cost_usd"] == expected["maximum_estimated_cost_usd"]
+
+
+@pytest.mark.parametrize("source", ["live catalog", "openrouter routed"])
+@pytest.mark.parametrize("model_id", _HOUR_PRICED)
+def test_saved_time_priced_model_is_unknown(model_id, source):
+    saved = _saved_openrouter(source, model=model_id)
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+
+    cost = estimate_budget(config)
+
+    assert cost["estimated_cost_usd"] is None
+    assert cost["maximum_estimated_cost_usd"] is None
+    assert estimate_sample_cost({"input_tokens": 1, "output_tokens": 0}, saved) is None
+    with pytest.raises(ValueError) as refused:
+        check_budget(config)
+    assert model_id in str(refused.value)
+    assert "pricing-refresh CONFIG --write" in str(refused.value)
+    assert '"user override"' in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"pricing_metadata": {"source": "user override"}},
+        {"pricing_metadata": {"source": "live catalog", "prompt_sizes": "all"}},
+        {"model": "deepseek/deepseek-v4.1-flash-1214:batch"},
+        {"model": "minimax/minimax-m3.1"},
+    ],
+    ids=["owner", "read", "batch", "same-author"],
+)
+def test_saved_price_that_is_not_time_priced_stays_known(extra):
+    saved = _saved_openrouter(model="minimax/minimax-m3.1-flash")
+    saved.update(extra)
+    config = _config({"max_output_tokens": 1})
+    config["models"] = [saved]
+
+    assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
+    assert estimate_sample_cost({"input_tokens": 1, "output_tokens": 0}, saved) == 1

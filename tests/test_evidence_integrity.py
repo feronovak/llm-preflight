@@ -359,6 +359,78 @@ def test_invalid_contract_or_strict_price_never_starts_generation(
     assert calls == []
 
 
+def _usage_body(adapter, reported):
+    """One provider reply for `adapter`, with or without its usage."""
+    if adapter == "responses":
+        payload = {"output_text": "billing"}
+        if reported:
+            payload["usage"] = {"input_tokens": 100, "output_tokens": 20}
+        return json.dumps(payload).encode()
+    ending = []
+    if adapter == "chat":
+        event = {
+            "choices": [{"delta": {"content": "billing"}, "finish_reason": "stop"}]
+        }
+        if reported:
+            event["usage"] = {"prompt_tokens": 100, "completion_tokens": 20}
+    elif adapter == "anthropic":
+        event = {"type": "content_block_delta", "delta": {"text": "billing"}}
+        if reported:
+            event["usage"] = {"input_tokens": 100, "output_tokens": 20}
+        ending = [
+            {"type": "message_delta", "delta": {"stop_reason": "end_turn"}},
+            {"type": "message_stop"},
+        ]
+    else:
+        candidate = {
+            "content": {"parts": [{"text": "billing"}]},
+            "finishReason": "STOP",
+        }
+        event = {"candidates": [candidate]}
+        if reported:
+            event["usageMetadata"] = {
+                "promptTokenCount": 100,
+                "candidatesTokenCount": 20,
+            }
+    # A later event without usage must not replace known counts with zero.
+    events = [event, {}, *ending]
+    return (
+        "".join(f"data: {json.dumps(item)}\n\n" for item in events) + "data: [DONE]\n\n"
+    ).encode()
+
+
+def _run_entry(entry, config, path, monkeypatch, capsys, reported):
+    if entry == "runner":
+        return run_benchmark(config)
+    if entry == "cli":
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["llm-preflight", str(path), "--json", "--no-save", "--no-env-file"],
+        )
+        if reported:
+            cli.main()
+        else:
+            with pytest.raises(SystemExit) as exc:
+                cli.main()
+            assert exc.value.code == 3
+        return json.loads(capsys.readouterr().out)
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "run_preflight",
+                "arguments": {"config": path.name, "confirm_paid_run": True},
+            },
+        },
+        path.parent,
+    )
+    assert response["result"]["isError"] is False
+    return response["result"]["structuredContent"]
+
+
 @pytest.mark.parametrize("entry", ["runner", "cli", "mcp"])
 @pytest.mark.parametrize("adapter", ["chat", "responses", "anthropic", "gemini"])
 @pytest.mark.parametrize("reported", [False, True])
@@ -366,44 +438,7 @@ def test_invalid_contract_or_strict_price_never_starts_generation(
 def test_usage_evidence_survives_protocol_and_automation(
     monkeypatch, tmp_path, capsys, entry, adapter, reported
 ):
-    if adapter == "responses":
-        payload = {"output_text": "billing"}
-        if reported:
-            payload["usage"] = {"input_tokens": 100, "output_tokens": 20}
-        body = json.dumps(payload).encode()
-    else:
-        ending = []
-        if adapter == "chat":
-            event = {
-                "choices": [{"delta": {"content": "billing"}, "finish_reason": "stop"}]
-            }
-            if reported:
-                event["usage"] = {"prompt_tokens": 100, "completion_tokens": 20}
-        elif adapter == "anthropic":
-            event = {"type": "content_block_delta", "delta": {"text": "billing"}}
-            if reported:
-                event["usage"] = {"input_tokens": 100, "output_tokens": 20}
-            ending = [
-                {"type": "message_delta", "delta": {"stop_reason": "end_turn"}},
-                {"type": "message_stop"},
-            ]
-        else:
-            candidate = {
-                "content": {"parts": [{"text": "billing"}]},
-                "finishReason": "STOP",
-            }
-            event = {"candidates": [candidate]}
-            if reported:
-                event["usageMetadata"] = {
-                    "promptTokenCount": 100,
-                    "candidatesTokenCount": 20,
-                }
-        # A later event without usage must not replace known counts with zero.
-        events = [event, {}, *ending]
-        body = (
-            "".join(f"data: {json.dumps(item)}\n\n" for item in events)
-            + "data: [DONE]\n\n"
-        ).encode()
+    body = _usage_body(adapter, reported)
 
     requests = []
 
@@ -434,36 +469,8 @@ def test_usage_evidence_survives_protocol_and_automation(
     }
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
-    if entry == "runner":
-        result = run_benchmark(config)
-    elif entry == "cli":
-        monkeypatch.setattr(
-            sys,
-            "argv",
-            ["llm-preflight", str(path), "--json", "--no-save", "--no-env-file"],
-        )
-        if reported:
-            cli.main()
-        else:
-            with pytest.raises(SystemExit) as exc:
-                cli.main()
-            assert exc.value.code == 3
-        result = json.loads(capsys.readouterr().out)
-    else:
-        response = mcp._response(
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "tools/call",
-                "params": {
-                    "name": "run_preflight",
-                    "arguments": {"config": path.name, "confirm_paid_run": True},
-                },
-            },
-            tmp_path,
-        )
-        assert response["result"]["isError"] is False
-        result = response["result"]["structuredContent"]
+    result = _run_entry(entry, config, path, monkeypatch, capsys, reported)
+
     assert len(requests) == 1
     assert result["models"][0]["summary"]["valid_output_rate"] == 1
     assert result["unpriced_models"] == []

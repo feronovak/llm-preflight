@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from llm_preflight import clock
 from llm_preflight.catalog import resolve_models
 from llm_preflight.config import (
     apply_model_aliases,
@@ -25,7 +26,7 @@ from llm_preflight.config import (
 )
 from llm_preflight.model_data import BUNDLED_BEHAVIOURS
 from llm_preflight.pricing import pricing_check_passes, pricing_coverage_report
-from llm_preflight.retirements import is_old_row, today_utc
+from llm_preflight.retirements import is_old_row
 from llm_preflight.scan.audit import audit_source
 
 EXAMPLES = (
@@ -117,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         help="check as of this YYYY-MM-DD instead of today's UTC date",
     )
     args = parser.parse_args(argv)
-    today = args.today or today_utc()
+    today = args.today or clock.today_utc()
     failed = False
     for example in EXAMPLES:
         label = f"examples/{example}.json"

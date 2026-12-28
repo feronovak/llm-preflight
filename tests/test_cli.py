@@ -1051,7 +1051,7 @@ def test_pricing_refresh_requires_write_before_mutating(monkeypatch, tmp_path, c
     config.chmod(0o644)
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [
+        lambda source, *_: [
             {
                 "provider": "openrouter",
                 "model": "vendor/model",
@@ -1097,7 +1097,7 @@ def test_pricing_refresh_mock_and_offline_never_discover_models(
     config.write_text('{"prompt":"ok","models":[{"provider":"mock","model":"local"}]}')
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda _source: pytest.fail("network discovery"),
+        lambda *_: pytest.fail("network discovery"),
     )
     monkeypatch.setattr(
         sys,
@@ -1215,7 +1215,7 @@ def _run_pricing_refresh(monkeypatch, *args):
     cli.main()
 
 
-def _openrouter_catalog(_source):
+def _openrouter_catalog(*_):
     return [
         {
             "provider": "openrouter",
@@ -2772,9 +2772,7 @@ _RETIREMENT_TABLE = {
 def retirement_table(monkeypatch):
     monkeypatch.setattr(_retirements, "PUBLIC_RETIREMENTS", _RETIREMENT_TABLE)
 
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
 
 
 def _audit_text(monkeypatch, capsys, tmp_path, *flags):
@@ -2794,15 +2792,11 @@ def test_scan_text_shows_the_expiry_notice_without_changing_the_exit(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
     monkeypatch.setattr(shutil, "which", lambda name: None)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 25)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 25))
     (tmp_path / "app.py").write_text('a = "gpt-new"\n')
     lines = _audit_text(monkeypatch, capsys, tmp_path)
     assert any("valid until 2026-10-31" in line for line in lines)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 20)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 20))
     lines = _audit_text(monkeypatch, capsys, tmp_path)
     assert not any("valid until" in line for line in lines)
 
@@ -2913,9 +2907,7 @@ def _many_retired_models(monkeypatch, tmp_path, count, locations):
     }
     table[("openai", "gpt-going")] = _RETIREMENT_TABLE[("openai", "gpt-going")]
     monkeypatch.setattr(_retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
     source = [f'a = "gpt-r{index:02d}"' for index in range(count)]
     source += ['b = "gpt-r00"'] * (locations - 1)
     source.append('c = "gpt-going"')
@@ -2939,7 +2931,7 @@ def test_audit_source_caps_model_groups_and_locations_by_default(
     )
     assert "Retiring or stale:" not in lines
     assert "    4 more locations — use --all" in lines
-    assert "3 more models (2 retired, 1 retiring or stale) — use --all" == lines[-1]
+    assert lines[-1] == "3 more models (2 retired, 1 retiring or stale) — use --all"
     first_group = lines[lines.index(groups[0]) + 1 :]
     assert first_group[: reporting._AUDIT_LOCATION_LIMIT + 1] == [
         *(f"    app.py:{line}" for line in (1, models + 1, models + 2)),
@@ -3271,9 +3263,7 @@ def test_audit_source_prints_a_retired_model_without_a_recorded_date(
             }
         },
     )
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
     (tmp_path / "app.py").write_text('a = "gpt-undated"\n')
 
     lines = _audit_text(monkeypatch, capsys, tmp_path)
@@ -3298,9 +3288,7 @@ def test_audit_source_prints_a_retiring_model_without_a_recorded_date(
             }
         },
     )
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
     (tmp_path / "app.py").write_text('a = "gpt-undated"\n')
 
     lines = _audit_text(monkeypatch, capsys, tmp_path)
@@ -3518,9 +3506,7 @@ def test_expiry_notice_does_not_change_decision_or_exit(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
     # The selected row was reviewed 2026-10-01, so its window ends 2026-10-31.
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 25)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 25))
     config = _dry_run_config(tmp_path, "gpt-new")
     argv = ["llm-preflight", str(config), "--dry-run", "--no-env-file"]
     monkeypatch.setattr(sys, "argv", [*argv, "--ci"])
@@ -3531,9 +3517,7 @@ def test_expiry_notice_does_not_change_decision_or_exit(
     plan = json.loads(capsys.readouterr().out)
     assert plan["retirements"]["snapshot"]["valid_until"] == "2026-10-31"
     assert plan["retirements"]["decision"] == "pass"
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 20)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 20))
     monkeypatch.setattr(sys, "argv", argv)
     cli.main()
     assert "valid until" not in capsys.readouterr().out
@@ -3543,9 +3527,7 @@ def test_expiry_notice_is_skipped_when_no_selected_model_has_a_row(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
     # The table's oldest row ends 2026-01-31; that bundled-wide date must not show.
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 1, 25)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 1, 25))
     (tmp_path / "app.py").write_text('a = "gpt-5.4-mini"\n')
     monkeypatch.setattr(shutil, "which", lambda name: None)
     assert not any(
@@ -3562,9 +3544,7 @@ def test_expiry_notice_is_skipped_when_no_selected_model_has_a_row(
 def test_doctor_text_shows_the_expiry_notice(
     monkeypatch, tmp_path, capsys, retirement_table
 ):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 25)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 25))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     config = _dry_run_config(tmp_path, "gpt-new")
     monkeypatch.setattr(
@@ -4186,9 +4166,7 @@ _ALIAS_TABLE = {
 @pytest.fixture
 def alias_table(monkeypatch):
     monkeypatch.setattr(_retirements, "PUBLIC_RETIREMENTS", _ALIAS_TABLE)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 10, 9)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 10, 9))
 
 
 def _audit_ci(monkeypatch, capsys, tmp_path, source):
@@ -4391,9 +4369,7 @@ def _owner_dry_run_codes(monkeypatch, tmp_path, capsys, *extra):
 
 
 def test_doctor_does_not_echo_a_non_numeric_owner_price(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: _date(2026, 11, 12)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: _date(2026, 11, 12))
     leaked = "-".join(["sk", "proj", "x" * 12, "y" * 12])
     config = tmp_path / "benchmark.json"
     config.write_text(
@@ -6058,7 +6034,7 @@ def test_discovery_row_repeating_config_row_is_skipped_with_warning(
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(
         "llm_preflight.catalog.discover_models",
-        lambda source: [{"provider": "mock", "model": "same-id", "response": "ok"}],
+        lambda source, *_: [{"provider": "mock", "model": "same-id", "response": "ok"}],
     )
     config = _write_named_entries_config(
         tmp_path,
@@ -6284,9 +6260,7 @@ def test_init_warns_for_a_retired_model_and_names_the_replacement(
     if replacement_row:
         table["openai", "new-model"] = complete(replacement_row)
     monkeypatch.setattr(retirements, "PUBLIC_RETIREMENTS", table)
-    monkeypatch.setattr(
-        "llm_preflight.retirements.today_utc", lambda: date(2026, 11, 20)
-    )
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 20))
     config = tmp_path / "live.json"
 
     assert _provider_init(monkeypatch, config, "old-model") == 0
@@ -7138,4 +7112,83 @@ def test_pricing_refresh_write_saves_tiers_and_the_config_loads(
         None,
     ]
     assert model["pricing_metadata"]["prompt_sizes"] == "all"
-    assert "prices by prompt size changed" in capsys.readouterr().out
+    assert "prices by prompt size or hour changed" in capsys.readouterr().out
+
+
+def test_pricing_refresh_write_saves_the_dearest_hour_and_the_config_loads(
+    monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        '{"prompt":"ok","models":[{"provider":"openrouter","model":"vendor/long"}]}'
+    )
+    cheap = {"prompt": "0.000001", "completion": "0.000002"}
+    hours = [
+        {"utc_start": 0, "utc_end": 1200, **cheap},
+        {"utc_start": 1200, "utc_end": 0, "prompt": "0.000003", "completion": "0"},
+    ]
+    listing = {
+        "data": [{"id": "vendor/long", "pricing": {**cheap, "overrides": hours}}]
+    }
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--write"]
+    )
+
+    cli.main()
+
+    (model,) = load_config(config)["models"]
+    assert model["input_cost_per_million"] == pytest.approx(3)
+    assert model["output_cost_per_million"] == pytest.approx(2)
+    assert len(model["pricing_tiers"]) == 1
+    assert "prices by prompt size or hour changed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("model_id", "listed", "saved"),
+    [("openai/long", "0.000004", 4), ("google/gemini-x", "0.000000375", 1.375)],
+)
+def test_pricing_refresh_write_saves_the_write_rate_and_the_config_loads(
+    model_id, listed, saved, monkeypatch, tmp_path, capsys
+):
+    config = tmp_path / "benchmark.json"
+    row = {
+        "provider": "openrouter",
+        "model": model_id,
+        "input_cost_per_million": 1,
+        "output_cost_per_million": 2,
+        "pricing_metadata": {"source": "live catalog"},
+    }
+    config.write_text(json.dumps({"prompt": "ok", "models": [row]}))
+    pricing = {
+        "prompt": "0.000001",
+        "completion": "0.000002",
+        "input_cache_write": listed,
+    }
+    listing = {"data": [{"id": model_id, "pricing": pricing}]}
+    monkeypatch.setattr("llm_preflight.catalog._get_json", lambda *a, **k: listing)
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "pricing-refresh", str(config), "--write"]
+    )
+
+    cli.main()
+
+    (model,) = load_config(config)["models"]
+    assert model["cache_write_input_cost_per_million"] == pytest.approx(saved)
+    assert "cache-write price changed" in capsys.readouterr().out
+
+
+def test_run_refuses_a_non_text_model(monkeypatch, tmp_path, capsys, own_results):
+    config = tmp_path / "benchmark.json"
+    models = [{"provider": "mock", "model": "jev-1", "response": "ok"}]
+    config.write_text(json.dumps({"prompt": "hi", "models": models}))
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(config), "--no-save"])
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == 2
+    assert (
+        "typed-decision and other non-text catalogue types are incompatible "
+        "with the text smoke adapter: mock:jev-1"
+    ) in capsys.readouterr().err

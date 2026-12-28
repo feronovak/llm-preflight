@@ -6,6 +6,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+# Read from beside a config that names no `env_file`.
+DEFAULT_ENV_FILE = ".env.production"
+
 
 def resolve_config_env_file(
     config_path: Path,
@@ -26,7 +29,7 @@ def resolve_config_env_file(
     config_dir = config_path.resolve().parent
     reference = config.get("env_file")
     if reference is None:
-        return (config_dir / ".env.production").resolve(), "default"
+        return (config_dir / DEFAULT_ENV_FILE).resolve(), "default"
     if not isinstance(reference, str) or not reference.strip():
         raise ValueError("env_file must be a non-empty relative path")
     candidate = Path(reference.replace("\\", "/"))

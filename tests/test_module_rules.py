@@ -126,7 +126,7 @@ def test_no_module_imports_cli_or_commands():
     found = {
         f"{module} imports {used}"
         for module, used, _name in _package_uses()
-        if (used == cli or used == commands or used.startswith(f"{commands}."))
+        if (used in (cli, commands) or used.startswith(f"{commands}."))
         and not allowed(module, used)
     }
 
@@ -204,3 +204,48 @@ def test_the_suppression_rule_sees_a_missing_reason():
     )
 
     assert _unexplained(source) == [1, 8]
+
+
+# The clock reads that only `llm_preflight/clock.py` may make.
+CLOCK_READS = {"datetime.now", "datetime.utcnow", "datetime.today", "date.today"}
+
+
+def _clock_reads(source: str) -> list[int]:
+    """The lines that read the wall clock, however `datetime` was imported."""
+    tree = ast.parse(source)
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "datetime":
+            aliases.update({a.asname or a.name: a.name for a in node.names})
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            owner = _dotted(node.value).removeprefix("datetime.")
+            if f"{aliases.get(owner, owner)}.{node.attr}" in CLOCK_READS:
+                found.append(node.lineno)
+    return sorted(found)
+
+
+def test_only_clock_reads_the_time():
+    found = [
+        f"{path.relative_to(ROOT).as_posix()}:{number}"
+        for module, path in SOURCES.items()
+        if module.split(".")[0] == PACKAGE and module != f"{PACKAGE}.clock"
+        for number in _clock_reads(path.read_text(encoding="utf-8"))
+    ]
+
+    assert found == []
+
+
+def test_the_clock_rule_sees_every_way_of_reading_the_time():
+    source = (
+        "import datetime\n"
+        "from datetime import date, datetime as moment\n"
+        "a = moment.now()\n"
+        "b = date.today()\n"
+        "c = datetime.datetime.utcnow()\n"
+        "d = datetime.date.today()\n"
+        "e = moment.fromisoformat('2026-01-01')\n"
+    )
+
+    assert _clock_reads(source) == [3, 4, 5, 6]

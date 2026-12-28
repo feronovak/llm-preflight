@@ -236,6 +236,19 @@ def test_unicode_in_data_strings_qualifies(repo):
     assert repo.classify()["reasons"] == []
 
 
+def test_moving_the_gemini_cache_write_date_qualifies(repo):
+    repo.edit(
+        MODELS,
+        _edit_rows(
+            lambda d: d["request_lists"]["gemini_4_cache_writes"].update(
+                billed_from="2027-02-01", models=["gemini-helium", "gemini-new"]
+            )
+        ),
+    )
+    repo.release_prep()
+    assert repo.classify()["reasons"] == []
+
+
 def test_data_docs_tests_and_version_files_qualify(repo):
     _write(repo.path, "docs/data/models.md", "more rows\n")
     _write(repo.path, "docs/images/measured-models-a.svg", "<svg/>\n")
@@ -391,7 +404,7 @@ def test_classify_rejects_schema_version_unknown_key_duplicate_key_or_added_file
 def test_classify_rejects_json_that_is_not_strict(repo, change):
     repo.edit(MODELS, change)
     repo.release_prep()
-    with pytest.raises(rc.ClassifierError, match="models.json"):
+    with pytest.raises(rc.ClassifierError, match=r"models.json"):
         repo.classify()
 
 

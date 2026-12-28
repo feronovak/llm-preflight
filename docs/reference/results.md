@@ -187,7 +187,7 @@ entry that holds it and did not run in the saved run, also when `--prompt` or
 | `models` | One result object per attempted model, in run order. |
 | `total_input_tokens`, `total_output_tokens`, `total_estimated_cost_usd` | Reported token subtotals including warmups. Total cost is `null` whenever any represented request lacks usable usage or pricing. |
 | `priced_cost_usd`, `cost_confidence`, `unpriced_models` | Known cost subtotal (`null` if none is known), coverage (`complete`, `partial`, or `unknown`), and models with missing usable prices. Missing usage alone does not make a model unpriced. |
-| `cost_coverage` | Additive counts across measured and warmup samples: `known_requests`, `missing_usage_requests`, `missing_price_requests`, and `unobserved_retry_requests`. Missing usage includes malformed counts. A request for a service tier that is not priced has `unpriced_tier: true` on its sample and counts in `missing_price_requests`; a summary with such requests also counts them in `unpriced_tier_requests`. The two missing-evidence counts can overlap on one request. Retry attempts have no retained usage and prevent a complete total; known final-response cost remains in the subtotal. |
+| `cost_coverage` | Additive counts across measured and warmup samples: `known_requests`, `missing_usage_requests`, `missing_price_requests`, and `unobserved_retry_requests`. Missing usage includes malformed counts. A request for a service tier that is not priced has `unpriced_tier: true` on its sample and counts in `missing_price_requests`; a summary with such requests also counts them in `unpriced_tier_requests`. A request that asked for a longer cache lifetime than its [write rate](../guides/pricing-and-safety.md#pricing-confidence) covers, and did not report zero written tokens, has `unpriced_cache_lifetime: true` and is counted the same way, in `unpriced_cache_lifetime_requests`. The two missing-evidence counts can overlap on one request. Retry attempts have no retained usage and prevent a complete total; known final-response cost remains in the subtotal. |
 | `usage_coverage` | Counts of requests reporting usable `input_tokens` and `output_tokens`, separately. Compare each with the sum of measured and warmup request counts before treating its token subtotal as complete. |
 | `pricing_warnings` | Pricing freshness or availability warnings. |
 | `pricing_coverage` | Coverage for every selected direct model and OpenRouter route, including `priced`, `undated`, `stale`, or `unknown` status, source, source URL, as-of date, stable warning code, remediation, and whether a mock fixture is pricing-exempt. The summary separates all `selected` rows from `billable` rows and `exempt` mock fixtures, so `priced` never counts a mock. `ok` is false for stale or unknown pricing; `enforcement_ok` additionally becomes false for undated pricing when `require_current_pricing` is enabled. It is the paid-run gate under that setting. `--pricing-check` exits on it only with `require_current_pricing` or `--require-fresh-data`; otherwise a stale bundled or models data file price leaves `enforcement_ok` false and exits 0. |
@@ -353,8 +353,9 @@ object: `ok`, `comparability`, `cost_comparability`, `warnings` and `models[]`. 
 `latency_p95_delta_seconds`, `success_rate_delta`, `valid_output_rate_delta`,
 `cost_delta_usd`, and `regressions`. An added model has `status: "added"` and
 no regression by itself. A removed model has `status: "removed"` and counts as a
-regression; incompatible results mark every row `incompatible`. A non-empty `regressions` list makes `--ci` exit 1. So does
-a current result whose own decision is `fail`, for example because an added
+regression. Removed models come first in `models`, in the order of the baseline's
+`models`. Incompatible results mark every row `incompatible`. A non-empty
+`regressions` list makes `--ci` exit 1. So does a current result whose own decision is `fail`, for example because an added
 model failed: `ok` is then `false` and `warnings` says so. When no model is in
 both results, `warnings` holds `nothing was compared: no model is in both
 results` and `ok` is `false`.
@@ -551,7 +552,9 @@ with no credentials and no provider request, and reads each record file and
 every `*.preflight.json` under each directory. It never follows a linked folder
 there: when a link that is not to a file leads out of the given directories,
 broken or not, the decision is `undecided` with `record_error`, also when its
-target holds no records.
+target holds no records. The same holds for a link to a file the gate may not
+reach, and for a folder that can be listed but not entered when the system
+refuses to describe an entry in it that is not a `*.preflight.json` file.
 
 | Field | Meaning |
 |---|---|

@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
+from datetime import date
 from typing import Any
 
 from .eligibility import IncompatibleCatalogTypeError, incompatible_text_smoke_reason
@@ -21,16 +22,26 @@ from .model_data import (
     BUNDLED_BEHAVIOURS,
     BUNDLED_CALL_RULES,
     BUNDLED_REQUEST_LISTS,
+    OVERLAY_SOURCE,
     lookup_id,
 )
-from .pricing import has_public_price, valid_token_count
+from .pricing import (
+    default_lifetime_write_rate,
+    has_public_price,
+    lists_write_storage_only,
+    sets_write_rate,
+    valid_token_count,
+)
 from .providers import (
     FOUNDRY_DEPLOYMENT_TYPES,
     PROVIDER_DEFAULTS,
     PROVIDER_OPTION_SECTIONS,
+    adapter_fault,
     bedrock_region,
+    has_openrouter_preset,
     has_openrouter_suffix,
     on_openrouter,
+    with_provider_defaults,
 )
 from .redaction import REDACTED, credential_from_env, mask_base_url
 from .retirements import bundled_alias
@@ -183,6 +194,10 @@ def validate_foundry_route(model: dict[str, Any]) -> None:
 
 
 # Native routes held to one text adapter, token-limit parameter and request checks.
+# Model Studio's max_tokens excludes reasoning on the combined-output models.
+_QWEN_COMBINED_PARAMETER = "max_completion_tokens"
+# Their APIs do not take `stream_options`.
+_NO_STREAM_OPTIONS = frozenset({"mistral", "cohere", "zai"})
 _NATIVE_TEXT_PROVIDERS = frozenset(
     {"moonshot", "minimax", "mistral", "meta", "cohere", "foundry", "bedrock"}
 )
@@ -306,7 +321,9 @@ def _is_switched_off(key: str, value: Any) -> bool:
     return not value
 
 
-def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+def unseen_cost_settings(
+    model: dict[str, Any], options: dict[str, Any], today: date | None = None
+) -> list[str]:
     """The settings that add input or fees whose size cannot be known."""
     sent = sent_provider_options(model, options)
     keys = [key for key in _UNCOUNTED_INPUT_KEYS if key in sent]
@@ -320,7 +337,204 @@ def unseen_cost_settings(model: dict[str, Any], options: dict[str, Any]) -> list
     settings = [f"request.provider_options.{key}" for key in keys]
     if has_openrouter_suffix(model, "online"):
         settings.append("the :online model suffix")
+    settings += longer_cache_settings(model, options, today)
+    settings += unpriced_cache_write_settings(model, options)
     return settings + unpriced_tier_settings(model, options)
+
+
+# Request fields that carry a cache lifetime in `ttl`, and the lifetimes whose
+# writes the listed, bundled or overlay write rate covers.
+_CACHE_CONTROL_KEYS = frozenset(
+    {"cache_control", "prompt_cache_options", "prompt_cache_breakpoint"}
+)
+_DEFAULT_CACHE_LIFETIMES = (None, "5m", "30m")
+# A `cache_control` on a model whose writes add storage is kept for 5 minutes.
+_STORAGE_CACHE_LIFETIMES = (None, "5m")
+
+
+def _asks_longer_lifetime(value: Any, control: tuple[str | None, ...]) -> bool:
+    """Whether a cache control anywhere inside `value` has a longer `ttl`.
+
+    `control` holds the lifetimes that count as the default in `cache_control`.
+    """
+    if isinstance(value, list):
+        return any(_asks_longer_lifetime(item, control) for item in value)
+    if not isinstance(value, dict):
+        return False
+    return any(
+        (
+            key in _CACHE_CONTROL_KEYS
+            and isinstance(item, dict)
+            and item.get("ttl")
+            not in (control if key == "cache_control" else _DEFAULT_CACHE_LIFETIMES)
+        )
+        or _asks_longer_lifetime(item, control)
+        for key, item in value.items()
+    )
+
+
+def longer_cache_settings(
+    model: dict[str, Any], options: dict[str, Any], today: date | None = None
+) -> list[str]:
+    """The settings asking for a cache lifetime the model's write rate is not for.
+
+    An owner's own price is trusted.
+    """
+    if not default_lifetime_write_rate(model, today):
+        return []
+    sent = sent_provider_options(model, options)
+    control = (
+        _STORAGE_CACHE_LIFETIMES
+        if lists_write_storage_only(str(model.get("model")))
+        else _DEFAULT_CACHE_LIFETIMES
+    )
+    settings = [
+        f"request.provider_options.{key}"
+        for key, value in sent.items()
+        if _asks_longer_lifetime({key: value}, control)
+        or (key == "prompt_cache_retention" and value not in _DEFAULT_CACHE_LIFETIMES)
+    ]
+    if _asks_longer_lifetime(options.get("system_prompt"), control):
+        settings.append("request.system_prompt")
+    return [f"the cache lifetime in {setting}" for setting in settings]
+
+
+# Authors whose cache writes cost more than input; Gemini is one behind OpenRouter.
+_DEARER_WRITE_AUTHORS = ("anthropic", "qwen")
+_GPT_VERSION = re.compile(r"gpt-(\d+)(?:\.(\d+))?")
+
+
+def _writes_unasked(name: str) -> bool:
+    """Whether this OpenAI model is GPT-5.6 or later, which writes by itself."""
+    version = _GPT_VERSION.match(name)
+    return version is not None and (int(version[1]), int(version[2] or 0)) >= (5, 6)
+
+
+def _dearer_write_family(model: dict[str, Any]) -> str | None:
+    """Whose write surcharge applies to this model, also behind a router."""
+    author = str(model.get("provider"))
+    name = str(model.get("model")).lower()
+    if author == "openrouter":
+        if lists_write_storage_only(name):
+            return "gemini"
+        author, _, name = name.lstrip("~").partition("/")
+    elif author == "bedrock" and "anthropic" in re.split(r"[./:]", name):
+        author = "anthropic"
+    if author == "openai":
+        return author if _writes_unasked(name) else None
+    return author if author in _DEARER_WRITE_AUTHORS else None
+
+
+def _marks_cache_write(value: Any) -> bool:
+    """Whether a `cache_control` anywhere inside `value` asks for a write."""
+    if isinstance(value, list):
+        return any(map(_marks_cache_write, value))
+    if not isinstance(value, dict):
+        return False
+    return any(
+        (
+            key == "cache_control"
+            and isinstance(item, dict)
+            and (item.get("type") == "ephemeral" or item.get("ttl") is not None)
+        )
+        or _marks_cache_write(item)
+        for key, item in value.items()
+    )
+
+
+def _asks_qwen_cache_write(model: dict[str, Any], cache_options: Any) -> bool:
+    """Whether `prompt_cache_options` places a breakpoint, which bills a write.
+
+    Without a `mode`, the Responses API takes `implicit`; Chat places none.
+    """
+    if not isinstance(cache_options, dict):
+        return False
+    mode = cache_options.get("mode")
+    return mode == "implicit" or (
+        mode is None and model.get("adapter") == "openai_responses"
+    )
+
+
+def _keeps_qwen_session_cache(model: dict[str, Any]) -> bool:
+    headers = model.get("headers")
+    return (
+        model.get("adapter") == "openai_responses"
+        and isinstance(headers, dict)
+        and any(
+            str(name).lower() == "x-dashscope-session-cache"
+            and str(value).lower() == "enable"
+            for name, value in headers.items()
+        )
+    )
+
+
+def _marks_breakpoint(system_prompt: Any) -> bool:
+    return isinstance(system_prompt, list) and any(
+        isinstance(part, dict) and part.get("prompt_cache_breakpoint")
+        for part in system_prompt
+    )
+
+
+def _unasked_write(model: dict[str, Any], sent: dict[str, Any]) -> str | None:
+    """The write an OpenAI model makes unless the request turns writes off."""
+    cache_options = sent.get("prompt_cache_options")
+    if isinstance(cache_options, dict) and cache_options.get("mode") == "explicit":
+        return None
+    write = "a cache write the model makes"
+    # The direct Responses adapter refuses `prompt_cache_options`.
+    if model.get("provider") == "openai" and model.get("adapter") == "openai_responses":
+        return f"{write} without being asked"
+    return f'{write} unless request.provider_options.prompt_cache_options.mode is "explicit"'
+
+
+def unpriced_cache_write_settings(
+    model: dict[str, Any], options: dict[str, Any]
+) -> list[str]:
+    """What makes a request write to the cache at a rate the price does not state.
+
+    Only for a bundled or overlay price: an owner's own price is trusted.
+    """
+    source = (model.get("pricing_metadata") or {}).get("source")
+    family = _dearer_write_family(model)
+    if (
+        source not in ("official snapshot", OVERLAY_SOURCE)
+        or family is None
+        or sets_write_rate(model)
+    ):
+        return []
+    sent = sent_provider_options(model, options)
+    system_prompt = options.get("system_prompt")
+    qwen = family == "qwen"
+    routed = model.get("provider") == "openrouter"
+    # OpenRouter turns a mark into an OpenAI breakpoint and a breakpoint into a
+    # mark; direct OpenAI reads no mark.
+    reads_marks = routed or family != "openai"
+    reads_breakpoints = routed or family in ("openai", "qwen")
+    settings = [
+        f"request.provider_options.{key}"
+        for key, value in sent.items()
+        # Alibaba ignores a mark on a tool definition.
+        if (
+            reads_marks
+            and not (qwen and key == "tools")
+            and _marks_cache_write({key: value})
+        )
+        or (
+            qwen
+            and key == "prompt_cache_options"
+            and _asks_qwen_cache_write(model, value)
+        )
+    ]
+    if (reads_marks and _marks_cache_write(system_prompt)) or (
+        reads_breakpoints and _marks_breakpoint(system_prompt)
+    ):
+        settings.append("request.system_prompt")
+    if qwen and _keeps_qwen_session_cache(model):
+        settings.append("the x-dashscope-session-cache header")
+    writes = [f"the cache write in {setting}" for setting in settings]
+    if family == "openai" and (unasked := _unasked_write(model, sent)):
+        writes.append(unasked)
+    return writes
 
 
 # Fields that pick a service tier, and the values that keep the standard price.
@@ -328,25 +542,107 @@ _TIER_KEYS = ("service_tier", "serviceTier", "speed")
 _STANDARD_TIERS = (None, "auto", "default", "standard", "standard_only", "unspecified")
 
 
+# The last part of an OpenRouter endpoint slug that names a tier, such as
+# `vendor/us/fast`. All but `flex` and `ultrafast` bill as priority.
+_PRIORITY_ENDINGS = ("priority", "fast", "turbo", "highspeed", "prime")
+_TIER_ENDINGS = (*_PRIORITY_ENDINGS, "flex", "ultrafast")
+
+
+def _routed_endpoints(
+    model: dict[str, Any], sent: dict[str, Any]
+) -> dict[str, list[str]]:
+    """The endpoint names OpenRouter is asked to use, by `provider` field."""
+    routing = sent.get("provider")
+    if not (on_openrouter(model) and isinstance(routing, dict)):
+        return {}
+    routed = {}
+    for key in ("order", "only"):
+        value = routing.get(key)
+        names = value if isinstance(value, list) else [value]
+        routed[key] = [name for name in names if isinstance(name, str)]
+    return routed
+
+
+def _slug_tier(name: str) -> str | None:
+    """The tier an endpoint slug ends in; a bare name is not a slug."""
+    _, slash, ending = name.rpartition("/")
+    ending = ending.lower()
+    return ending if slash and ending in _TIER_ENDINGS else None
+
+
+def _tier_slug_fields(routed: dict[str, list[str]]) -> list[str]:
+    return [key for key, names in routed.items() if any(map(_slug_tier, names))]
+
+
+def _covers_endpoints(
+    priced: Any, routed: dict[str, list[str]], routing: dict[str, Any]
+) -> bool:
+    """Whether a price for one tier holds for every endpoint the request may use."""
+    for names in routed.values():
+        for tier in map(_slug_tier, names):
+            if tier in _PRIORITY_ENDINGS:
+                if priced not in _PRIORITY_ENDINGS:
+                    return False
+            elif tier is None or tier != priced:
+                return False
+    # Without `only`, a failed flex endpoint falls back to a dearer one.
+    return (
+        priced != "flex"
+        or bool(routed["only"])
+        or routing.get("allow_fallbacks") is False
+    )
+
+
+def _keeps_standard_price(model: dict[str, Any], key: str, value: Any) -> bool:
+    """Whether a tier field's value leaves the request at the standard price."""
+    # Of OpenRouter's `service_tier` values, only `default` is documented to
+    # keep priority endpoints out.
+    if key == "service_tier" and on_openrouter(model):
+        return value in (None, "default")
+    return value in _STANDARD_TIERS
+
+
+def _adds_default_tier(model: dict[str, Any], options: dict[str, Any]) -> bool:
+    """Whether to keep priority endpoints out of a request that asks for no tier."""
+    if not on_openrouter(model) or has_openrouter_suffix(model, "nitro"):
+        return False
+    sent = sent_provider_options(model, options)
+    return (
+        sent.get("service_tier") is None
+        and all(sent.get(key) in _STANDARD_TIERS for key in ("serviceTier", "speed"))
+        and not _tier_slug_fields(_routed_endpoints(model, sent))
+    )
+
+
 def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
     """The settings that ask for a tier the model's price was not read for."""
+    # An OpenRouter preset's `provider` settings, unseen here, can pick a tier.
+    if has_openrouter_preset(model):
+        return ["the @preset/ model ID"]
     sent = sent_provider_options(model, options)
     # An owner names the tier their own price was read for.
     priced = (model.get("pricing_metadata") or {}).get("service_tier")
     # OpenRouter can serve a :nitro model from a priority endpoint.
     nitro = has_openrouter_suffix(model, "nitro")
+    routed = _routed_endpoints(model, sent)
+    slug_fields = _tier_slug_fields(routed)
     # A tuple compares by equality, so a list or object is unpriced, not hashed.
     if priced in _STANDARD_TIERS:
         settings = [
             f"request.provider_options.{key}"
             for key in _TIER_KEYS
-            if sent.get(key) not in _STANDARD_TIERS
+            if not _keeps_standard_price(model, key, sent.get(key))
         ]
+        settings += [f"request.provider_options.provider.{key}" for key in slug_fields]
         return settings + (["the :nitro model suffix"] if nitro else [])
     # A price for one tier holds only for a request that asks for exactly it.
     asked = [sent[key] for key in _TIER_KEYS if sent.get(key) is not None]
     asked += ["priority"] if nitro else []
-    exact = asked and all(tier == priced for tier in asked)
+    exact = all(tier == priced for tier in asked)
+    if slug_fields:
+        exact = exact and _covers_endpoints(priced, routed, sent["provider"])
+    else:
+        exact = exact and bool(asked)
     return [] if exact else ["pricing_metadata.service_tier"]
 
 
@@ -527,47 +823,244 @@ def _validate_claude_options(model: dict[str, Any], options: dict[str, Any]) -> 
             raise ValueError(f"{model.get('model')} needs a change to {refused}")
 
 
+def _validate_gemini_4_options(model_id: str, options: dict[str, Any]) -> None:
+    """Refuse the limits and settings Gemini 4 does not take."""
+    limit = reply_limit(options)
+    if not is_output_limit(limit):
+        raise ValueError(
+            "Gemini 4 needs request.max_output_tokens to be a positive whole number"
+        )
+    if limit > 65_536:
+        raise ValueError("Gemini 4 synchronous output is limited to 65536 tokens")
+    provider_options = _provider_options(options, "gemini")
+    if "cachedContent" in provider_options:
+        raise ValueError("Gemini 4 supports implicit caching only")
+    thinking = provider_options.get("generationConfig", {}).get("thinkingConfig", {})
+    if not isinstance(thinking, dict):
+        raise ValueError("Gemini 4 thinkingConfig must be an object")  # noqa: TRY004 - callers catch ValueError
+    levels = GEMINI_4_THINKING_LEVELS[model_id]
+    if thinking.get("thinkingLevel", "MEDIUM") not in levels:
+        raise ValueError(f"Gemini 4 thinkingLevel must be {', '.join(levels)}")
+
+
+def _check_meta(
+    _model: dict[str, Any],
+    _options: dict[str, Any],
+    provider_options: dict[str, Any],
+) -> None:
+    _validate_meta_options(provider_options)
+
+
+def _check_mistral(
+    model: dict[str, Any],
+    options: dict[str, Any],
+    provider_options: dict[str, Any],
+) -> None:
+    if model.get("model", "") in MISTRAL_GREEDY_TOP_P_MODELS:
+        _reject_mistral_greedy_without_top_p_one(options, provider_options)
+
+
+def _check_moonshot(
+    model: dict[str, Any],
+    _options: dict[str, Any],
+    provider_options: dict[str, Any],
+) -> None:
+    model_id = model.get("model", "")
+    cache_options = provider_options.get("prompt_cache_options", {})
+    if (
+        not isinstance(cache_options, dict)
+        or cache_options.get("mode", "implicit") != "implicit"
+        or cache_options.get("ttl", "5m") != "5m"
+    ):
+        raise ValueError("Kimi snapshot supports implicit 5m cache-write pricing only")
+    efforts = (
+        ("low", "medium", "high", "xhigh", "max")
+        if model_id in _LISTS["moonshot_five_efforts"]
+        else ("low", "high", "max")
+    )
+    if (
+        "thinking" in provider_options
+        or provider_options.get("reasoning_effort", "max") not in efforts
+    ):
+        raise ValueError(
+            f"{model_id} requires reasoning_effort {', '.join(efforts[:-1])}, "
+            f"or {efforts[-1]}; remove thinking"
+        )
+    if {
+        "temperature",
+        "top_p",
+        "n",
+        "presence_penalty",
+        "frequency_penalty",
+    } & provider_options.keys():
+        raise ValueError(
+            "Kimi K3.1 sampling parameters are fixed; omit provider sampling options"
+        )
+
+
+def _check_minimax(
+    model: dict[str, Any],
+    _options: dict[str, Any],
+    provider_options: dict[str, Any],
+) -> None:
+    if provider_options.get("reasoning_split", True) is not True:
+        raise ValueError("MiniMax text preflight requires reasoning_split=true")
+    thinking = provider_options.get("thinking", {"type": "adaptive"})
+    allowed = (
+        ("adaptive",)
+        if model["model"] in _LISTS["minimax_adaptive_only"]
+        else ("adaptive", "disabled")
+    )
+    if not isinstance(thinking, dict) or thinking.get("type") not in allowed:
+        raise ValueError("MiniMax reasoning requires a supported thinking type")
+    if provider_options.get("reasoning_effort", "max") not in (
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    ):
+        raise ValueError("MiniMax reasoning effort is unsupported")
+
+
+def _check_zai(
+    model: dict[str, Any],
+    _options: dict[str, Any],
+    provider_options: dict[str, Any],
+) -> None:
+    if model.get("model") in _LISTS["zai_reasoning_required"]:
+        thinking = provider_options.get("thinking", {"type": "enabled"})
+        if not isinstance(thinking, dict) or thinking.get("type") != "enabled":
+            raise ValueError("GLM-5.3 models require enabled reasoning")
+    # The Responses adapter builds its own body, without this model's rule.
+    if (
+        model.get("adapter") != "openai_responses"
+        and model.get("model", "") == "glm-5.3"
+        and provider_options.get("reasoning_effort", "max")
+        not in ("low", "high", "max")
+    ):
+        raise ValueError("GLM-5.3 reasoning effort must be low, high, or max")
+
+
+def _check_qwen(
+    model: dict[str, Any],
+    _options: dict[str, Any],
+    provider_options: dict[str, Any],
+) -> None:
+    if model.get("model") not in _LISTS["qwen_combined_output"]:
+        return
+    parameter = model.get("max_tokens_parameter", _QWEN_COMBINED_PARAMETER)
+    thinking_disabled = provider_options.get(
+        "enable_thinking"
+    ) is False and provider_options.get("reasoning_effort") in (None, "none")
+    if parameter != _QWEN_COMBINED_PARAMETER and not (
+        parameter == "max_tokens" and thinking_disabled
+    ):
+        raise ValueError(
+            "native Qwen reasoning requires max_tokens_parameter=max_completion_tokens; "
+            "max_tokens is safe only with explicitly disabled thinking"
+        )
+
+
+_PROVIDER_RULES = {
+    "meta": _check_meta,
+    "mistral": _check_mistral,
+    "moonshot": _check_moonshot,
+    "minimax": _check_minimax,
+    "zai": _check_zai,
+    "qwen": _check_qwen,
+}
+
+
+def _reject_unsupported_responses_options(options: dict[str, Any]) -> None:
+    supported = {
+        "reasoning",
+        "text",
+        "service_tier",
+        "prompt_cache_retention",
+        "prompt_cache_key",
+    }
+    unsupported = _provider_options(options, "openai").keys() - supported
+    if unsupported:
+        raise ValueError(
+            "Responses provider_options are unsupported: "
+            + ", ".join(sorted(unsupported))
+            + "; use the configured prompt and request.max_output_tokens"
+        )
+
+
+def _reject_unpriced_claude_settings(model_id: str, options: dict[str, Any]) -> None:
+    provider_options = _provider_options(options, "anthropic")
+    if provider_options.get("speed", "standard") != "standard":
+        raise ValueError(
+            "Anthropic preflight prices standard-speed requests only; "
+            "fast mode is not priced"
+        )
+    if (
+        model_id in _LISTS["anthropic_no_inference_geo"]
+        and "inference_geo" in provider_options
+    ):
+        raise ValueError(f"{model_id} does not support inference_geo")
+
+
+def _validate_native_text(
+    model: dict[str, Any],
+    options: dict[str, Any],
+    provider_options: dict[str, Any],
+) -> None:
+    """The checks every reviewed native Chat Completions route shares."""
+    provider = str(model.get("provider"))
+    expected_parameter = PROVIDER_DEFAULTS[provider].get(
+        "max_tokens_parameter", "max_tokens"
+    )
+    allowed_parameters = (
+        {"max_completion_tokens", "max_tokens"}
+        if provider in {"foundry", "bedrock"}
+        else {expected_parameter}
+    )
+    if model.get("max_tokens_parameter", expected_parameter) not in allowed_parameters:
+        raise ValueError(
+            f"native {provider} requires max_tokens_parameter="
+            + " or ".join(sorted(allowed_parameters))
+        )
+    if options.get("input_images"):
+        raise ValueError(f"the native {provider} adapter currently supports text only")
+    if provider_options.get("service_tier", "standard") not in ("standard", "auto"):
+        raise ValueError("native provider service_tier requires standard pricing")
+    hosted = {"tools", "functions", "documents", "connectors", "web_search"}
+    hosted |= {"web_search_options", *_HOSTED_KEYS}
+    if hosted & provider_options.keys():
+        raise ValueError(
+            "native text preflight does not execute tools or hosted retrieval"
+        )
+
+
 def validate_native_request_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> None:
     """Keep native request identity and limits aligned with the shared plan."""
     provider = str(model.get("provider") or "")
     model_id = model.get("model", "")
+    # The Responses adapter builds its own body, without these models' rules.
+    own_route = model.get("adapter") != "openai_responses"
+    # First, so that images get this message whatever else is wrong.
+    if (
+        own_route
+        and provider == "zai"
+        and model_id == "glm-5.3"
+        and options.get("input_images")
+    ):
+        raise ValueError("GLM-5.3 is text-only; remove input_images")
     strict_openai = provider == "openai" and model_id.startswith(_GPT_6_PREFIXES)
     if provider == "openai" and model.get("adapter") == "openai_responses":
-        supported = {
-            "reasoning",
-            "text",
-            "service_tier",
-            "prompt_cache_retention",
-            "prompt_cache_key",
-        }
-        unsupported = _provider_options(options, provider).keys() - supported
-        if unsupported:
-            raise ValueError(
-                "Responses provider_options are unsupported: "
-                + ", ".join(sorted(unsupported))
-                + "; use the configured prompt and request.max_output_tokens"
-            )
+        _reject_unsupported_responses_options(options)
     sent_options = _provider_options(options, _merged_section(model))
     _reject_output_limit_override(sent_options)
     _reject_completion_count(model, sent_options)
     if _merged_section(model) == "gemini":
         _validate_gemini_generation_config(options)
-    if (
-        provider == "anthropic"
-        and _provider_options(options, provider).get("speed", "standard") != "standard"
-    ):
-        raise ValueError(
-            "Anthropic preflight prices standard-speed requests only; "
-            "fast mode is not priced"
-        )
-    if (
-        provider == "anthropic"
-        and model_id in _LISTS["anthropic_no_inference_geo"]
-        and "inference_geo" in _provider_options(options, provider)
-    ):
-        raise ValueError(f"{model_id} does not support inference_geo")
+    if provider == "anthropic":
+        _reject_unpriced_claude_settings(model_id, options)
     # Exact IDs: only these GPT-5.6 models are held to the bundled standard rates.
     if provider == "openai" and model_id in _LISTS["openai_gpt56_standard_priced"]:
         _validate_openai_standard_pricing(
@@ -589,115 +1082,14 @@ def validate_native_request_options(
         validate_foundry_route(model)
     if provider == "bedrock":
         validate_bedrock_route(model)
+    if fault := adapter_fault(model):
+        raise ValueError(fault)
     if provider in _NATIVE_TEXT_PROVIDERS:
-        expected_adapter = (
-            "cohere_chat" if provider == "cohere" else "openai_compatible_chat"
-        )
-        if model.get("adapter") not in {None, expected_adapter}:
-            raise ValueError(f"native {provider} requires adapter={expected_adapter}")
-        expected_parameter = (
-            "max_completion_tokens"
-            if provider in {"minimax", "meta", "foundry", "bedrock"}
-            else "max_tokens"
-        )
-        allowed_parameters = (
-            {"max_completion_tokens", "max_tokens"}
-            if provider in {"foundry", "bedrock"}
-            else {expected_parameter}
-        )
-        if (
-            model.get("max_tokens_parameter", expected_parameter)
-            not in allowed_parameters
-        ):
-            raise ValueError(
-                f"native {provider} requires max_tokens_parameter="
-                + " or ".join(sorted(allowed_parameters))
-            )
-        if options.get("input_images"):
-            raise ValueError(
-                f"the native {provider} adapter currently supports text only"
-            )
-        if provider_options.get("service_tier", "standard") not in ("standard", "auto"):
-            raise ValueError("native provider service_tier requires standard pricing")
-        hosted = {"tools", "functions", "documents", "connectors", "web_search"}
-        hosted |= {"web_search_options", *_HOSTED_KEYS}
-        if hosted & provider_options.keys():
-            raise ValueError(
-                "native text preflight does not execute tools or hosted retrieval"
-            )
-    if provider == "meta":
-        _validate_meta_options(provider_options)
-    if provider == "mistral" and model_id in MISTRAL_GREEDY_TOP_P_MODELS:
-        _reject_mistral_greedy_without_top_p_one(options, provider_options)
-    if provider == "moonshot":
-        cache_options = provider_options.get("prompt_cache_options", {})
-        if (
-            not isinstance(cache_options, dict)
-            or cache_options.get("mode", "implicit") != "implicit"
-            or cache_options.get("ttl", "5m") != "5m"
-        ):
-            raise ValueError(
-                "Kimi snapshot supports implicit 5m cache-write pricing only"
-            )
-        efforts = (
-            ("low", "medium", "high", "xhigh", "max")
-            if model_id in _LISTS["moonshot_five_efforts"]
-            else ("low", "high", "max")
-        )
-        if (
-            "thinking" in provider_options
-            or provider_options.get("reasoning_effort", "max") not in efforts
-        ):
-            raise ValueError(
-                f"{model_id} requires reasoning_effort {', '.join(efforts[:-1])}, "
-                f"or {efforts[-1]}; remove thinking"
-            )
-        if {
-            "temperature",
-            "top_p",
-            "n",
-            "presence_penalty",
-            "frequency_penalty",
-        } & provider_options.keys():
-            raise ValueError(
-                "Kimi K3.1 sampling parameters are fixed; omit provider sampling options"
-            )
-    if provider == "minimax":
-        if provider_options.get("reasoning_split", True) is not True:
-            raise ValueError("MiniMax text preflight requires reasoning_split=true")
-        thinking = provider_options.get("thinking", {"type": "adaptive"})
-        allowed = (
-            ("adaptive",)
-            if model["model"] in _LISTS["minimax_adaptive_only"]
-            else ("adaptive", "disabled")
-        )
-        if not isinstance(thinking, dict) or thinking.get("type") not in allowed:
-            raise ValueError("MiniMax reasoning requires a supported thinking type")
-        if provider_options.get("reasoning_effort", "max") not in (
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max",
-        ):
-            raise ValueError("MiniMax reasoning effort is unsupported")
-    if provider == "zai" and model.get("model") in _LISTS["zai_reasoning_required"]:
-        thinking = provider_options.get("thinking", {"type": "enabled"})
-        if not isinstance(thinking, dict) or thinking.get("type") != "enabled":
-            raise ValueError("GLM-5.3 models require enabled reasoning")
-    if provider != "qwen" or model.get("model") not in _LISTS["qwen_combined_output"]:
-        return
-    parameter = model.get("max_tokens_parameter", "max_completion_tokens")
-    thinking_disabled = provider_options.get(
-        "enable_thinking"
-    ) is False and provider_options.get("reasoning_effort") in (None, "none")
-    if parameter != "max_completion_tokens" and not (
-        parameter == "max_tokens" and thinking_disabled
-    ):
-        raise ValueError(
-            "native Qwen reasoning requires max_tokens_parameter=max_completion_tokens; "
-            "max_tokens is safe only with explicitly disabled thinking"
-        )
+        _validate_native_text(model, options, provider_options)
+    if own_route and provider == "gemini" and model_id in GEMINI_4_MODELS:
+        _validate_gemini_4_options(model_id, options)
+    if rules := _PROVIDER_RULES.get(provider):
+        rules(model, options, provider_options)
 
 
 def reported_model(value: Any) -> str | None:
@@ -780,7 +1172,7 @@ def _classify_exception(exc: Exception) -> str:
 
 
 def _retry_delay(config: dict[str, Any], retry_index: int) -> float:
-    delay = config["initial_delay_seconds"] * (
+    delay: float = config["initial_delay_seconds"] * (
         config["backoff_multiplier"] ** max(0, retry_index - 1)
     )
     delay = min(delay, config["max_delay_seconds"])
@@ -938,6 +1330,11 @@ class ProviderClient(ABC):
         # Set by a paid run: no further attempt is sent once it is set.
         self.stop: threading.Event | None = None
 
+    def _route(self, path: str) -> str:
+        """`path` under the model's `base_url`."""
+        base: str = self.model["base_url"]
+        return base.rstrip("/") + path
+
     @abstractmethod
     def endpoint(self) -> str:
         pass
@@ -1009,6 +1406,12 @@ class ProviderClient(ABC):
             **(
                 {"unpriced_tier": True}
                 if unpriced_tier_settings(self.model, request_options)
+                else {}
+            ),
+            **(
+                {"unpriced_cache_lifetime": True}
+                if usage.get("cache_write_input_tokens") != 0
+                and longer_cache_settings(self.model, request_options)
                 else {}
             ),
             "output_tokens": usage.get("output_tokens"),
@@ -1100,9 +1503,12 @@ class ProviderClient(ABC):
         """One attempt: the reply as `_reply_result` takes it."""
         endpoint = self.endpoint()
         require_http_url(endpoint)
+        body = self.body(prompt, request_options)
+        if _adds_default_tier(self.model, request_options):
+            body["service_tier"] = "default"
         request = urllib.request.Request(
             endpoint,
-            data=json.dumps(self.body(prompt, request_options)).encode(),
+            data=json.dumps(body).encode(),
             headers={
                 "Content-Type": "application/json",
                 **self.headers(api_key),
@@ -1248,7 +1654,7 @@ class OpenAICompatibleClient(ProviderClient):
         }
 
     def endpoint(self) -> str:
-        return self.model["base_url"].rstrip("/") + "/chat/completions"
+        return self._route("/chat/completions")
 
     def headers(self, api_key: str | None) -> dict[str, str]:
         return {"Authorization": f"Bearer {api_key}"} if api_key else {}
@@ -1360,7 +1766,7 @@ class NativeTextClient(OpenAICompatibleClient):
         body = super().body(prompt, options)
         if self.model.get("provider") == "minimax":
             body.setdefault("reasoning_split", True)
-        if self.model.get("provider") == "mistral":
+        if self.model.get("provider") in _NO_STREAM_OPTIONS:
             body.pop("stream_options", None)
         return body
 
@@ -1436,12 +1842,7 @@ class CohereClient(NativeTextClient):
     """Cohere v2 Chat SSE, normalized using billed rather than injected tokens."""
 
     def endpoint(self) -> str:
-        return self.model["base_url"].rstrip("/") + "/chat"
-
-    def body(self, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
-        body = super().body(prompt, options)
-        body.pop("stream_options", None)
-        return body
+        return self._route("/chat")
 
     def parse_event(self, event: dict[str, Any]) -> tuple[str | None, TokenUsage]:
         if (
@@ -1470,26 +1871,6 @@ class CohereClient(NativeTextClient):
 
     def terminal_event(self, event: dict[str, Any]) -> bool:
         return event.get("type") == "message-end"
-
-
-class ZaiClient(NativeTextClient):
-    """Z.ai's native Chat Completion protocol, with usage in the final event."""
-
-    def body(self, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
-        if self.model["model"] == "glm-5.3" and options.get("input_images"):
-            raise ValueError("GLM-5.3 is text-only; remove input_images")
-        body = super().body(prompt, options)
-        body.pop("stream_options", None)
-        if self.model["model"] == "glm-5.3":
-            thinking = body.get("thinking", {})
-            if (
-                not isinstance(thinking, dict)
-                or thinking.get("type", "enabled") != "enabled"
-            ):
-                raise ValueError("GLM-5.3 requires enabled reasoning")
-            if body.get("reasoning_effort", "max") not in ("low", "high", "max"):
-                raise ValueError("GLM-5.3 reasoning effort must be low, high, or max")
-        return body
 
 
 _RESPONSES_TOOL_ITEMS = {
@@ -1532,7 +1913,7 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
     """OpenAI's Responses endpoint."""
 
     def endpoint(self) -> str:
-        return self.model["base_url"].rstrip("/") + "/responses"
+        return self._route("/responses")
 
     def body(self, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
         validate_native_request_options(self.model, options)
@@ -1665,7 +2046,7 @@ class AnthropicClient(ProviderClient):
         return {"inference_geo": geo}
 
     def endpoint(self) -> str:
-        return self.model["base_url"].rstrip("/") + "/messages"
+        return self._route("/messages")
 
     def headers(self, api_key: str | None) -> dict[str, str]:
         return {
@@ -1782,10 +2163,7 @@ class GeminiClient(ProviderClient):
 
     def endpoint(self) -> str:
         model = self.model["model"]
-        return (
-            self.model["base_url"].rstrip("/")
-            + f"/models/{model}:streamGenerateContent?alt=sse"
-        )
+        return self._route(f"/models/{model}:streamGenerateContent?alt=sse")
 
     def headers(self, api_key: str | None) -> dict[str, str]:
         return {"x-goog-api-key": api_key or ""}
@@ -1819,23 +2197,6 @@ class GeminiClient(ProviderClient):
         if self.model["model"] in GEMINI_4_MODELS:
             for parameter in ("temperature", "topP", "topK"):
                 generation.pop(parameter, None)
-            if not is_output_limit(limit):
-                raise ValueError(
-                    "Gemini 4 needs request.max_output_tokens to be a positive "
-                    "whole number"
-                )
-            if limit > 65_536:
-                raise ValueError(
-                    "Gemini 4 synchronous output is limited to 65536 tokens"
-                )
-            if "cachedContent" in provider_options:
-                raise ValueError("Gemini 4 supports implicit caching only")
-            thinking = generation.get("thinkingConfig", {})
-            if not isinstance(thinking, dict):
-                raise ValueError("Gemini 4 thinkingConfig must be an object")
-            levels = GEMINI_4_THINKING_LEVELS[self.model["model"]]
-            if thinking.get("thinkingLevel", "MEDIUM") not in levels:
-                raise ValueError(f"Gemini 4 thinkingLevel must be {', '.join(levels)}")
         body.update(provider_options)
         return body
 
@@ -1878,7 +2239,8 @@ class GeminiClient(ProviderClient):
 
 class MockClient(ProviderClient):
     def endpoint(self) -> str:
-        return self.model["base_url"]
+        url: str = self.model["base_url"]
+        return url
 
     def headers(self, api_key: str | None) -> dict[str, str]:
         return {}
@@ -1914,11 +2276,9 @@ class MockClient(ProviderClient):
 
 def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
     provider = model.get("provider", "openai_compatible")
-    defaults = PROVIDER_DEFAULTS.get(provider, {})
-    resolved = {**defaults, **model}
+    resolved = with_provider_defaults(model)
     if provider == "qwen" and resolved.get("model") in _LISTS["qwen_combined_output"]:
-        # Model Studio's max_tokens excludes reasoning on these models.
-        resolved.setdefault("max_tokens_parameter", "max_completion_tokens")
+        resolved.setdefault("max_tokens_parameter", _QWEN_COMBINED_PARAMETER)
     if "base_url" not in resolved:
         raise ValueError(
             f"model {model.get('name', model.get('model'))!r} requires base_url "
@@ -1936,7 +2296,7 @@ def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
         "openai_compatible": OpenAICompatibleClient,
         "deepseek": OpenAICompatibleClient,
         "qwen": OpenAICompatibleClient,
-        "zai": ZaiClient,
+        "zai": NativeTextClient,
         "moonshot": NativeTextClient,
         "minimax": NativeTextClient,
         "mistral": NativeTextClient,

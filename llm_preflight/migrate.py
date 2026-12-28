@@ -19,7 +19,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from . import constants, retirements
+from . import clock, constants, retirements
 from . import plan as planning
 from .approval import load_approval_receipt, verify_approval_receipt
 from .call_sites import (
@@ -51,7 +51,6 @@ from .retirements import (
     oldest_row_age,
     output_fields,
     retirement_verdict,
-    today_utc,
     worst_decision,
 )
 from .scan.audit import scan_source
@@ -387,9 +386,9 @@ _UNBOUNDED_STEP = (
 )
 
 
-def _unbounded_step(config: dict[str, Any]) -> str:
+def _unbounded_step(config: dict[str, Any], today: date) -> str:
     """What to change so that the plan has a maximum cost."""
-    reason = planning.unknown_cost_reason(config)
+    reason = planning.unknown_cost_reason(config, today=today)
     if reason is None:
         return _UNBOUNDED_STEP
     return (
@@ -667,7 +666,7 @@ def build_report(
                 if plan and receipt is not None:
                     approval = _approval(receipt, plan)
                 if plan and plan["maximum_estimated_cost_usd"] is None:
-                    next_steps.append(_unbounded_step(safe))
+                    next_steps.append(_unbounded_step(safe, today))
                 if difference:
                     then = "" if unselected else ", then record a new approval"
                     next_steps.append(
@@ -719,7 +718,11 @@ def unsmoked(report: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def exit_decision(
-    report: dict[str, Any], run: bool, require_fresh: bool, ci: bool = False
+    report: dict[str, Any],
+    run: bool,
+    require_fresh: bool,
+    ci: bool = False,
+    today: date | None = None,
 ) -> str:
     """The decision the exit code follows.
 
@@ -728,15 +731,19 @@ def exit_decision(
     """
     if run and not ci:
         return str(report["decision"])
-    return ci_decision(report["decision"], unsmoked(report), run or require_fresh)
+    return ci_decision(
+        report["decision"], unsmoked(report), run or require_fresh, today
+    )
 
 
 def exit_code(decision: str, ci: bool, run: bool = False) -> int:
     return constants.EXIT_CODES.get(decision, 0) if ci or run else 0
 
 
-def _exit_line(report: dict[str, Any], ci: bool, run: bool, require_fresh: bool) -> str:
-    decision = exit_decision(report, run, require_fresh, ci)
+def _exit_line(
+    report: dict[str, Any], ci: bool, run: bool, require_fresh: bool, today: date
+) -> str:
+    decision = exit_decision(report, run, require_fresh, ci, today)
     code = constants.EXIT_CODES.get(decision, 0)
     if decision == "pass" != report["decision"]:
         flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
@@ -772,24 +779,24 @@ def _written_line(report: dict[str, Any], reading: bool) -> str:
     return "Source config unchanged; nothing was written and no provider was called."
 
 
-def _unbounded_label(config: dict[str, Any]) -> str:
+def _unbounded_label(config: dict[str, Any], today: date) -> str:
     """A missing price, unless a setting is the cause; the next step names it."""
-    if planning.unknown_cost_reason(config):
+    if planning.unknown_cost_reason(config, today=today):
         return "unbounded"
     return "unbounded (a model has no price)"
 
 
-def _plan_line(plan: dict[str, Any], config: dict[str, Any]) -> str:
+def _plan_line(plan: dict[str, Any], config: dict[str, Any], today: date) -> str:
     maximum = plan["maximum_estimated_cost_usd"]
     estimated = plan["estimated_cost_usd"]
     return (
         f"Plan: {plan['requests']} requests, estimated "
         f"{'unknown' if estimated is None else f'${estimated}'}, maximum "
-        f"{_unbounded_label(config) if maximum is None else f'${maximum}'}"
+        f"{_unbounded_label(config, today) if maximum is None else f'${maximum}'}"
     )
 
 
-def _candidate_lines(report: dict[str, Any]) -> list[str]:
+def _candidate_lines(report: dict[str, Any], today: date) -> list[str]:
     candidate = report["candidate_config"]
     if not candidate:
         return []
@@ -798,9 +805,9 @@ def _candidate_lines(report: dict[str, Any]) -> list[str]:
     approval = report["approval"]
     lines = [f"Candidate config: {printable(candidate['path'])}"]
     if report["plan"]:
-        lines.append(_plan_line(report["plan"], candidate["config"]))
+        lines.append(_plan_line(report["plan"], candidate["config"], today))
         if report["plan"]["maximum_estimated_cost_usd"] is None:
-            lines.append(f"Next: {_unbounded_step(candidate['config'])}")
+            lines.append(f"Next: {_unbounded_step(candidate['config'], today)}")
     reason = approval.get("reason", "no receipt is recorded for this plan")
     lines.append(f"Approval: {approval['state']} — {reason}")
     if report["smoke"]:
@@ -824,7 +831,7 @@ def _candidate_lines(report: dict[str, Any]) -> list[str]:
     return lines
 
 
-def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
+def _call_site_lines(report: dict[str, Any], paid: bool, today: date) -> list[str]:
     sites, scan = report.get("call_sites"), report.get("call_sites_scan")
     if scan is None:
         # The paid path never scans, so there is nothing to point at.
@@ -849,7 +856,7 @@ def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
             f"{review} {'needs' if review == 1 else 'need'} review. {checked}"
         )
     ]
-    if note := overlay_line(sites, {}, today_utc()):
+    if note := overlay_line(sites, {}, today):
         lines.append(note)
     if note := old_data_line(sites):
         lines.append(note)
@@ -861,19 +868,24 @@ def _call_site_lines(report: dict[str, Any], paid: bool) -> list[str]:
     return lines
 
 
-def format_report(
+# The command's flags, and the one date it uses for every line. RUF100: the
+# file's ignore hides PLR0913 in a plain run, and the baseline count still reads this.
+def format_report(  # noqa: PLR0913, RUF100
     report: dict[str, Any],
     ci: bool = False,
     run: bool = False,
     reading: bool = False,
     require_fresh: bool = False,
+    *,
+    today: date | None = None,
 ) -> str:
     """Text rendered from the report dict only."""
-    line = _exit_line(report, ci, run, require_fresh)
-    if (ci or not run) and (held := held_note(unsmoked(report))):
+    today = today or clock.today_utc()
+    line = _exit_line(report, ci, run, require_fresh, today)
+    if (ci or not run) and (held := held_note(unsmoked(report), today)):
         line = f"{line.removesuffix('.')}; {held}."
     lines = [
-        f"Decision: {report['decision']}. {oldest_row_age(today_utc())}",
+        f"Decision: {report['decision']}. {oldest_row_age(today)}",
         line,
         _written_line(report, reading or run),
     ]
@@ -897,6 +909,6 @@ def format_report(
         name = f"{entry['provider']}:{entry['model']}"
         if message := cleared_retirement(name, entry):
             lines.append(f"    Overlay: {message}")
-    lines.extend(_call_site_lines(report, run or reading))
-    lines.extend(_candidate_lines(report))
+    lines.extend(_call_site_lines(report, run or reading, today))
+    lines.extend(_candidate_lines(report, today))
     return "\n".join(lines) + "\n"

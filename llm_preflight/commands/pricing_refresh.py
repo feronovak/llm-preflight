@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import catalog as model_catalog
+from .. import clock
 from ..config import apply_model_aliases, check_config, load_config, load_json
 from ..pricing import (
     pricing_coverage_report,
@@ -54,19 +55,21 @@ def pricing_refresh_main(argv: list[str]) -> None:
         model.get("provider") == "openrouter" for model in resolved.get("models", [])
     ):
         sources = [{"provider": "openrouter", "limit": 1000, "api_key_env": None}]
+    today = clock.today_utc()
     catalog: list[dict[str, Any]] = []
     if not args.offline:
         model_catalog.require_usable_sources(sources)
         for source in sources:
-            catalog.extend(model_catalog.discover_models(source))
+            catalog.extend(model_catalog.discover_models(source, today))
     resolution = resolve_pricing(
         resolved.get("models", []),
         {
+            "today": today,
             "catalog": catalog,
-            "source_url": "https://openrouter.ai/api/v1/models",
-        }
-        if catalog
-        else None,
+            **(
+                {"source_url": "https://openrouter.ai/api/v1/models"} if catalog else {}
+            ),
+        },
     )
     models = resolution["models"]
     payload = {
@@ -77,11 +80,13 @@ def pricing_refresh_main(argv: list[str]) -> None:
         "pricing_fingerprint": resolution["fingerprint"],
         "pricing_warnings": pricing_freshness_report(
             models,
+            today,
             max_age_days=args.max_age_days,
             enforce_override_freshness=bool(config.get("require_current_pricing")),
         )["warnings"],
         "pricing_coverage": pricing_coverage_report(
             models,
+            today,
             max_age_days=args.max_age_days,
             require_current_pricing=bool(config.get("require_current_pricing")),
         ),
@@ -98,8 +103,13 @@ def pricing_refresh_main(argv: list[str]) -> None:
                 f"- {change['provider']}:{change['model']}: "
                 f"{change['before']} -> {change['after']}"
                 + (
-                    "; prices by prompt size changed"
+                    "; prices by prompt size or hour changed"
                     if "pricing_tiers" in change
+                    else ""
+                )
+                + (
+                    "; cache-write price changed"
+                    if "cache_write_input_cost_per_million" in change
                     else ""
                 )
                 for change in payload["changes"]

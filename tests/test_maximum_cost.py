@@ -2097,3 +2097,53 @@ def test_cost_limit_refuses_xai_reasoning_and_sends_nothing(
 
     assert "reasoning of xAI model 'grok-4.7'" in message
     assert sent == []
+
+
+def _init_xai(tmp_path, monkeypatch, capsys, model_id):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            *("llm-preflight", "init", "grok.json", "--template", "provider"),
+            *("--provider", "xai", "--model", model_id, "--api-key-env", "XAI_KEY"),
+        ],
+    )
+    cli.main()
+    return capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "model_id,fix",
+    [
+        ("grok-4.7", "Remove max_estimated_cost_usd from this starter."),
+        (
+            "grok-4.3",
+            (
+                "Remove max_estimated_cost_usd from this starter, or set "
+                'reasoning_effort "none" in request.provider_options.'
+            ),
+        ),
+    ],
+)
+def test_init_warns_that_its_cost_limit_refuses_xai_reasoning(
+    tmp_path, monkeypatch, capsys, model_id, fix
+):
+    err = _init_xai(tmp_path, monkeypatch, capsys, model_id)
+
+    assert err == (
+        "Warning: the cost limit in this starter refuses it: "
+        f"xai:{model_id} bills reasoning beyond any output limit. {fix}\n"
+    )
+
+
+def test_init_does_not_warn_for_an_xai_model_that_does_not_reason(
+    tmp_path, monkeypatch, capsys
+):
+    assert _init_xai(tmp_path, monkeypatch, capsys, XAI_MODEL) == ""
+
+
+def test_xai_responses_effort_none_allows_other_reasoning_settings():
+    options = {"reasoning": {"effort": "none", "summary": "auto"}}
+    config = _xai("grok-4.3", {"provider_options": options}, adapter="openai_responses")
+
+    assert check_budget(config)["maximum_estimated_cost_usd"] is not None

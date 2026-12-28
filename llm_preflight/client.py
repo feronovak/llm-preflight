@@ -337,11 +337,13 @@ def uncapped_reasoning_settings(
     sent = sent_provider_options(model, options)
     # Each route spells the effort its own way.
     if model.get("adapter") == "openai_responses":
-        key, spelled = "reasoning", 'reasoning.effort "none"'
-        off: Any = {"effort": "none"}
+        reasoning = sent.get("reasoning")
+        effort = reasoning.get("effort") if isinstance(reasoning, dict) else None
+        spelled = 'reasoning.effort "none"'
     else:
-        key, off, spelled = "reasoning_effort", "none", 'reasoning_effort "none"'
-    if sent.get(key) == off:
+        effort = sent.get("reasoning_effort")
+        spelled = 'reasoning_effort "none"'
+    if effort == "none":
         return []
     return [f"{named} (set {spelled} in request.provider_options)"]
 

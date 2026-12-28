@@ -8,6 +8,7 @@ import pytest
 
 from llm_preflight import cli, mcp, model_data, retirement_pr, retirements
 from llm_preflight.scan.audit import audit_source
+from llm_preflight.scan.formats import scan_positions
 from llm_preflight.scan.positions import MODEL_PREFIX, bundled_ids
 
 TODAY = date(2026, 12, 23)
@@ -82,6 +83,17 @@ def test_user_data_cannot_set_rules(tmp_path, section):
         ("app.py", 'create(model="claude-3-haiku@20240307")\n'),
         ("c.ts", 'x({model: "claude-3-haiku@20240307"})\n'),
         ("c.yaml", 'note: "claude-opus-4-5@20251101"\n'),  # retiring, not retired
+        ("c.yaml", "default_model: claude-3-haiku@20240307\n"),
+        ("c.yaml", "note: claude-3-haiku@20240307\n"),
+        ("c.yaml", "- claude-3-haiku@20240307\n"),
+        ("c.yaml", "x: [claude-3-haiku@20240307]\n"),
+        ("c.yaml", "x: {y: claude-3-haiku@20240307}\n"),
+        ("c.yaml", "note:\n  claude-3-haiku@20240307\n"),
+        ("c.yaml", "name: LLM\nvalue: claude-3-haiku@20240307\n"),
+        (".env.example", "MODEL=claude-3-haiku@20240307\n"),
+        (".env.example", "X=claude-3-haiku@20240307\n"),
+        (".env.example", "X=a,claude-3-haiku@20240307\n"),
+        (".env.example", 'X="a,claude-3-haiku@20240307"\n'),
     ],
 )
 def test_vertex_dated_id_is_inconclusive(tmp_path, monkeypatch, capsys, name, text):
@@ -116,6 +128,91 @@ def test_vertex_dated_id_of_an_active_model_is_unchanged(tmp_path):
     report = _audit(tmp_path, "c.yaml", 'note: "claude-sonnet-5-6@20260101"\n')
 
     assert report["references"][0]["retirement"]["status"] == "active"
+
+
+def _verdicts(report):
+    return [
+        (item["line"], item["model"], item["retirement"]["status"])
+        for item in report["references"]
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "note: {}@20240307\n",
+        "x: [{}@20240307]\n",
+        "x: [a, {}@20250416]\n",
+    ],
+)
+@pytest.mark.parametrize(
+    "model",
+    [
+        "claude-3-haiku",
+        "codestral-2405",
+        "o3",
+        "openai/gpt-4o",
+        "vertex_ai/claude-3-haiku",
+        "claude-sonnet-5-6",
+    ],
+)
+def test_an_unquoted_dated_id_reads_like_the_quoted_one(tmp_path, text, model):
+    bare = _audit(tmp_path, "c.yaml", text.format(model))
+    quoted = _audit(
+        tmp_path,
+        "c.yaml",
+        text.replace("{}", '"{}')
+        .replace("]", '"]')
+        .replace("7\n", '7"\n')
+        .format(model),
+    )
+
+    read = scan_positions(text.format(model), ".yaml")
+    assert [position.value for position in read] == [model]
+    assert _verdicts(bare) == _verdicts(quoted)
+    assert bare["decision"] == quoted["decision"]
+
+
+def test_two_current_models_do_not_hide_an_unquoted_dated_one(tmp_path):
+    text = (
+        "a:\n  model: claude-sonnet-5-6\nb:\n  model: claude-sonnet-5-6\n"
+        "default_model: claude-3-haiku@20240307\n"
+    )
+
+    assert _audit(tmp_path, "c.yaml", text)["decision"] == "inconclusive"
+
+
+def test_a_list_reads_an_id_and_its_dated_form(tmp_path):
+    read = scan_positions("models: [gpt-4, gpt-4@20240229]\n", ".yaml")
+
+    assert [position.value for position in read] == ["gpt-4", "gpt-4"]
+
+
+@pytest.mark.parametrize(
+    "value", ["gpt-4@001", "gpt-4@202402290", "my-tune-7b@20240307"]
+)
+def test_other_suffixes_stay_unknown(tmp_path, value):
+    report = _audit(tmp_path, "c.yaml", f"default_model: {value}\n")
+
+    assert [item["model"] for item in report["references"]] == [None]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "note: claude-3-haiku@20240307 is old\n",
+        "note: |\n  claude-3-haiku@20240307\n",
+        "note: claude-3-haiku@20240307\n  and more\n",
+    ],
+)
+def test_a_dated_id_in_text_is_not_read(tmp_path, text):
+    assert _audit(tmp_path, "c.yaml", text)["references"] == []
+
+
+def test_a_quoted_dated_env_value_is_counted_once(tmp_path):
+    report = _audit(tmp_path, ".env.example", 'X="claude-3-haiku@20240307"\n')
+
+    assert [item["model"] for item in report["references"]] == ["claude-3-haiku"]
 
 
 def _row(status):
@@ -179,8 +276,11 @@ def test_a_second_provider_with_only_a_price_keeps_the_retirement(
     assert report["decision"] == "fail"
 
 
-def test_mcp_audit_reports_a_vertex_dated_id_as_inconclusive(tmp_path):
-    (tmp_path / "c.yaml").write_text('note: "claude-3-haiku@20240307"\n')
+@pytest.mark.parametrize(
+    "text", ['note: "claude-3-haiku@20240307"\n', "note: claude-3-haiku@20240307\n"]
+)
+def test_mcp_audit_reports_a_vertex_dated_id_as_inconclusive(tmp_path, text):
+    (tmp_path / "c.yaml").write_text(text)
     params = {"name": "audit_source", "arguments": {"path": "."}}
 
     result = mcp._response(

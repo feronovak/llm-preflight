@@ -12,6 +12,7 @@ from .positions import (
     STRING,
     YAML_NOT_TEXT,
     Hit,
+    before_date,
     is_known_plain,
     is_model_key,
     names_model,
@@ -77,8 +78,8 @@ _SHORT = 4096
 # Openers, then no other, no comment, anchor or tag, strings only after `: `, a comma.
 _OPENERS_LINE = re.compile(r"[\[{]+(?:[^\[{\"'#&!]|(?<=: )(?:'[^']*'|\"[^\"\\]*\"))*,")
 # An entry that is whole on its line: a plain value, a string, or a flow nested once
-# at most. A flow without `-` and `/` holds no known ID, and `|` could open a block.
-_IN_FLOW = r"[^\[\]{}\"'#&!|>/\n-]*"
+# at most. A flow without `-`, `/` and `@` holds no known ID, and `|` could open a block.
+_IN_FLOW = r"[^\[\]{}\"'#&!|>/@\n-]*"
 # A plain value ends on no space, so that only `\s*` takes a run of them: trying
 # every split of a run between the two takes quadratic time.
 _PLAIN_VALUE = r"[\w./](?:[^\[\]{},\"'#&!|>]*[^\[\]{},\"'#&!|>\s])?"
@@ -214,7 +215,11 @@ def _without_templates(text: str) -> tuple[str, list[int], list[int]]:
 def known_words(text: str, bundled: frozenset[str]) -> set[str]:
     """The words of a file that are known model IDs, for the plain values."""
     bare = {word.strip("[]{}") for word in set(text.replace(",", " ").split())}
-    return {word for word in bare if is_known_plain(word, bundled)}
+    return {
+        word
+        for word in bare
+        if is_known_plain(word, bundled) or ("@" in word and before_date(word, bundled))
+    }
 
 
 # After a value: the end of a flow item, a comment, or a line with a key or an item.

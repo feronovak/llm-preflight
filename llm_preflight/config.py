@@ -1043,14 +1043,21 @@ def apply_provider_presets(config: dict[str, Any]) -> dict[str, Any]:
     return updated
 
 
+def resolve_config(
+    config: dict[str, Any], environment: str | None = None
+) -> dict[str, Any]:
+    """`prepare_config` before its validations are checked."""
+    validate_config_shape(config)
+    config = apply_environment(config, environment)
+    return apply_provider_presets(apply_model_aliases(config))
+
+
 def prepare_config(
     config: dict[str, Any], environment: str | None = None
 ) -> dict[str, Any]:
     """The config a command acts on: checked, with its environment, aliases and
     presets applied. `gate` and the run must not differ here."""
-    validate_config_shape(config)
-    config = apply_environment(config, environment)
-    config = apply_provider_presets(apply_model_aliases(config))
+    config = resolve_config(config, environment)
     validate_config_validations(config)
     return config
 

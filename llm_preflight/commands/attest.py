@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import Any
 
 from .. import clock
-from ..attestation import attest_result, default_record_path
+from ..attestation import (
+    PREDICATE_TYPE,
+    STATEMENT_TYPE,
+    attest_result,
+    configuration_descriptors,
+    default_record_path,
+    load_record,
+)
 from ..compare import is_network_path
 from ..config import named_files
 from ..env import DEFAULT_ENV_FILE
@@ -54,8 +61,11 @@ def attest_main(argv: list[str]) -> None:
         environ=os.environ,
         today=clock.today_utc(),
     )
-    if _writes_over(output):
+    if target := _writes_over(output):
         _refuse_replacing_config(output, args.config, recorded)
+        # write_json refuses a link with its own message.
+        if args.force and not output.is_symlink():
+            _refuse_replacing_non_record(output, target)
     common.write_json(output, record, force=args.force)
     if args.json:
         print(
@@ -115,6 +125,31 @@ def _refuse_replacing_read(output: Path, config: Path) -> None:
             continue
         with contextlib.suppress(OSError):
             _refuse_replacing(output, _resolved(path), role)
+
+
+def _refuse_replacing_non_record(output: Path, target: Path) -> None:
+    """Refuse an existing file that is not a preflight record."""
+    record: Any = None
+    # Opening a pipe would block.
+    if target.is_file():
+        with contextlib.suppress(OSError, ValueError):
+            record = load_record(target)
+    if not _is_preflight_record(record):
+        raise ValueError(f"{output} is not a preflight record; refusing to replace it")
+
+
+def _is_preflight_record(record: Any) -> bool:
+    """The in-toto types are any tool's; the evidence entry is preflight's own."""
+    if not (
+        isinstance(record, dict)
+        and record.get("_type") == STATEMENT_TYPE
+        and record.get("predicateType") == PREDICATE_TYPE
+    ):
+        return False
+    predicate = record.get("predicate")
+    return isinstance(predicate, dict) and "evidence" in configuration_descriptors(
+        predicate.get("configuration")
+    )
 
 
 def _resolved(path: Path) -> Path | None:

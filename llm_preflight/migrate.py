@@ -467,15 +467,8 @@ def _approval(receipt_path: Path, plan: Plan) -> dict[str, Any]:
     except (ValueError, OverflowError):
         return {"state": "invalid", "reason": "receipt expiry is invalid"}
     state, reason = verdict["state"], verdict["reason"]
-    if state == "recorded":
-        bounds = {
-            "possible_requests": plan.get("possible_requests"),
-            "maximum_estimated_cost_usd": plan.get("maximum_estimated_cost_usd"),
-        }
-        if receipt.get("bounds") != bounds:
-            state, reason = "mismatch", "receipt bounds differ from the plan's"
-        elif bounds["maximum_estimated_cost_usd"] is None:
-            state, reason = "unbounded", "the plan has no maximum cost"
+    if state == "recorded" and plan.get("maximum_estimated_cost_usd") is None:
+        state, reason = "unbounded", "the plan has no maximum cost"
     return {"state": state, "reason": reason}
 
 

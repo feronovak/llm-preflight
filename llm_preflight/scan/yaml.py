@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
+from typing import NamedTuple
 
 from .positions import (
     STRING,
@@ -337,6 +338,14 @@ _Env = tuple[int, int, str]
 # a value below it is beyond when one is due, and whether it ends the pair of
 # `name:` and `value:`.
 _Left = tuple[int | None, int | None, bool]
+# What is open before a line: the indent a scalar goes on beyond, that of the key of
+# a block scalar, and the pair of `name:` and `value:`.
+_Open = tuple[int | None, int | None, _Env | None]
+
+
+class _File(NamedTuple):
+    opens_at: set[int]  # where each template of the file starts
+    known: set[str]
 
 
 def _cut_comment(line: str, shape: str) -> tuple[str, str]:
@@ -383,32 +392,26 @@ def _templated_key(
 def _quick_word(
     offset: int,
     line: str,
-    shape: str,
     word: re.Match[str],
-    opens_at: set[int],
-    known: set[str],
-    scalar: int | None,
-    block: int | None,
-    env: _Env | None,
+    file: _File,
+    open_: _Open,
 ) -> _Left | None:
     """`_quick` for a line that is one word, as an item or not."""
+    scalar, block, env = open_
     indent, start = word.end("indent"), word.start("word")
     if (
-        block is not None
-        and indent > block
-        or scalar is not None
-        and indent > scalar
-        or word["word"] in known
-        or ":" in line
-        and _YAML_KEY.search(line)
+        (block is not None and indent > block)
+        or (scalar is not None and indent > scalar)
+        or word["word"] in file.known
+        or (":" in line and _YAML_KEY.search(line))
     ):
         return None
     # Only a list item may be a word as written: any other is a whole template.
-    if (shape != line or not word["item"]) and (
-        offset + start not in opens_at or word["word"].strip("x")
+    if (word.string != line or not word["item"]) and (
+        offset + start not in file.opens_at or word["word"].strip("x")
     ):
         return None
-    ends_pair = bool(word["item"]) or env is not None and indent < env[0]
+    ends_pair = bool(word["item"]) or (env is not None and indent < env[0])
     column = line.rindex("-", 0, start) if word["item"] else None
     return column, None, ends_pair
 
@@ -417,13 +420,11 @@ def _quick_entry(
     offset: int,
     line: str,
     shape: str,
-    opens_at: set[int],
-    known: set[str],
-    scalar: int | None,
-    block: int | None,
-    env: _Env | None,
+    file: _File,
+    open_: _Open,
 ) -> _Left | None:
     """`_quick` for a templated line with a key."""
+    scalar, block, env = open_
     quoted = _QUOTED_KEY.match(shape) if '"' in shape or "'" in shape else None
     if quoted:  # read as letters, so that it is an entry like any other
         letters = "x" * len(quoted["key"])
@@ -436,32 +437,30 @@ def _quick_entry(
     due = shape.rstrip()[-1] == ":"
     plain = line[start:colon] == shape[start:colon]  # the template is in the value
     if (
-        block is not None
-        and indent > block
+        (block is not None and indent > block)
         # It is the value that ends in a colon.
-        or due
-        and shape[colon + 1 :].strip()
+        or (due and shape[colon + 1 :].strip())
         # A quoted key is one that this finds; `_templated_key` says what it names.
         or _YAML_KEY.search(line, colon if plain or quoted else 0)
     ):
         return None
-    ends_pair = bool(entry["item"]) or env is not None and indent < env[0]
+    ends_pair = bool(entry["item"]) or (env is not None and indent < env[0])
     if plain:
         named = (
             is_model_key(entry["key"])
-            or entry["key"] in ("name", "value")
-            and (env or "model" in line.casefold())
-            or line[colon + 1 :].strip() in known
+            or (
+                entry["key"] in ("name", "value")
+                and (env or "model" in line.casefold())
+            )
+            or line[colon + 1 :].strip() in file.known
         )
         return None if named else (start, None, ends_pair)
     if (
-        not _templated_key(offset, line, (start, colon), bool(quoted), opens_at)
+        not _templated_key(offset, line, (start, colon), bool(quoted), file.opens_at)
         # A known ID is read where the line is one word, or after a quoted key.
-        or line[start:].rstrip() in known
-        or quoted
-        and line[colon + 1 :].strip() in known
-        or scalar is not None
-        and indent > scalar
+        or line[start:].rstrip() in file.known
+        or (quoted and line[colon + 1 :].strip() in file.known)
+        or (scalar is not None and indent > scalar)
     ):
         return None
     if due:
@@ -474,22 +473,17 @@ def _quick(
     offset: int,
     line: str,
     shape: str,
-    opens_at: set[int],
-    known: set[str],
-    scalar: int | None,
-    block: int | None,
-    env: _Env | None,
+    file: _File,
+    open_: _Open,
 ) -> _Left | None:
     """What a line that names no model leaves behind; None to read it in full."""
     # A word has no colon, and a quoted key has a quote: most lines try neither.
     word = None if ":" in shape else _WORD_LINE.fullmatch(shape)
     if word:
-        return _quick_word(
-            offset, line, shape, word, opens_at, known, scalar, block, env
-        )
+        return _quick_word(offset, line, word, file, open_)
     if shape == line:
         return None
-    return _quick_entry(offset, line, shape, opens_at, known, scalar, block, env)
+    return _quick_entry(offset, line, shape, file, open_)
 
 
 def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
@@ -510,7 +504,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     # Flows and strings are followed without templates; keys are read with them.
     shapes, starts, ends = _without_templates(text)
     closing = _LastEnds(shapes)
-    opens_at = set(starts)
+    file = _File(set(starts), known)
     lines = list(split_lines(text))
     shaped = lines if shapes == text else split_lines(shapes)
     for (offset, line), (_, shape) in zip(lines, shaped, strict=True):
@@ -533,9 +527,7 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
             if short and shape != line and "#" in line:
                 code, letters = _cut_comment(line, shape)
             if short and not entry and "#" not in code:
-                quick = _quick(
-                    offset, code, letters, opens_at, known, scalar, block, env
-                )
+                quick = _quick(offset, code, letters, file, (scalar, block, env))
                 if quick:
                     block, block_scalar = None, False
                     scalar, due_at, ends_pair = quick

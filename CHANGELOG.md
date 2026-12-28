@@ -123,6 +123,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A value in `presets` or `require_parameters` that is not text is now refused with a message that names the entry, such as `'presets[1]' must be a string, got dict`. Before, it said only that the setting `must be a list of strings, got list`.
 - With `--replay --trust-result-routes`, the `error:` line now names a relative `source_config_path` whose file is nested too deeply. Before, it did not name the file.
 - HTML from `report` on standard output is now ASCII, with each non-ASCII character written as an HTML character reference. Before, on a terminal that could not print one, `report` stopped with an encoding error (exit 2) and printed no page. `--output` files and `--format markdown` are unchanged.
 - `--audit-source` is faster on large YAML files and on reports with many references in one file. What it finds, its output and its exit codes are unchanged.

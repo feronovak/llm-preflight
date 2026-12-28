@@ -123,7 +123,6 @@ _RUNS = _at_most(_COUNT, 10**12)
 # Past a float's range a run cannot compute with the number.
 _BOUNDED_INTEGER = _at_most(_INTEGER, sys.float_info.max)
 _LIST = _kind("a list", lambda value: isinstance(value, list))
-_STRINGS = _kind("a list of strings", _is_strings)
 _OBJECT = _kind("an object", lambda value: isinstance(value, dict))
 _OBJECT_OR_NULL = _kind("an object", lambda v: v is None or isinstance(v, dict))
 _SELECTOR = _kind(
@@ -148,13 +147,18 @@ def _settings(table: dict[str, _Check]) -> _Check:
     return check
 
 
-def _each(item: _Check) -> _Check:
+def _each(item: _Check, *, whole: _Check = _LIST) -> _Check:
+    """A list whose entries each pass `item`; `whole` refuses what is not a list."""
+
     def check(value: Any, path: str) -> None:
-        _LIST(value, path)
+        whole(value, path)
         for index, entry in enumerate(value):
             item(entry, f"{path}[{index}]")
 
     return check
+
+
+_STRINGS = _each(_TEXT, whole=_kind("a list of strings", lambda v: isinstance(v, list)))
 
 
 def _named(item: _Check) -> _Check:

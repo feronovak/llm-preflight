@@ -15,6 +15,7 @@ import os
 import shlex
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ from .config import (
 from .model_data import active, active_label
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import printable, redact_secrets
+from .reporting import stale_exit_line, without_ci_exit_line
 from .retirements import (
     chain_text,
     ci_decision,
@@ -94,7 +96,8 @@ def load_json_object(path: Path) -> dict[str, Any]:
 
 
 def model_provider(model: dict[str, Any]) -> str:
-    return model.get("provider", "openai_compatible")
+    provider: str = model.get("provider", "openai_compatible")
+    return provider
 
 
 def _public(model: dict[str, Any], key: str) -> str | None:
@@ -186,7 +189,8 @@ def _next_step(
         return f"update {name} or review {verdict['source_url']}"
     template = _NEXT.get(outcome)
     if template is None:
-        return verdict["next_step"]
+        step: str = verdict["next_step"]
+        return step
     if outcome == "candidate" and _custom_api_key_env(model):
         template = _NEXT_CANDIDATE_KEY_ENV
     if unselected and outcome in _RUNS_DRY_RUN:
@@ -259,7 +263,7 @@ def unique_rows(
     """One public-route row per provider and replacement; the first row wins."""
     rows: dict[tuple[str, str], dict[str, Any]] = {}
     warnings: list[str] = []
-    for model, entry in zip(models, entries):
+    for model, entry in zip(models, entries, strict=True):
         found = _row_for(model, entry, models)
         if found is None:
             continue
@@ -286,12 +290,15 @@ def _redacted_structure(before: Any, after: Any, path: str = "") -> list[str]:
     """JSON paths whose non-string value redaction replaced, keys only."""
     if isinstance(before, dict) and isinstance(after, dict):
         found: list[str] = []
-        for (_, value), (key, masked) in zip(before.items(), after.items()):
+        # Two keys can be masked to one text, which leaves `after` shorter.
+        for (_, value), (key, masked) in zip(
+            before.items(), after.items(), strict=False
+        ):
             found += _redacted_structure(value, masked, f"{path}.{key}".lstrip("."))
         return found
     if isinstance(before, list) and isinstance(after, list):
         found = []
-        for index, (value, masked) in enumerate(zip(before, after)):
+        for index, (value, masked) in enumerate(zip(before, after, strict=True)):
             found += _redacted_structure(value, masked, f"{path}[{index}]")
         return found
     return [] if isinstance(before, str) or before == after else [path]
@@ -487,7 +494,7 @@ def smoked_rows(
 ) -> list[int]:
     """Source rows a smoke covers: written row, same effective route."""
     covered = []
-    for index, (model, entry) in enumerate(zip(models, entries)):
+    for index, (model, entry) in enumerate(zip(models, entries, strict=True)):
         if entry["outcome"] not in {"candidate", "replacement_in_config"}:
             continue
         row = rows.get((model_provider(model), entry["replacement"]))
@@ -534,7 +541,7 @@ def _calls_to_change(
     what was scanned. No list at all when no file could be read."""
     replaced = {
         model_key(model_provider(model), model["model"], today)
-        for model, entry in zip(models, entries)
+        for model, entry in zip(models, entries, strict=True)
         if entry["outcome"] in _REPLACED
     }
     audit, calls = scan_source(source, today)
@@ -564,9 +571,178 @@ def _calls_to_change(
     return sites, [note] if note else [], scan
 
 
+@dataclass(frozen=True)
+class _Request:
+    """What `build_report` was asked to do with the candidate config."""
+
+    path: Path
+    today: date
+    output: Path | None
+    replace: bool
+    plan_for: Callable[[Path], dict[str, Any]] | None
+    run: bool
+    receipt: Path | None
+    smoke_for: Callable[[Path], dict[str, Any]] | None
+
+    @property
+    def reading(self) -> bool:
+        """The candidate file must already exist and is never written."""
+        return self.run or self.receipt is not None
+
+
+@dataclass
+class _Findings:
+    """The report parts that the candidate config adds to."""
+
+    entries: list[dict[str, Any]]
+    decisions: list[str]
+    warnings: list[str]
+    next_steps: list[str]
+    candidate_config: dict[str, Any] | None = None
+    plan: dict[str, Any] | None = None
+    approval: dict[str, Any] = field(default_factory=lambda: {"state": "missing"})
+    smoke: dict[str, Any] | None = None
+
+
+def _verdicts(models: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    return [
+        retirement_verdict(
+            model_provider(m),
+            m["model"],
+            today,
+            region=bedrock_region(m.get("base_url")),
+        )
+        for m in models
+    ]
+
+
+def _safe_candidate(
+    config: dict[str, Any],
+    rows: list[dict[str, Any]],
+    writing: bool,
+    warnings: list[str],
+) -> dict[str, Any] | None:
+    """The redacted candidate, or None when redaction would break it.
+
+    Raises instead of returning None when the candidate was to be written.
+    """
+    candidate = _candidate_config(config, rows)
+    safe: dict[str, Any] = redact_secrets(candidate)
+    broken = _redacted_structure(candidate, safe)
+    if broken and writing:
+        raise ValueError(_structure_message(broken))
+    if broken:
+        warnings.append(_structure_message(broken))
+        return None
+    if safe != candidate:
+        warnings.append("secret-shaped values were redacted in the candidate config")
+    return safe
+
+
+def _write_replacements(
+    request: _Request,
+    output: Path,
+    safe: dict[str, Any],
+    rows: dict[tuple[str, str], dict[str, Any]],
+    entries: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Write the candidate; a refusal of its plan names the replacements."""
+    try:
+        return _write_checked(output, safe, request.replace, request.plan_for)
+    except ValueError as refusal:
+        swaps = ", ".join(
+            f"{entry['model']} with {printable(entry['replacement'])}"
+            for entry in entries
+            if (entry["provider"], entry["replacement"]) in rows
+        )
+        raise ValueError(f"replacing {swaps}: {refusal}") from None
+
+
+def _approval_steps(
+    request: _Request,
+    output: Path,
+    safe: dict[str, Any],
+    difference: str | None,
+    found: _Findings,
+) -> None:
+    """The receipt state and what to do next for the candidate at `output`."""
+    unselected = prompts_only(safe)
+    record, run_command = _commands(request.path, output)
+    if unselected:
+        # `plan_for` still ran, to refuse a bad config; its price is
+        # that of an empty prompt.
+        found.plan = None
+        if not difference:
+            found.approval = _no_plan_approval()
+        found.warnings.append(_PROMPTS_ONLY_STEP)
+        found.next_steps.append(_PROMPTS_ONLY_STEP)
+    if found.plan and request.receipt is not None:
+        found.approval = _approval(request.receipt, found.plan)
+    if found.plan and found.plan["maximum_estimated_cost_usd"] is None:
+        found.next_steps.append(_unbounded_step(safe, request.today))
+    if difference:
+        then = "" if unselected else ", then record a new approval"
+        found.next_steps.append(
+            f"{difference}; rewrite it{then}: {_rewrite_command(request.path, output)}"
+        )
+    elif not unselected:
+        found.approval |= {"record_command": record, "run_command": run_command}
+        found.next_steps += [
+            f"record approval: {record}",
+            f"then run the smoke: {run_command}",
+        ]
+
+
+def _add_smoke(smoke: dict[str, Any], covered: list[int], found: _Findings) -> None:
+    """Put the smoke's answer on the rows it covered."""
+    found.smoke = smoke
+    for index in covered:
+        entry = found.entries[index]
+        found.decisions[index] = smoke["state"]
+        entry["smoke"] = {"state": smoke["state"]}
+        entry["next_step"] = _after_smoke(entry["replacement"], smoke)
+    found.next_steps = list(
+        dict.fromkeys(entry["next_step"] for entry in found.entries)
+    )
+
+
+def _add_candidate(
+    request: _Request,
+    config: dict[str, Any],
+    rows: dict[tuple[str, str], dict[str, Any]],
+    found: _Findings,
+) -> None:
+    """Write or compare the candidate config, then plan, approve and smoke it."""
+    output = request.output
+    safe = _safe_candidate(
+        config, list(rows.values()), output is not None, found.warnings
+    )
+    if safe is None:
+        return
+    found.candidate_config = {"path": None, "config": safe}
+    if output is None:
+        found.next_steps.append(
+            "add --output PATH to write the candidate config and see its plan"
+        )
+        return
+    difference = _disk_difference(output, safe) if request.reading else None
+    if difference:
+        found.approval = {"state": "candidate_changed", "reason": difference}
+    elif not request.reading:
+        found.plan = _write_replacements(request, output, safe, rows, found.entries)
+    elif request.plan_for:
+        found.plan = request.plan_for(output)
+    found.candidate_config["path"] = str(output)
+    _approval_steps(request, output, safe, difference, found)
+    if request.run and found.approval["state"] == "recorded" and request.smoke_for:
+        smoke = _smoke_summary(request.smoke_for(output))
+        _add_smoke(smoke, smoked_rows(config["models"], found.entries, rows), found)
+
+
 def build_report(
     path: Path,
     today: date,
+    *,
     output: Path | None = None,
     replace: bool = False,
     plan_for: Callable[[Path], dict[str, Any]] | None = None,
@@ -586,24 +762,16 @@ def build_report(
     `source` is scanned for the calls to change. It never is on the paid path,
     and nothing it holds changes the decision.
     """
-    reading = run or receipt is not None
+    request = _Request(path, today, output, replace, plan_for, run, receipt, smoke_for)
     config = load_json_object(path)
     if output is not None:
-        check_output(path, output, replace, reading)
+        check_output(path, output, replace, request.reading)
     models = config["models"]
     listed = {_listed_key(m) for m in models}
-    verdicts = [
-        retirement_verdict(
-            model_provider(m),
-            m["model"],
-            today,
-            region=bedrock_region(m.get("base_url")),
-        )
-        for m in models
-    ]
+    verdicts = _verdicts(models, today)
     entries = [
         _entry(m, v, listed, today, prompts_only(config))
-        for m, v in zip(models, verdicts)
+        for m, v in zip(models, verdicts, strict=True)
     ]
     warnings = []
     if "discovery" in config:
@@ -611,85 +779,16 @@ def build_report(
     rows, row_warnings = unique_rows(models, entries)
     warnings.extend(row_warnings)
     call_sites = scan = None
-    if source is not None and not reading:
+    if source is not None and not request.reading:
         call_sites, notes, scan = _calls_to_change(source, path, models, entries, today)
         warnings.extend(notes)
     next_steps = list(dict.fromkeys(entry["next_step"] for entry in entries))
-    candidate_config = plan = smoke = None
-    approval: dict[str, Any] = {"state": "missing"}
     decisions = [v["decision"] for v in verdicts]
+    found = _Findings(entries, decisions, warnings, next_steps)
     if rows:
-        candidate = _candidate_config(config, list(rows.values()))
-        safe = redact_secrets(candidate)
-        broken = _redacted_structure(candidate, safe)
-        if broken and output is not None:
-            raise ValueError(_structure_message(broken))
-        if broken:
-            warnings.append(_structure_message(broken))
-        elif safe != candidate:
-            warnings.append(
-                "secret-shaped values were redacted in the candidate config"
-            )
-        if not broken:
-            candidate_config = {"path": None, "config": safe}
-            if output is None:
-                next_steps.append(
-                    "add --output PATH to write the candidate config and see its plan"
-                )
-            else:
-                unselected = prompts_only(safe)
-                difference = _disk_difference(output, safe) if reading else None
-                if difference:
-                    approval = {"state": "candidate_changed", "reason": difference}
-                elif reading:
-                    plan = plan_for(output) if plan_for else None
-                else:
-                    try:
-                        plan = _write_checked(output, safe, replace, plan_for)
-                    except ValueError as refusal:
-                        swaps = ", ".join(
-                            f"{entry['model']} with {printable(entry['replacement'])}"
-                            for entry in entries
-                            if (entry["provider"], entry["replacement"]) in rows
-                        )
-                        raise ValueError(f"replacing {swaps}: {refusal}") from None
-                candidate_config["path"] = str(output)
-                record, run_command = _commands(path, output)
-                if unselected:
-                    # `plan_for` still ran, to refuse a bad config; its price is
-                    # that of an empty prompt.
-                    plan = None
-                    if not difference:
-                        approval = _no_plan_approval()
-                    warnings.append(_PROMPTS_ONLY_STEP)
-                    next_steps.append(_PROMPTS_ONLY_STEP)
-                if plan and receipt is not None:
-                    approval = _approval(receipt, plan)
-                if plan and plan["maximum_estimated_cost_usd"] is None:
-                    next_steps.append(_unbounded_step(safe, today))
-                if difference:
-                    then = "" if unselected else ", then record a new approval"
-                    next_steps.append(
-                        f"{difference}; rewrite it{then}: "
-                        f"{_rewrite_command(path, output)}"
-                    )
-                elif not unselected:
-                    approval |= {"record_command": record, "run_command": run_command}
-                    next_steps += [
-                        f"record approval: {record}",
-                        f"then run the smoke: {run_command}",
-                    ]
-                if run and approval["state"] == "recorded" and smoke_for:
-                    smoke = _smoke_summary(smoke_for(output))
-                    for index in smoked_rows(models, entries, rows):
-                        decisions[index] = smoke["state"]
-                        entries[index]["smoke"] = {"state": smoke["state"]}
-                        entries[index]["next_step"] = _after_smoke(
-                            entries[index]["replacement"], smoke
-                        )
-                    next_steps = list(
-                        dict.fromkeys(entry["next_step"] for entry in entries)
-                    )
+        _add_candidate(request, config, rows, found)
+    if source_hint and source is None and not request.reading:
+        found.next_steps.append(_SOURCE_HINT)
     report = {
         "schema_version": SCHEMA_VERSION,
         "kind": "migrate",
@@ -697,17 +796,15 @@ def build_report(
         "models": entries,
         "call_sites": call_sites,
         "call_sites_scan": scan,
-        "candidate_config": candidate_config,
-        "plan": plan,
-        "approval": approval,
-        "smoke": smoke,
-        "paid_requests_made": smoke["requests"] if smoke else 0,
-        "warnings": warnings,
-        "next_steps": next_steps,
+        "candidate_config": found.candidate_config,
+        "plan": found.plan,
+        "approval": found.approval,
+        "smoke": found.smoke,
+        "paid_requests_made": found.smoke["requests"] if found.smoke else 0,
+        "warnings": found.warnings,
+        "next_steps": found.next_steps,
         "models_data": active_label(),
     }
-    if source_hint and source is None and not reading:
-        next_steps.append(_SOURCE_HINT)
     redacted: dict[str, Any] = redact_secrets(report)
     return redacted
 
@@ -746,18 +843,12 @@ def _exit_line(
     decision = exit_decision(report, run, require_fresh, ci, today)
     code = constants.EXIT_CODES.get(decision, 0)
     if decision == "pass" != report["decision"]:
-        flag = "(--ci)" if ci else "— --ci also exits 0 on this decision"
-        return (
-            f"Exit 0 {flag}: a stale snapshot row on an active model is a warning; "
-            "add --require-fresh-data to exit 3."
-        )
+        return stale_exit_line(ci)
     if run:
         return f"Exit {code} (--run)."
     if ci:
         return f"Exit {code} (--ci)."
-    if code:
-        return f"Exit 0 — add --ci to exit {code} on this decision."
-    return "Exit 0 — --ci also exits 0 on this decision."
+    return without_ci_exit_line(code)
 
 
 def _written_line(report: dict[str, Any], reading: bool) -> str:

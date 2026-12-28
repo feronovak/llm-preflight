@@ -158,6 +158,8 @@ def _tiers(tiers: object, setting: str) -> tuple[dict[str, Any], str]:
     return {"models": [{"model": "m", "pricing_tiers": tiers}]}, setting
 
 
+_ENDLESS = {"initial_delay_seconds": 1e10, "max_delay_seconds": 1e10}
+
 _WRONG = [
     ({"repetitions": "5"}, "repetitions"),
     ({"warmups": True}, "warmups"),
@@ -306,6 +308,35 @@ _WRONG = [
         for price in (10**400, -(10**400))
     ),
     *(({"timeout_seconds": value}, "timeout_seconds") for value in (1e10, 9223372037)),
+    # The first retry would wait longer than any run.
+    ({"request": {"retry": _ENDLESS}}, "request.retry.initial_delay_seconds"),
+    (
+        {
+            "request": {
+                "retry": {
+                    "initial_delay_seconds": float("inf"),
+                    "max_delay_seconds": float("inf"),
+                }
+            }
+        },
+        "request.retry.initial_delay_seconds",
+    ),
+    (
+        {
+            "request": {
+                "retry": {"jitter_seconds": 1e10, "max_delay_seconds": float("inf")}
+            }
+        },
+        "request.retry.jitter_seconds",
+    ),
+    (
+        {"prompts": [{"name": "p", "prompt": "a", "request": {"retry": _ENDLESS}}]},
+        "prompts[0].request.retry.initial_delay_seconds",
+    ),
+    (
+        {"environments": {"ci": {"request": {"retry": _ENDLESS}}}},
+        "environments.ci.request.retry.initial_delay_seconds",
+    ),
 ]
 
 
@@ -1081,6 +1112,10 @@ _ADAPTERS = [
         ({"timeout_seconds": 0}, "'timeout_seconds' must be"),
         ({"timeout_seconds": 1e10}, "'timeout_seconds' must be"),
         (
+            {"request": {"retry": _ENDLESS}},
+            "'request.retry.initial_delay_seconds' must be at most 9000000000",
+        ),
+        (
             {
                 "models": [
                     _base()["models"][0],
@@ -1094,7 +1129,14 @@ _ADAPTERS = [
             "'models[1].adapter' is on the wrong provider",
         ),
     ],
-    ids=["adapter", "retry_on", "timeout_seconds", "huge_timeout", "wrong_pair"],
+    ids=[
+        "adapter",
+        "retry_on",
+        "timeout_seconds",
+        "huge_timeout",
+        "huge_retry_wait",
+        "wrong_pair",
+    ],
 )
 def test_bad_run_settings_send_no_request(
     tmp_path: Path,
@@ -1131,6 +1173,12 @@ def test_bad_run_settings_send_no_request(
         {"request": {"max_output_tokens": 10**308}},
         {"request": {"retry": {"max_attempts": 10**308}}},
         {"concurrency": 10**30},
+        {"request": {"retry": {**_ENDLESS, "max_attempts": 1}}},
+        {"request": {"retry": {**_ENDLESS, "retry_on": []}}},
+        {"request": {"retry": {"initial_delay_seconds": 1e10}}},
+        {"request": {"retry": {"max_delay_seconds": float("inf"), "max_attempts": 40}}},
+        {"request": {"retry": {"backoff_multiplier": 1e308}}},
+        {"request": {"retry": {"max_attempts": 5000}}},
     ],
     ids=lambda extra: json.dumps(extra)[:60],
 )
@@ -1492,6 +1540,7 @@ _REFUSED_ON_LOAD = [
     ({"warmups": -1}, "warmups"),
     ({"timeout_seconds": 0}, "timeout_seconds"),
     ({"timeout_seconds": 1e10}, "timeout_seconds"),
+    ({"request": {"retry": _ENDLESS}}, "initial_delay_seconds"),
     ({"repetitions": 10**30}, "repetitions"),
     ({"models": [_OLD_MODEL, _priced_at(10**400)]}, "input_cost_per_million"),
     ({"models": [{**_OLD_MODEL, "adapter": "x"}]}, "adapter"),

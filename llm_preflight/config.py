@@ -219,6 +219,23 @@ def _retry(value: Any, path: str) -> None:
     if value is not True:
         _TRUE_OR_OBJECT(value, path)
         _RETRY_OBJECT(value, path)
+        _require_possible_wait(value, path)
+
+
+def _require_possible_wait(retry: dict[str, Any], path: str) -> None:
+    """Refuse a first retry wait that no run could finish."""
+    if retry.get("max_attempts", 2) <= 1 or retry.get("retry_on") == []:
+        return  # it never waits
+    longest = constants.LONGEST_WAIT_SECONDS
+    # Under a lower cap either value still gives a wait that ends.
+    if retry.get("max_delay_seconds", 0) <= longest:
+        return
+    for name in ("initial_delay_seconds", "jitter_seconds"):
+        if retry.get(name, 0) > longest:
+            raise ValueError(
+                f"'{path}.{name}' must be at most {longest} when "
+                "'max_delay_seconds' is above that"
+            )
 
 
 _SYSTEM_PROMPT = _kind("a string or a list", lambda v: isinstance(v, (str, list)))

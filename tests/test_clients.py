@@ -18,7 +18,9 @@ from llm_preflight.client import (
     unpriced_tier_settings,
     validate_native_request_options,
 )
+from llm_preflight.config import load_prepared_config
 from llm_preflight.providers import PROVIDER_DEFAULTS, unsupported_provider
+from llm_preflight.runner import run_benchmark
 
 
 def test_openai_responses_adapter_uses_minimal_safe_probe_request():
@@ -1744,6 +1746,76 @@ def test_retry_delay_adds_bounded_jitter(monkeypatch):
     )
 
     assert delay == 0.625
+
+
+_DEFAULT_RETRY = {
+    "initial_delay_seconds": 0.25,
+    "max_delay_seconds": 4,
+    "backoff_multiplier": 2,
+    "jitter_seconds": 0,
+}
+
+
+def test_ordinary_retry_delays_are_unchanged():
+    delays = [_retry_delay(_DEFAULT_RETRY, index) for index in range(1, 7)]
+
+    assert delays == [0.25, 0.5, 1, 2, 4, 4]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"backoff_multiplier": 1e308}, {"jitter_seconds": float("inf")}],
+    ids=["multiplier", "jitter"],
+)
+def test_retry_delay_is_never_longer_than_python_accepts(monkeypatch, extra):
+    monkeypatch.setattr("llm_preflight.client.random.uniform", lambda low, high: high)
+    config = {**_DEFAULT_RETRY, "max_delay_seconds": float("inf"), **extra}
+
+    assert _retry_delay(config, 3) == 9_000_000_000
+
+
+@pytest.mark.parametrize("concurrency", [1, 2])
+@pytest.mark.parametrize(
+    "retry",
+    [
+        {"backoff_multiplier": 1e308, "max_delay_seconds": 0, "max_attempts": 4},
+        {"max_delay_seconds": 0, "max_attempts": 1100},
+        {
+            "backoff_multiplier": float("inf"),
+            "initial_delay_seconds": 0,
+            "jitter_seconds": 0,
+            "max_attempts": 3,
+        },
+    ],
+    ids=["huge_multiplier", "many_attempts", "infinite_multiplier"],
+)
+def test_huge_retry_settings_do_not_end_a_run_in_a_traceback(
+    tmp_path, monkeypatch, retry, concurrency
+):
+    def timed_out(*_args, **_kwargs):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr("urllib.request.urlopen", timed_out)
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [{"provider": "openai", "model": "model-a"}],
+                "repetitions": 2,
+                "concurrency": concurrency,
+                "request": {"retry": retry},
+            }
+        )
+    )
+
+    result = run_benchmark(load_prepared_config(path))
+
+    samples = result["models"][0]["samples"]
+    assert [(s["attempts"], s["failure_category"]) for s in samples] == [
+        (retry["max_attempts"], "timeout")
+    ] * 2
 
 
 def test_openai_compatible_provider_options_are_not_sent_as_a_bogus_field():

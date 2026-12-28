@@ -2057,3 +2057,145 @@ def test_doctor_names_an_unusable_base_url():
     assert report["checks"][0]["message"].startswith(
         "model 'bad' has a base_url that cannot be used: "
     )
+
+
+_PRESET_ROUTES = (
+    "openai",
+    "openai_compatible",
+    "xai",
+    "openrouter",
+    "deepseek",
+    "qwen",
+    "zai",
+    "moonshot",
+    "minimax",
+    "mistral",
+    "cohere",
+    "gemini",
+)
+_WRITTEN = {
+    "response_format": {"type": "json_schema"},
+    "include_reasoning": True,
+    "reasoning": {"effort": "high"},
+    "generationConfig": {
+        "responseMimeType": "text/plain",
+        "topP": 0.5,
+        "thinkingConfig": {"includeThoughts": True, "thinkingBudget": 64},
+    },
+}
+
+
+def _sent(provider, request):
+    return sent_provider_options({"provider": provider, "model": "m"}, request)
+
+
+@pytest.mark.parametrize("preset", ["json", "no-reasoning", "structured"])
+@pytest.mark.parametrize("provider", _PRESET_ROUTES)
+def test_a_value_under_all_wins_over_a_preset(provider, preset):
+    request = expand_presets({"provider_options": {"all": _WRITTEN}}, [preset])
+
+    assert _sent(provider, request) == _WRITTEN
+
+
+@pytest.mark.parametrize(
+    ("provider", "preset", "written", "sent"),
+    [
+        (
+            "gemini",
+            "json",
+            {"generationConfig": {"topP": 0.5}},
+            {
+                "generationConfig": {
+                    "topP": 0.5,
+                    "responseMimeType": "application/json",
+                }
+            },
+        ),
+        (
+            "openrouter",
+            "no-reasoning",
+            {"reasoning": {"effort": "low"}},
+            {"reasoning": {"effort": "low"}, "include_reasoning": False},
+        ),
+        (
+            "gemini",
+            "no-reasoning",
+            {"generationConfig": {"thinkingConfig": {"thinkingBudget": 0}}},
+            {
+                "generationConfig": {
+                    "thinkingConfig": {"thinkingBudget": 0, "includeThoughts": False}
+                }
+            },
+        ),
+    ],
+)
+def test_a_preset_fills_around_an_object_under_all(provider, preset, written, sent):
+    request = expand_presets({"provider_options": {"all": written}}, [preset])
+
+    assert _sent(provider, request) == sent
+
+
+@pytest.mark.parametrize(
+    ("provider", "section", "sent"),
+    [
+        (
+            "openai",
+            {"response_format": {"type": "text"}},
+            {"response_format": {"type": "text"}},
+        ),
+        (
+            "gemini",
+            {"generationConfig": {"seed": 1}},
+            {"generationConfig": {"seed": 1, "responseMimeType": "application/json"}},
+        ),
+    ],
+)
+def test_a_section_value_wins_over_all_with_a_preset(provider, section, sent):
+    options = {"all": _WRITTEN, provider: section}
+    request = expand_presets({"provider_options": options}, ["json"])
+
+    assert _sent(provider, request) == {**_WRITTEN, **sent}
+
+
+@pytest.mark.parametrize(
+    ("first", "second"), [("json", "no-reasoning"), ("no-reasoning", "json")]
+)
+def test_a_value_under_all_wins_when_the_prompt_names_another_preset(first, second):
+    expanded = expand_presets({"provider_options": {"all": _WRITTEN}}, [first])
+    expanded = json.loads(json.dumps(expanded))
+
+    again = expand_presets(expanded, [second])
+
+    assert all(_sent(provider, again) == _WRITTEN for provider in _PRESET_ROUTES)
+    assert expand_presets(again, [first, second]) == again
+
+
+def test_a_preset_leaves_unrelated_sections_as_before():
+    request = expand_presets({"provider_options": {"all": {"seed": 1}}}, ["json"])
+
+    options = request["provider_options"]
+    assert options.pop("all") == {"seed": 1}
+    assert options.pop("gemini") == {
+        "generationConfig": {"responseMimeType": "application/json"}
+    }
+    assert set(options) == set(_PRESET_ROUTES) - {"gemini"}
+    assert all(
+        section == {"response_format": {"type": "json_object"}}
+        for section in options.values()
+    )
+
+
+@pytest.mark.parametrize(
+    ("preset", "written", "path"),
+    [
+        ("json", {"generationConfig": None}, "generationConfig"),
+        (
+            "no-reasoning",
+            {"generationConfig": {"thinkingConfig": "LOW"}},
+            "generationConfig.thinkingConfig",
+        ),
+    ],
+)
+def test_a_preset_error_names_the_option_under_all(preset, written, path):
+    with pytest.raises(ValueError, match=rf"provider_options\.all\.{path}' must be"):
+        expand_presets({"provider_options": {"all": written}}, [preset])

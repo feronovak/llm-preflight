@@ -111,6 +111,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The terminal report now prints `CONTRACT DIAGNOSTICS` as its own section before `EXECUTIVE SUMMARY`. Before, it came between that heading and the summary lines.
 - `draft-contract` and the MCP `draft_contract` tool now draft the stricter limit for an integer field that has both `ge` and `gt`, or both `le` and `lt`, in one `Field(...)` or across several. Before, `Field(ge=10, gt=0)` drafted `minimum: 1` and `Field(le=5, lt=100)` drafted `maximum: 99`. A saved contract is not changed: draft it again. See [draft a contract](docs/guides/draft-contract.md#what-it-maps).
 - `draft-contract` and the MCP `draft_contract` tool no longer draft an Enum's `_ignore_` text, the names it lists, `_order_` or another `_sunder_` or `__dunder__` name such as `__version__` as allowed values. A saved contract is not changed: draft it again. See [draft a contract](docs/guides/draft-contract.md#what-it-maps).
 - A command that runs across midnight UTC now uses one date for its prices, retirement verdicts, exit code and the ages and days left it prints, and so does each MCP call. Before, the date was read again along the way, so one dry-run plan could judge retirements on one day and price on the next. One exception: while a paid run works out what its replies cost, the date is still read for each, to tell whether Gemini 4 cache writes are billed yet and whether a price covers a longer cache lifetime.

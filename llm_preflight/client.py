@@ -327,8 +327,21 @@ def unseen_cost_settings(
 ) -> list[str]:
     """The settings that add input or fees whose size cannot be known."""
     sent = sent_provider_options(model, options)
-    keys = [key for key in _UNCOUNTED_INPUT_KEYS if key in sent]
-    keys += [key for key in _HOSTED_KEYS if not _is_switched_off(key, sent.get(key))]
+    settings = [
+        f"request.provider_options.{key}"
+        for key in _UNCOUNTED_INPUT_KEYS
+        if key in sent
+    ]
+    settings += hosted_tool_settings(model, options)
+    settings += longer_cache_settings(model, options, today)
+    settings += unpriced_cache_write_settings(model, options, today)
+    return settings + unpriced_tier_settings(model, options)
+
+
+def hosted_tool_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
+    """The settings that let the provider search or run a tool, at its own fee."""
+    sent = sent_provider_options(model, options)
+    keys = [key for key in _HOSTED_KEYS if not _is_switched_off(key, sent.get(key))]
     # An empty object already switches this search on.
     if sent.get("web_search_options") is not None:
         keys.append("web_search_options")
@@ -338,9 +351,43 @@ def unseen_cost_settings(
     settings = [f"request.provider_options.{key}" for key in keys]
     if has_openrouter_suffix(model, "online"):
         settings.append("the :online model suffix")
-    settings += longer_cache_settings(model, options, today)
-    settings += unpriced_cache_write_settings(model, options, today)
-    return settings + unpriced_tier_settings(model, options)
+    return settings
+
+
+def _caller_runs_every_tool(tools: Any) -> bool:
+    """Whether each tool is run by an Anthropic caller, at token cost only."""
+    return isinstance(tools, list) and all(
+        _is_client_tool(tool)
+        or (
+            isinstance(tool, dict)
+            and str(tool.get("type")).startswith(("bash_", "text_editor_"))
+        )
+        for tool in tools
+    )
+
+
+def _every_plugin_disabled(plugins: Any) -> bool:
+    """Whether each OpenRouter plugin entry is turned off for this request."""
+    return isinstance(plugins, list) and all(
+        isinstance(plugin, dict) and plugin.get("enabled") is False
+        for plugin in plugins
+    )
+
+
+def may_bill_hosted_fee(model: dict[str, Any], options: dict[str, Any]) -> bool:
+    """Whether a request's cost can hold a hosted fee that its usage leaves out.
+
+    Narrower than `hosted_tool_settings`, which also bounds the maximum cost.
+    """
+    settings = set(hosted_tool_settings(model, options))
+    sent = sent_provider_options(model, options)
+    if model.get("provider") == "anthropic" and _caller_runs_every_tool(
+        sent.get("tools")
+    ):
+        settings.discard("request.provider_options.tools")
+    if on_openrouter(model) and _every_plugin_disabled(sent.get("plugins")):
+        settings.discard("request.provider_options.plugins")
+    return bool(settings)
 
 
 # Request fields that carry a cache lifetime in `ttl`, and the lifetimes whose
@@ -1426,6 +1473,11 @@ class ProviderClient(ABC):
             **(
                 {"unpriced_tier": True}
                 if unpriced_tier_settings(self.model, request_options)
+                else {}
+            ),
+            **(
+                {"unpriced_hosted_tool": True}
+                if may_bill_hosted_fee(self.model, request_options)
                 else {}
             ),
             **(

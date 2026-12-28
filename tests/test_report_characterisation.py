@@ -98,11 +98,21 @@ def test_console_report_blocking_warnings_and_contract_diagnostics():
         "- Legacy artifact: cost completeness is unverified.\n"
         "- Cost confidence is unknown; complete cost evidence is required.\n"
         "\n"
-        "=== EXECUTIVE SUMMARY ===\n"
-        "\n"
         "=== CONTRACT DIAGNOSTICS ===\n" + "\n".join(DIAGNOSTICS) + "\n"
+        "\n"
+        "=== EXECUTIVE SUMMARY ===\n"
         "- Decision: inconclusive.\n"
     ) in rendered
+
+
+def test_console_report_without_contract_diagnostics():
+    result = _result()
+    result["models"][0]["summary"] = _summary()
+
+    rendered = console_report(result)
+
+    assert "CONTRACT DIAGNOSTICS" not in rendered
+    assert "\n\n=== EXECUTIVE SUMMARY ===\n- Decision: inconclusive.\n" in rendered
 
 
 def test_markdown_report_pricing_coverage_and_contract_diagnostics():

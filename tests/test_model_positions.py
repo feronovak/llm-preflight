@@ -3836,3 +3836,109 @@ def test_yaml_text_that_holds_no_model_of_its_own_reports_none(tmp_path, text, l
 
     found = [item for item in report["references"] if item["model"] == "gpt-4.1"]
     assert [item["line"] for item in found] == lines
+
+
+@pytest.mark.parametrize(
+    "lone",
+    [["&m"], ["!!str"], ["&m !!str"], ["&m # c"], ["&m", "!!str"]],
+    ids=["anchor", "tag", "both", "comment", "two-lines"],
+)
+@pytest.mark.parametrize("mark", [">-", "|"])
+@pytest.mark.parametrize(
+    ("head", "first", "column"),
+    [
+        ("model:\n", "  ", 2),
+        ("models:\n", "  - ", 4),
+        ("models:\n", "  - - ", 6),
+        ("env:\n  - name: MODEL\n    value:\n", "      ", 6),
+    ],
+    ids=["next-line", "item", "nested-item", "name-value"],
+)
+def test_a_block_below_a_lone_anchor_or_tag_is_read(
+    tmp_path, lone, mark, head, first, column
+):
+    rest = [" " * column + line for line in [*lone[1:], mark]]
+    lines = [first + lone[0], *rest, " " * (column + 2) + "codestral-2405"]
+    text = head + "\n".join(lines) + "\n"
+
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == [(len(text.splitlines()), "codestral-2405")]
+    assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("model:\n  &m\n\n  # why\n  >-\n    codestral-2405\n", 6),
+        ("model: &m\n  !!str\n  >-\n    codestral-2405\n", 4),
+    ],
+    ids=["blank-and-comment", "anchor-after-key"],
+)
+def test_a_block_further_below_a_lone_anchor_is_read(tmp_path, text, line):
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == [(line, "codestral-2405")]
+    assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model:\n  &m\n  >-\n    claude-2.1\n",
+        "model:\n  !!str\n  >-\n    claude-2.1\n",
+        "model:\n  &m\n  |\n    claude-2.1\n",
+        "models:\n  - &m\n    >-\n      claude-2.1\n",
+    ],
+    ids=["anchor", "tag", "literal", "item"],
+)
+def test_a_retired_id_below_a_lone_anchor_or_tag_fails_ci(tmp_path, monkeypatch, text):
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_a_block_below_a_lone_anchor_only_at_its_span(tmp_path):
+    before = b"model:\r\n  &m\r\n  >-\r\n    gpt-gone\r\nnote: gpt-gone-x\r\n"
+
+    done, failed, after = _apply(tmp_path, "c.yaml", before)
+
+    assert [len(done), failed] == [1, []]
+    assert after == before.replace(b"    gpt-gone\r\n", b"    gpt-new\r\n")
+
+
+@pytest.mark.parametrize(
+    ("text", "skipped"),
+    [
+        ("model:\n  &m\n  >-\n    codestral-2405\n    and more words\n", 0),
+        ("models:\n  - &m\n    >-\n      codestral-2405\n      and more words\n", 1),
+        ("notes:\n  &m\n  >-\n    codestral-2405\n", 0),
+        ("model:\n  &m\n>-\n  codestral-2405\n", 0),
+        ("model:\n  &m\n  zeta-9901\n", 0),
+    ],
+    ids=["several-lines", "several-lines-item", "no-model", "mark-outside", "plain"],
+)
+def test_a_lone_anchor_above_no_readable_block_reads_as_before(tmp_path, text, skipped):
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == []
+    assert found["coverage"]["skipped"] == skipped
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: "models:\n" + "  - &m\n" * n,
+        lambda n: "models:\n  - &m\n" + "    # c\n" * n,
+    ],
+    ids=["items", "comments"],
+)
+def test_many_lone_anchors_take_linear_time(tmp_path, assert_linear_time, build):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)

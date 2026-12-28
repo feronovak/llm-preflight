@@ -98,7 +98,9 @@ models, prices, price tiers and sources, retirement status, date,
 replacement and redirect target, requests, costs, caps and tests. It leaves out what only a data
 review date changes: the dates themselves, price freshness reports and
 warnings, and the text and summary of the retirement
-verdicts. A `stale` status counts as `active`. So a release that only re-dates
+verdicts. It also leaves out `unknown_cost_reason`, the
+[wording of why a cost is unknown](../reference/results.md#dry-run-plan-fields).
+A `stale` status counts as `active`. So a release that only re-dates
 rows keeps your approvals, and a changed price or retirement date voids them.
 
 The same plan has the same hash on every supported Python version.

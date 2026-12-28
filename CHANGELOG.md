@@ -112,6 +112,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- `draft-contract` and the MCP `draft_contract` tool no longer draft an Enum's private name (`__x`) as an allowed value: from Python 3.11 on it is not a member, unless the class name starts with `_`. Python 3.10 still makes it a member. A saved contract is not changed: draft it again.
 - The terminal report now prints `CONTRACT DIAGNOSTICS` as its own section before `EXECUTIVE SUMMARY`. Before, it came between that heading and the summary lines.
 - `draft-contract` and the MCP `draft_contract` tool now draft the stricter limit for an integer field that has both `ge` and `gt`, or both `le` and `lt`, in one `Field(...)` or across several. Before, `Field(ge=10, gt=0)` drafted `minimum: 1` and `Field(le=5, lt=100)` drafted `maximum: 99`. A saved contract is not changed: draft it again. See [draft a contract](docs/guides/draft-contract.md#what-it-maps).
 - `draft-contract` and the MCP `draft_contract` tool no longer draft an Enum's `_ignore_` text, the names it lists, `_order_` or another `_sunder_` or `__dunder__` name such as `__version__` as allowed values. A saved contract is not changed: draft it again. See [draft a contract](docs/guides/draft-contract.md#what-it-maps).

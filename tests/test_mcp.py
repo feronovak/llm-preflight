@@ -5484,3 +5484,17 @@ def test_dry_run_plan_refuses_an_overlay_gemini_4_price_with_no_write_rate(
     result = _tool(tmp_path, "dry_run_plan", {"config": "benchmark.json"})["result"]
 
     assert result["structuredContent"]["ok"] is False
+
+
+def test_validate_config_refuses_a_key_beside_provider_sections(tmp_path):
+    options = {"all": {"seed": 1}, "top_p": 0.5}
+    _geo_config(
+        tmp_path,
+        [{"provider": "mock", "model": "m"}],
+        request={"provider_options": options},
+    )
+
+    response = _tool(tmp_path, "validate_config", {"config": "benchmark.json"})
+
+    assert response["result"]["isError"] is True
+    assert "request.provider_options.top_p" in response["result"]["content"][0]["text"]

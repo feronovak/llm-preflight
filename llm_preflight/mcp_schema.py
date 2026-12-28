@@ -182,6 +182,10 @@ def tools() -> list[dict[str, Any]]:
             "estimated_cost_usd": _NULLABLE_NUMBER,
             "maximum_estimated_cost_usd": _NULLABLE_NUMBER,
             "budget_limits": _OBJECT,
+            "unknown_cost_reason": {
+                "type": "string",
+                "description": "Why the cost is unknown; absent when the cost is known or only a price is missing.",
+            },
             "pricing_ledger": _ARRAY,
             "pricing_fingerprint": _STRING,
             "pricing_warnings": _ARRAY,

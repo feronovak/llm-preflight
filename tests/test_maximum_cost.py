@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp, pricing
+from llm_preflight import cli, mcp, pricing, reporting
 from llm_preflight.catalog import discover_models, resolve_models
 from llm_preflight.client import (
     PROVIDER_DEFAULTS,
@@ -20,6 +20,7 @@ from llm_preflight.client import (
 from llm_preflight.config import load_config
 from llm_preflight.plan import (
     check_budget,
+    dry_run_plan,
     estimate_budget,
     estimate_prompt_tokens,
 )
@@ -1988,6 +1989,95 @@ def test_saved_price_that_is_not_time_priced_stays_known(extra):
 
     assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
     assert estimate_sample_cost({"input_tokens": 1, "output_tokens": 0}, saved) == 1
+
+
+def _refusal_and_reason(config, profile=None):
+    plan = dry_run_plan(config, profile)
+    return plan["budget_limits"]["violations"], plan.get("unknown_cost_reason")
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        _config({"provider_options": {"service_tier": "flex"}}),
+        _config({"max_output_tokens": None}),
+        _config({}, model="vendor/model:online", provider="openrouter"),
+        _config({}, model="openai/long", pricing_metadata={"source": "live catalog"}),
+    ],
+    ids=["flex", "null-limit", "online", "saved-price-without-write-rate"],
+)
+def test_dry_run_reason_matches_the_refusal(config):
+    violations, reason = _refusal_and_reason(config)
+
+    assert reason is not None
+    assert violations == [f"{reason}; cannot enforce max_estimated_cost_usd"]
+
+
+def test_dry_run_reason_covers_a_setting_in_the_selected_profile():
+    config = _config({})
+    del config["prompt"]
+    config["prompts"] = [{"name": "flex", "prompt": "hi"}]
+    config["profiles"] = ["flex"]
+    config["prompts"][0]["request"] = {"provider_options": {"service_tier": "flex"}}
+
+    _, reason = _refusal_and_reason(config)
+
+    assert reason is not None
+    assert "request.provider_options.service_tier" in reason
+
+
+def _geo_config(geo, **model):
+    config = _config({"provider_options": {"inference_geo": geo}})
+    config["models"] = [{"provider": "anthropic", "model": "claude-opus-5-6", **model}]
+    return config
+
+
+def test_dry_run_names_an_inference_geo_without_a_price():
+    config = _geo_config("eu")
+    reason = "the cost is unknown because of request.provider_options.inference_geo"
+
+    violations, named = _refusal_and_reason(config)
+    del config["max_estimated_cost_usd"]
+    text = reporting.format_dry_run_plan(dry_run_plan(config))
+
+    assert named == reason
+    assert violations == [f"{reason}; cannot enforce max_estimated_cost_usd"]
+    assert f"Cost: unavailable; {reason}" in text.splitlines()
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        _geo_config("us"),
+        _geo_config("global"),
+        _geo_config(""),
+        _geo_config("eu", input_cost_per_million=1, output_cost_per_million=1),
+    ],
+    ids=["us", "global", "empty", "owner-price"],
+)
+def test_a_priced_inference_geo_keeps_the_cost_known(config):
+    plan = dry_run_plan(config)
+
+    assert plan["maximum_estimated_cost_usd"] is not None
+    assert "unknown_cost_reason" not in plan
+
+
+def test_dry_run_keeps_the_reason_when_only_the_maximum_is_unknown():
+    config = _config({"max_output_tokens": 1}, "word " * 8000)
+    del config["max_estimated_cost_usd"]
+    config["models"] = [_saved_openrouter()]
+
+    plan = dry_run_plan(config)
+
+    assert plan["estimated_cost_usd"] is not None
+    assert plan["maximum_estimated_cost_usd"] is None
+    assert plan["unknown_cost_reason"].startswith("the cost of model 'vendor/long'")
+    (line,) = [
+        x
+        for x in reporting.format_dry_run_plan(plan).splitlines()
+        if x.startswith("Cost:")
+    ]
+    assert line.endswith(" nominal")
 
 
 def _xai(model_id, request=None, **model):

@@ -144,9 +144,10 @@ def _hashed_plan(plan: Plan) -> dict[str, Any]:
 
     Only the fields named here are removed, so a new plan field is bound by
     default. Prices, tiers, sources, retirement dates, replacements, statuses,
-    requests, costs, caps and tests all stay.
+    requests, costs, caps and tests all stay. `unknown_cost_reason` is left out
+    so that receipts written before it existed still match.
     """
-    hashed = _without(plan, "pricing_coverage")
+    hashed = _without(plan, "pricing_coverage", "unknown_cost_reason")
     if "models" in hashed:
         hashed["models"] = [_hashed_model(model) for model in hashed["models"]]
     if "pricing_warnings" in hashed:

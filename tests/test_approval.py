@@ -169,3 +169,15 @@ def test_receipt_is_unchanged_without_a_dearer_write_rate(monkeypatch):
 
 def test_a_receipt_records_the_exposed_plan_hash():
     assert v1_receipt()["plan_sha256"] == plan_sha256(PLAN)
+
+
+def test_receipt_ignores_the_unknown_cost_reason():
+    receipt = create_approval_receipt(
+        PLAN, note="Reviewed.", expires_at="2099-01-01T00:00:00+00:00", now=NOW
+    )
+
+    verdict = verify_approval_receipt(
+        receipt, {**PLAN, "unknown_cost_reason": "because"}, now=NOW
+    )
+
+    assert verdict["state"] == "recorded"

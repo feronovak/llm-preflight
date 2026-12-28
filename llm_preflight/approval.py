@@ -38,10 +38,7 @@ def create_approval_receipt(
         "expires_at": expiry.isoformat(),
         "note": note.strip(),
         "plan_sha256": plan_sha256(plan),
-        "bounds": {
-            "possible_requests": plan.get("possible_requests"),
-            "maximum_estimated_cost_usd": plan.get("maximum_estimated_cost_usd"),
-        },
+        "bounds": _bounds(plan),
         "recorded_human_approval": True,
         "authorizes_paid_run": False,
     }
@@ -68,9 +65,19 @@ def verify_approval_receipt(
         return _verification(
             "mismatch", "receipt does not match the current no-spend plan"
         )
+    if receipt.get("bounds") != _bounds(plan):
+        return _verification("mismatch", "receipt bounds differ from the plan's")
     return _verification(
         "recorded", "receipt matches the current no-spend plan and has not expired"
     )
+
+
+def _bounds(plan: Plan) -> dict[str, Any]:
+    """The request and cost limits a receipt records and checks."""
+    return {
+        "possible_requests": plan.get("possible_requests"),
+        "maximum_estimated_cost_usd": plan.get("maximum_estimated_cost_usd"),
+    }
 
 
 def write_approval_receipt(

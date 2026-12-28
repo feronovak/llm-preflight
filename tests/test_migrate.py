@@ -1324,6 +1324,8 @@ def test_no_provider_call_or_env_load_unless_gate_passes(
     code, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt, "--json")
     report = json.loads(out.out)
     assert report["approval"]["state"] == state
+    if tamper is _case_bounds:
+        assert report["approval"]["reason"] == "receipt bounds differ from the plan's"
     assert report["smoke"] is None and report["paid_requests_made"] == 0
     assert code == 1 and _none_spent(spend)
 
@@ -1333,6 +1335,17 @@ def test_unbounded_plan_never_runs(rows, spend, tmp_path, monkeypatch, capsys):
     _record(spend, monkeypatch, capsys, target, receipt)
     _, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt, "--json")
     assert json.loads(out.out)["approval"]["state"] == "unbounded"
+    assert _none_spent(spend)
+
+
+def test_edited_bounds_on_an_unbounded_plan_are_a_mismatch(
+    rows, spend, tmp_path, monkeypatch, capsys
+):
+    path, target, receipt = _setup(monkeypatch, capsys, tmp_path, [_m("cand")])
+    _record(spend, monkeypatch, capsys, target, receipt)
+    _case_bounds(target, receipt)
+    _, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt, "--json")
+    assert json.loads(out.out)["approval"]["state"] == "mismatch"
     assert _none_spent(spend)
 
 

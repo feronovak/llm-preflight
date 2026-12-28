@@ -588,7 +588,7 @@ def _read_pair(
     if env and (entry["item"] or indent < env[0]):
         env = None
     if key == "name" and plain not in doc.known:
-        _note_name(state, entry.string, entry.start("plain"), column)
+        _note_name(state, plain, 0, column)
     elif key == "value" and env and column == env[0]:
         state.env = None
         at = offset + entry.start("plain")

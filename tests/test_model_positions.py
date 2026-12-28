@@ -3105,6 +3105,8 @@ def test_a_line_with_many_keys_takes_linear_time(tmp_path, assert_linear_time):
         ("name: gpt-4o\nvalue: x\n", [(1, "gpt-4o")]),
         ("name: MODEL\nvalue: a\n  gpt-4o\n", [(2, "a\n  gpt-4o")]),
         ("name: MODEL\nvalue: null\n", []),
+        ("- name: MODEL \t\n  value: acme/custom-1\n", [(2, "acme/custom-1")]),
+        ("- name: MODEL \u00a0\n  value: acme/custom-1\n", [(2, "acme/custom-1")]),
     ],
     ids=[
         "before-a-nested-list",
@@ -3134,6 +3136,8 @@ def test_a_line_with_many_keys_takes_linear_time(tmp_path, assert_linear_time):
         "known-id-as-the-name",
         "value-over-the-next-line",
         "null-value",
+        "name-before-a-space-and-a-tab",
+        "name-before-a-no-break-space",
     ],
 )
 def test_ordinary_lines_change_no_position(text, expected):

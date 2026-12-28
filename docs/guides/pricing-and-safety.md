@@ -349,9 +349,19 @@ no written count: set your own `input_cost_per_million` at the write rate, with
 below). From 2027-01-12 a reply for such an overlay row with uncached input and no
 write count also has an unknown cost.
 
-For Amazon Ergo, and for an OpenAI model on `bedrock` whose switch does not
-count, give the model its own rates as below: AWS documents no way to turn their
-caching off on the route used.
+AWS documents no way to turn Amazon Ergo's caching off. An Ergo reply with no
+write count has its uncached input priced at the write rate on a bundled or
+overlay price; without a stated write rate its cost is unknown (see
+[Amazon Bedrock](native-providers.md#amazon-bedrock)). To keep a known cost, add
+`cache_write_input_cost_per_million` to the overlay row, or set your own
+`input_cost_per_million` and `cache_write_input_cost_per_million` both to the
+write rate, with `output_cost_per_million`, and `pricing_tiers` where the price
+has sizes. Your own price is used as written: with an input rate below the write
+rate, a reply with no write count is priced below the cost of writing it.
+
+For an OpenAI model on `bedrock` whose switch does not count, give the model its
+own rates as below: AWS documents no way to turn its caching off on the route
+used.
 
 For the other models, to keep a known cost, keep the request from writing, or
 give the model its own

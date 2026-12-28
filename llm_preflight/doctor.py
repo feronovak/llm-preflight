@@ -14,7 +14,12 @@ from .eligibility import incompatible_text_smoke_reason
 from .model_data import active_label
 from .pricing import owner_price_warnings, pricing_coverage_report
 from .providers import bedrock_region, model_route_error, with_provider_defaults
-from .retirements import cleared_retirement, output_fields, retirement_report
+from .retirements import (
+    UNSETTLED_STATUSES,
+    cleared_retirement,
+    output_fields,
+    retirement_report,
+)
 
 
 def native_request_error(
@@ -111,7 +116,7 @@ def _retirement_checks(
                     "message": f"{entry['reason']}; {entry['next_step']}",
                 }
             )
-        elif entry["status"] in {"retiring", "stale", "alias_unmapped"}:
+        elif entry["status"] in UNSETTLED_STATUSES:
             message = f"{entry['reason']}; {entry['next_step']}"
             checks.append(_warning(entry["model"], message))
     return checks

@@ -20,7 +20,7 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from . import clock, constants, retirements
+from . import clock, constants
 from . import plan as planning
 from .approval import load_approval_receipt, verify_approval_receipt
 from .call_sites import (
@@ -39,7 +39,7 @@ from .config import (
     check_config,
     validate_config_shape,
 )
-from .model_data import active, active_label
+from .model_data import active, active_label, catalog_id
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .redaction import printable, redact_secrets
 from .reporting import stale_exit_line, without_ci_exit_line
@@ -124,7 +124,7 @@ def _custom_api_key_env(model: dict[str, Any]) -> bool:
 def _listed_key(model: dict[str, Any]) -> tuple[str, str, str]:
     return (
         model_provider(model),
-        retirements.catalog_id(model["model"]),
+        catalog_id(model["model"]),
         model_route(model),
     )
 

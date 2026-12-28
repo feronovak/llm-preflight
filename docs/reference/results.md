@@ -383,6 +383,17 @@ model failed: `ok` is then `false` and `warnings` says so. When no model is in
 both results, `warnings` holds `nothing was compared: no model is in both
 results` and `ok` is `false`.
 
+A current result whose own decision is `inconclusive` is not `ok` either:
+`warnings` holds `the current result's own decision is inconclusive`, and `--ci`
+exits 3 when nothing else is wrong, or 1 when something above also applies. A
+`decision` that is not an object, or holds no known `state`, counts as
+`inconclusive`. A result without a `decision` key, from an older version, is
+compared on its metrics alone. A mock-only run is always `inconclusive`.
+
+`NaN`, an infinite number or one too large for a float in `success_rate`,
+`valid_output_rate`, `estimated_cost_usd` or `latency_seconds.p95`, in either
+file, is refused: exit 2, or a tool error over MCP, and nothing is compared.
+
 ## Source audit JSON
 
 `llm-preflight --audit-source PATH --json` writes a separate, uncapped audit

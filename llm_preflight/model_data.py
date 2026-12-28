@@ -257,9 +257,14 @@ def _price_row(provider: str, row: Any, where: str, today: date) -> None:
         _rates(change, f"{where} change")
 
 
+def catalog_id(model: str) -> str:
+    """A model ID without its route or author prefixes."""
+    return model.rsplit("/", 1)[-1]
+
+
 def lookup_id(provider: str, model: str) -> str:
     """The ID a retirement row is looked up by."""
-    catalog_model = model.rsplit("/", 1)[-1].lower()
+    catalog_model = catalog_id(model).lower()
     if provider == "bedrock":
         return bedrock_base_model(catalog_model)
     return catalog_model
@@ -708,5 +713,5 @@ def provider_for(model: str) -> str | None:
     # Another route (`azure/`, `vertex_ai/`) follows dates of its own.
     if separator and prefix.casefold() != "models":
         return None
-    name = model.rsplit("/", 1)[-1].casefold()
+    name = catalog_id(model).casefold()
     return next((owner for start, owner in _FAMILY_NAMES if start.match(name)), None)

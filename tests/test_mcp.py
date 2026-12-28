@@ -4449,11 +4449,11 @@ def test_tools_list_stays_small(tmp_path):
     [
         (
             {},
-            "106da45b3e1f0f4f11f52f37695d025832cf77ac00606cf2d8edb404942ca6ac",  # pragma: allowlist secret
+            "ea35811225560022c712ed79176f764cbddb291b2f9495a69a12d0f6da328db7",  # pragma: allowlist secret
         ),
         (
             {"_meta": META},
-            "b0550569143ba9a02b21858ff8340e4ae8a5f3ceb336551b30dccfbb841d685d",  # pragma: allowlist secret
+            "78c213b5ae3ff66c91da863a84e7f5b82bb378f809b64b78318738f89fba5ea0",  # pragma: allowlist secret
         ),
     ],
     ids=["standard", "modern"],

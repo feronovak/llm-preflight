@@ -22,6 +22,7 @@ from .model_data import (
     behaviour,
     behaviour_models,
     call_rules,
+    catalog_id,
     provider_for,
 )
 from .retirements import DEFAULT_MAX_AGE_DAYS, is_old_row, retirement_verdict
@@ -760,7 +761,7 @@ def judge(
 def model_key(provider: str, model: str, today: date) -> tuple[str, str]:
     """A model under any of the spellings its retirement row answers to."""
     matched = retirement_verdict(provider, model, today).get("matched_id")
-    return provider, str(matched or model.rsplit("/", 1)[-1]).casefold()
+    return provider, str(matched or catalog_id(model)).casefold()
 
 
 def _own_key(site: dict[str, Any], call: Call, today: date) -> tuple[str, str] | None:

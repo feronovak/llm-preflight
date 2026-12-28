@@ -1905,3 +1905,186 @@ def test_a_write_made_unasked_is_refused_under_a_cost_limit(
     assert "a cache write the model makes" in err
     assert ('prompt_cache_options.mode is "explicit"' in err) is told_how_to_turn_off
     assert "'gpt-7'" in err
+
+
+# --- writes a model makes without being asked, on a row with no write rate -------
+
+_BEFORE_GEMINI_WRITES = date(2027, 1, 11)
+_GEMINI_WRITES = date(2027, 1, 12)
+_GEMINI_4 = ["gemini-4-carbon", "gemini-helium", "gemini-4-next"]
+_REPLY = {"input_tokens": 1000, "output_tokens": 10}
+
+
+def _on(monkeypatch, day):
+    monkeypatch.setattr(clock, "today_utc", lambda: day)
+
+
+def _overlaid(project, provider, model, row):
+    path = _overlay(project, prices={provider: {model: row}})
+    with model_data.applied(model_data.find_overlay(path)):
+        return pricing.apply_public_pricing({"provider": provider, "model": model})
+
+
+def _capped(project, model):
+    config = _config(project, model)
+    body = json.loads(config.read_text())
+    config.write_text(json.dumps({**body, "max_estimated_cost_usd": 1}))
+    return config
+
+
+@pytest.mark.parametrize("rate", [{}, {"cache_write_input_cost_per_million": None}])
+@pytest.mark.parametrize("model", _GEMINI_4)
+@pytest.mark.parametrize(
+    ("day", "known"), [(_BEFORE_GEMINI_WRITES, True), (_GEMINI_WRITES, False)]
+)
+def test_overlay_gemini_4_without_a_write_rate_is_unknown_from_the_billing_date(
+    project, monkeypatch, capsys, model, rate, day, known
+):
+    _on(monkeypatch, day)
+    config = _config(project, _model(model, "gemini"))
+    _overlay(project, prices={"gemini": {model: _price(**rate)}})
+
+    plan = _plan(monkeypatch, capsys, config)
+
+    assert (plan["maximum_estimated_cost_usd"] is not None) is known
+    assert (plan["estimated_cost_usd"] is not None) is known
+
+
+def test_overlay_gemini_4_without_a_write_rate_is_refused_under_a_cost_limit(
+    project, monkeypatch, capsys
+):
+    _on(monkeypatch, _GEMINI_WRITES)
+    _overlay(project, prices={"gemini": {"gemini-4-carbon": _price()}})
+    config = _capped(project, _model("gemini-4-carbon", "gemini"))
+
+    code, _out, err = _run(monkeypatch, capsys, config, "--dry-run")
+
+    assert code == 2
+    assert "'gemini-4-carbon'" in err
+    assert "input_cost_per_million at the write rate" in err
+    assert "no cache_write_input_cost_per_million" in err
+    assert "keep the request from writing" not in err
+
+    owned = _model(
+        "gemini-4-carbon",
+        "gemini",
+        input_cost_per_million=8.75,
+        output_cost_per_million=9.0,
+    )
+    plan = _plan(monkeypatch, capsys, _capped(project, owned))
+
+    assert plan["maximum_estimated_cost_usd"] is not None
+    assert pricing.estimate_sample_cost(_REPLY, owned) is not None
+
+
+@pytest.mark.parametrize("model", _GEMINI_4)
+def test_overlay_gemini_4_reply_without_a_write_count_is_unknown_from_the_billing_date(
+    project, monkeypatch, model
+):
+    priced = _overlaid(project, "gemini", model, _price())
+    cached = {**_REPLY, "cached_input_tokens": 1000}
+    counted = {**_REPLY, "cache_write_input_tokens": 0}
+
+    _on(monkeypatch, _BEFORE_GEMINI_WRITES)
+    assert pricing.estimate_sample_cost(_REPLY, priced) is not None
+    _on(monkeypatch, _GEMINI_WRITES)
+    assert pricing.estimate_sample_cost(_REPLY, priced) is None
+    assert pricing.estimate_sample_cost(cached, priced) is not None
+    assert pricing.estimate_sample_cost(counted, priced) is not None
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        _price(cache_write_input_cost_per_million=8.75),
+        _price(
+            change={
+                "from": "2027-01-12",
+                "input_cost_per_million": 7.0,
+                "output_cost_per_million": 9.0,
+                "cache_write_input_cost_per_million": 8.75,
+            }
+        ),
+    ],
+    ids=["on the row", "through change"],
+)
+def test_overlay_gemini_4_with_a_write_rate_keeps_a_known_maximum(
+    project, monkeypatch, capsys, row
+):
+    _on(monkeypatch, _GEMINI_WRITES)
+    _overlay(project, prices={"gemini": {"gemini-4-carbon": row}})
+    config = _capped(project, _model("gemini-4-carbon", "gemini"))
+
+    plan = _plan(monkeypatch, capsys, config)
+
+    assert plan["maximum_estimated_cost_usd"] is not None
+
+
+_ERGO = ["eu.amazon.ergo-1.0", "amazon.ergo-1.0", "EU.Amazon.Ergo-1.0"]
+_RUNTIME = "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"
+
+
+@pytest.mark.parametrize("model", _ERGO)
+def test_overlay_ergo_without_a_write_rate_is_unknown(
+    project, monkeypatch, capsys, model
+):
+    entry = _model(model, "bedrock", base_url=_RUNTIME)
+    _overlay(project, prices={"bedrock": {model: _price()}})
+    unrated = _plan(monkeypatch, capsys, _config(project, entry))
+
+    code, _out, err = _run(monkeypatch, capsys, _capped(project, entry), "--dry-run")
+
+    assert unrated["estimated_cost_usd"] is None
+    assert unrated["maximum_estimated_cost_usd"] is None
+    assert code == 2
+    assert "a cache write the model makes without being asked" in err
+
+    rated = _price(cache_write_input_cost_per_million=8.75)
+    _overlay(project, prices={"bedrock": {model: rated}})
+    plan = _plan(monkeypatch, capsys, _capped(project, entry))
+
+    assert plan["maximum_estimated_cost_usd"] is not None
+
+
+_OWNER = {"input_cost_per_million": 7.0, "output_cost_per_million": 9.0}
+
+
+@pytest.mark.parametrize(
+    ("entry", "overlaid"),
+    [
+        (_model("gemini-4-carbon", "gemini", **_OWNER), False),
+        (
+            _model("eu.amazon.ergo-1.0", "bedrock", base_url=_RUNTIME, **_OWNER),
+            False,
+        ),
+        (_model("gemini-3.6-flash", "gemini"), True),
+        (_model("amazon.nova-pro-v1:0", "bedrock", base_url=_RUNTIME), True),
+        (_model("us.amazon.ergo-1.0", "bedrock", base_url=_RUNTIME), False),
+        (_model("google/gemini-4-carbon", "openrouter"), True),
+    ],
+    ids=["owner gemini", "owner ergo", "gemini 3", "nova", "bundled ergo", "router"],
+)
+def test_rows_outside_the_rule_keep_their_cost(
+    project, monkeypatch, capsys, entry, overlaid
+):
+    _on(monkeypatch, _GEMINI_WRITES)
+    if overlaid:
+        _overlay(project, prices={entry["provider"]: {entry["model"]: _price()}})
+
+    plan = _plan(monkeypatch, capsys, _config(project, entry))
+
+    assert plan["maximum_estimated_cost_usd"] is not None
+
+
+@pytest.mark.parametrize(
+    ("day", "known"), [(_BEFORE_GEMINI_WRITES, True), (_GEMINI_WRITES, False)]
+)
+def test_plan_uses_the_date_it_was_given_for_gemini_writes(project, day, known):
+    model = _overlaid(project, "gemini", "gemini-4-carbon", _price())
+    config = {"prompt": "Reply with ok.", "models": [model]}
+
+    reason = planning.unknown_cost_reason(config, [model], day)
+
+    assert (reason is None) is known
+    if reason:
+        assert "input_cost_per_million at the write rate" in reason

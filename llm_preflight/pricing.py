@@ -261,19 +261,30 @@ def default_lifetime_write_rate(
     )
 
 
-def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
-    """True when Gemini writes are surcharged but the response never reports them."""
+def bills_gemini_writes(model: dict[str, Any], today: date | None = None) -> bool:
+    """Whether Google bills this model's cache writes, asked for or not."""
     return (
         model.get("provider") == "gemini"
         and (
             str(model.get("model", "")).startswith(_GEMINI_4_WRITES["prefix"])
             or model.get("model") in _GEMINI_4_WRITES["models"]
         )
-        and sets_write_rate(model)
+        and (today or clock.today_utc()) >= GEMINI_4_WRITES_BILLED_FROM
+    )
+
+
+def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
+    """True when Gemini writes are surcharged but the response never reports them.
+
+    An overlay price that states no write rate is surcharged too; an owner's own
+    price without one is trusted.
+    """
+    return (
+        bills_gemini_writes(model)
+        and (sets_write_rate(model) or _price_source(model) == OVERLAY_SOURCE)
         and "cache_write_input_tokens" not in sample
         and valid_token_count(sample.get("input_tokens"))
         and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
-        and clock.today_utc() >= GEMINI_4_WRITES_BILLED_FROM
     )
 
 

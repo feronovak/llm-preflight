@@ -1,10 +1,12 @@
 import json
 import re
-from datetime import date
+import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
+from llm_preflight import cli
 from llm_preflight.catalog import discover_models, resolve_models
 from llm_preflight.model_data import BUNDLED_PRICES, BUNDLED_REQUEST_LISTS
 from llm_preflight.plan import estimate_budget
@@ -3500,3 +3502,43 @@ def test_ergo_reply_cost_reaches_but_does_not_pass_the_all_written_cost():
     assert estimate_sample_cost(_ERGO_USAGE, model) == pytest.approx(
         estimate_sample_cost(all_written, model)
     )
+
+
+def _refresh(tmp_path, monkeypatch, capsys, days_after, *flags):
+    """The stale warnings `pricing-refresh` gives a bundled price of that age."""
+    today = date.fromisoformat(PUBLIC_PRICING[("openai", "gpt-4.1")][2])
+    monkeypatch.setattr(
+        "llm_preflight.clock.today_utc", lambda: today + timedelta(days=days_after)
+    )
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {"prompt": "hi", "models": [{"provider": "openai", "model": "gpt-4.1"}]}
+        )
+    )
+    argv = ["llm-preflight", "pricing-refresh", str(config), "--offline", "--json"]
+    monkeypatch.setattr(sys, "argv", [*argv, *flags])
+    try:
+        cli.main()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+    out = capsys.readouterr().out
+    return code, [w["code"] for w in json.loads(out)["pricing_warnings"]] if out else []
+
+
+@pytest.mark.parametrize(("days", "warned"), [(30, False), (31, True)])
+def test_pricing_refresh_warns_after_30_days_by_default(
+    tmp_path, monkeypatch, capsys, days, warned
+):
+    code, warnings = _refresh(tmp_path, monkeypatch, capsys, days)
+
+    assert code == 0
+    assert bool(warnings) is warned
+
+
+@pytest.mark.parametrize(("age", "code"), [("0", 0), ("-1", 2)])
+def test_pricing_refresh_accepts_a_maximum_age_of_zero(
+    tmp_path, monkeypatch, capsys, age, code
+):
+    assert _refresh(tmp_path, monkeypatch, capsys, 0, "--max-age-days", age)[0] == code

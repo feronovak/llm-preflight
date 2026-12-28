@@ -19,6 +19,7 @@ from llm_preflight.client import (
 from llm_preflight.compare import replay_config
 from llm_preflight.contracts import provenance
 from llm_preflight.doctor import doctor_report
+from llm_preflight.pricing import apply_public_pricing
 from llm_preflight.retirements import retirement_report
 
 BASE_URL = "https://res.services.ai.azure.com/openai/v1"
@@ -466,3 +467,8 @@ def test_mcp_contract_pricing_plan_accept_foundry_config(tmp_path):
     )
     assert response["result"]["isError"] is True
     assert "api_version" in json.dumps(response)
+
+
+def test_pricing_refuses_a_foundry_model_that_is_not_text():
+    with pytest.raises(ValueError, match="'model' must be a string, got 5"):
+        apply_public_pricing({"provider": "foundry", "model": 5})

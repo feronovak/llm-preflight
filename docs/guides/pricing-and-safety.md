@@ -111,7 +111,8 @@ tools, so this figure does not come from them:
   read 2026-12-26). We found no figure for the others, so one can add more.
 
 Some settings leave both figures unknown, and a run with
-`max_estimated_cost_usd` is then refused. Gemini 4 models, `gemini-helium`
+`max_estimated_cost_usd` is then refused. A dry run names the setting with or
+without that limit. Gemini 4 models, `gemini-helium`
 included, are the exception for two of them: they refuse an output limit of zero
 or less, or above 65,536, and `cachedContent` before any request, with or
 without a cost limit.
@@ -135,6 +136,8 @@ without a cost limit.
   `computer_toolset_20260801`, `browser_toolset_20260801` and `wait_20261101`),
   and OpenRouter `plugins` whose every entry has `enabled: false`;
 - `request.input_images`;
+- `inference_geo` in `request.provider_options` on a bundled or overlay
+  `anthropic` price, with a value other than `us` or `global`;
 - a model on `provider: xai` that reasons. xAI bills reasoning tokens at the
   output rate, and its documented output limits cover visible output only
   ([`max_completion_tokens`](https://docs.grok.com/developers/rest-api-reference/inference/chat-completions),
@@ -560,10 +563,11 @@ rate against its recorded primary source. Record the review date in the
 snapshot's `as_of` metadata, update the deterministic snapshot test in the
 same change, and run `--pricing-check` against the tracked
 [`examples/approved-smoke.json`](../../examples/approved-smoke.json) cohort.
-That example is the published release cohort; a user's ignored
-`benchmarks/approved-tests.json` remains their own local evidence and is never
-treated as release evidence. The release remains blocked until an owner has
-explicitly approved the bounded paid smoke.
+That example is the published release cohort; a user's own ignored config and
+results are never treated as release evidence. The review sends no provider
+request and a release does not require a paid smoke. Paid work stays a
+separate, explicit decision of the owner
+([human approval for spend](../DECISIONS.md#human-approval-for-spend-and-promotion)).
 
 ## Sensitive data
 

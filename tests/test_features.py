@@ -2199,3 +2199,33 @@ def test_a_preset_leaves_unrelated_sections_as_before():
 def test_a_preset_error_names_the_option_under_all(preset, written, path):
     with pytest.raises(ValueError, match=rf"provider_options\.all\.{path}' must be"):
         expand_presets({"provider_options": {"all": written}}, [preset])
+
+
+@pytest.mark.parametrize(
+    ("metric", "old", "new"),
+    [
+        ("valid_output_rate", {"valid_output_rate": 1}, {"valid_output_rate": 0.5}),
+        (
+            "latency_p95",
+            {"latency_seconds": {"p95": 0}},
+            {"latency_seconds": {"p95": 0.5}},
+        ),
+        (
+            "latency_p95",
+            {"latency_seconds": {"p95": 1}},
+            {"latency_seconds": {"p95": 1.5}},
+        ),
+        ("cost", {"estimated_cost_usd": 0}, {"estimated_cost_usd": 0.5}),
+        ("cost", {"estimated_cost_usd": 1}, {"estimated_cost_usd": 1.5}),
+    ],
+)
+def test_compare_results_accepts_a_change_exactly_at_its_threshold(metric, old, new):
+    def result(changed):
+        summary = {**_summary(1.0, 0.01), "valid_output_rate": 1, **changed}
+        return {"models": [{"name": "model", "summary": summary}]}
+
+    thresholds = {"valid_output_rate": -0.5, "latency_p95": 0.5, "cost": 0.5}
+
+    diff = compare_results(result(old), result(new), thresholds)
+
+    assert metric not in diff["models"][0]["regressions"]

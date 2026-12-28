@@ -7309,3 +7309,90 @@ def test_run_refuses_a_non_text_model(monkeypatch, tmp_path, capsys, own_results
         "typed-decision and other non-text catalogue types are incompatible "
         "with the text smoke adapter: mock:jev-1"
     ) in capsys.readouterr().err
+
+
+def _dry_run_output(monkeypatch, tmp_path, *flags, model=None, **extra):
+    config = {
+        "prompt": "hi",
+        "repetitions": 1,
+        "warmups": 0,
+        "request": {"provider_options": {"service_tier": "flex"}},
+        "models": [
+            model
+            or {
+                "provider": "openai_compatible",
+                "model": "priced-model",
+                "base_url": "https://llm.example.test/v1",
+                "input_cost_per_million": 1,
+                "output_cost_per_million": 1,
+            }
+        ],
+        **extra,
+    }
+    (tmp_path / "benchmark.json").write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["llm-preflight", "benchmark.json", "--dry-run", "--no-env-file", *flags],
+    )
+    cli.main()
+
+
+def _cost_line(output):
+    (line,) = [x for x in output.splitlines() if x.startswith("Cost:")]
+    return line
+
+
+def test_dry_run_names_the_setting_that_makes_the_cost_unknown(
+    monkeypatch, tmp_path, capsys
+):
+    _dry_run_output(monkeypatch, tmp_path)
+
+    assert _cost_line(capsys.readouterr().out) == (
+        "Cost: unavailable; the cost is unknown because of "
+        "request.provider_options.service_tier"
+    )
+
+
+def test_dry_run_json_carries_the_unknown_cost_reason(monkeypatch, tmp_path, capsys):
+    _dry_run_output(monkeypatch, tmp_path, "--json")
+
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["unknown_cost_reason"] == (
+        "the cost is unknown because of request.provider_options.service_tier"
+    )
+
+
+def test_dry_run_with_a_cost_limit_gives_the_reason_once(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit) as exit_:
+        _dry_run_output(monkeypatch, tmp_path, max_estimated_cost_usd=1)
+
+    output = capsys.readouterr().out
+    assert exit_.value.code == 2
+    assert _cost_line(output) == "Cost: unavailable"
+    assert output.count("the cost is unknown because of") == 1
+
+
+def test_dry_run_without_a_price_names_no_setting(monkeypatch, tmp_path, capsys):
+    model = {
+        "provider": "openai_compatible",
+        "model": "unpriced-model",
+        "base_url": "https://llm.example.test/v1",
+    }
+
+    _dry_run_output(monkeypatch, tmp_path, model=model, request={})
+    text = capsys.readouterr().out
+    _dry_run_output(monkeypatch, tmp_path, "--json", model=model, request={})
+
+    assert _cost_line(text) == "Cost: unavailable"
+    assert "unknown_cost_reason" not in json.loads(capsys.readouterr().out)
+
+
+def test_dry_run_with_a_known_cost_has_no_reason(monkeypatch, tmp_path, capsys):
+    _dry_run_output(monkeypatch, tmp_path, request={})
+    text = capsys.readouterr().out
+    _dry_run_output(monkeypatch, tmp_path, "--json", request={})
+
+    assert _cost_line(text).startswith("Cost: $")
+    assert "unknown" not in _cost_line(text)
+    assert "unknown_cost_reason" not in json.loads(capsys.readouterr().out)

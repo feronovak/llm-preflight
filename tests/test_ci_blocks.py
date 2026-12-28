@@ -430,3 +430,19 @@ def test_an_unknown_route_to_an_unmapped_alias_does_not_block(
     code, out, err = _run(monkeypatch, capsys, "audit", "openai", model, "--ci")
 
     assert code == 0, out + err
+
+
+def test_a_default_overlay_that_retires_an_old_active_row_holds_nothing(
+    project, monkeypatch, capsys
+):
+    provider, model = "anthropic", "claude-fable-5-2"
+    bundled = retirements.PUBLIC_RETIREMENTS[(provider, model)]
+    assert bundled["status"] == "active"
+    today = date.fromisoformat(bundled["as_of"]) + timedelta(days=91)
+    _overlay(project, provider, model, status="retired", as_of=today.isoformat())
+    monkeypatch.setattr(clock, "today_utc", lambda: today)
+
+    _, out, err = _run(monkeypatch, capsys, "dry-run", provider, model, "--ci")
+
+    assert f"{provider}/{model}: retired" in out
+    assert "more than 90 days old" not in out + err

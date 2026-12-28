@@ -7,24 +7,32 @@ import hashlib
 import json
 import os
 import re
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
 from .config import LIMIT_KEYS, validate_config_shape
-from .decision import legacy_cost_evidence
+from .decision import legacy_cost_evidence, result_model_name
 from .model_data import OVERLAY_SOURCE
 from .pricing import PRICE_FIELDS
 from .providers import PROVIDER_DEFAULTS, unsupported_provider
 from .redaction import REDACTED, mask_base_url, mask_unlisted_base_url, printable
-from .runner import result_model_name
 
 
 def _metric(summary: dict[str, Any], path: tuple[str, ...]) -> float | None:
     value: Any = summary
     for key in path:
         value = value.get(key) if isinstance(value, dict) else None
-    return value
+    return cast("float | None", value)
+
+
+_DEFAULT_THRESHOLDS = {
+    "latency_p95": 0.25,
+    "success_rate": -0.05,
+    "valid_output_rate": -0.05,
+    "cost": 0.25,
+}
 
 
 def compare_results(
@@ -32,13 +40,7 @@ def compare_results(
     current: dict[str, Any],
     thresholds: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    defaults = {
-        "latency_p95": 0.25,
-        "success_rate": -0.05,
-        "valid_output_rate": -0.05,
-        "cost": 0.25,
-    }
-    thresholds = {**defaults, **(thresholds or {})}
+    thresholds = {**_DEFAULT_THRESHOLDS, **(thresholds or {})}
     comparability, warnings, incompatibility = _comparison_evidence(baseline, current)
     decision = current.get("decision")
     current_failed = isinstance(decision, dict) and decision.get("state") == "fail"
@@ -47,30 +49,17 @@ def compare_results(
     cancelled = bool(baseline.get("cancelled") or current.get("cancelled"))
     if cancelled:
         warnings.append("a stopped run is incomplete and cannot pass a comparison")
-    cost_evidence_unknown = any(
-        legacy_cost_evidence(result)
-        or (
-            result.get("schema_version") == 1
-            and result.get("cost_confidence") != "complete"
-        )
-        for result in (baseline, current)
-    )
-    if cost_evidence_unknown:
+    cost_unknown = any(map(_unverified_cost, (baseline, current)))
+    if cost_unknown:
         warnings.append(
             "one or both results have unverified cost completeness; cost deltas are unavailable"
         )
-    previous = {
-        model.get("name", model.get("model")): model for model in baseline["models"]
-    }
-    rows: list[dict[str, Any]] = []
-    current_names = {
-        model.get("name", model.get("model")) for model in current["models"]
-    }
+    previous = _models_by_name(baseline)
+    current_names = _models_by_name(current).keys()
     compared = previous.keys() & current_names
     if not compared:
         warnings.append("nothing was compared: no model is in both results")
     if comparability == "incompatible":
-        names = sorted(previous.keys() | current_names)
         return {
             "ok": False,
             "comparability": comparability,
@@ -82,90 +71,94 @@ def compare_results(
                     "status": "incompatible",
                     "regressions": [incompatibility],
                 }
-                for name in names
+                for name in sorted(previous.keys() | current_names)
             ],
         }
-    rows.extend(
+    rows: list[dict[str, Any]] = [
         {"name": name, "status": "removed", "regressions": ["removed"]}
         for name in previous
         if name not in current_names
-    )
+    ]
     for model in current["models"]:
         name = model.get("name", model.get("model"))
         if name not in previous:
             rows.append({"name": name, "status": "added", "regressions": []})
             continue
-        old_summary = previous[name]["summary"]
-        new_summary = model["summary"]
-        old_latency = _metric(old_summary, ("latency_seconds", "p95"))
-        new_latency = _metric(new_summary, ("latency_seconds", "p95"))
-        old_cost = old_summary.get("estimated_cost_usd")
-        new_cost = new_summary.get("estimated_cost_usd")
-        if cost_evidence_unknown:
-            old_cost = new_cost = None
-        success_delta = new_summary.get("success_rate", 0) - old_summary.get(
-            "success_rate", 0
-        )
-        old_valid_output = old_summary.get("valid_output_rate")
-        new_valid_output = new_summary.get("valid_output_rate")
-        valid_output_delta = (
-            None
-            if old_valid_output is None or new_valid_output is None
-            else new_valid_output - old_valid_output
-        )
-        latency_delta = (
-            None
-            if old_latency is None or new_latency is None
-            else new_latency - old_latency
-        )
-        cost_delta = (
-            None if old_cost is None or new_cost is None else new_cost - old_cost
-        )
-        regressions = []
-        if latency_delta is not None and (
-            (old_latency == 0 and latency_delta > thresholds.get("latency_p95", 0))
-            or (
-                old_latency is not None
-                and old_latency > 0
-                and latency_delta / old_latency > thresholds.get("latency_p95", 1)
-            )
-        ):
-            regressions.append("latency_p95")
-        if success_delta < thresholds.get("success_rate", -1):
-            regressions.append("success_rate")
-        if (
-            valid_output_delta is None
-            or valid_output_delta < thresholds["valid_output_rate"]
-        ):
-            regressions.append("valid_output_rate")
-        if cost_delta is not None and (
-            (old_cost == 0 and cost_delta > thresholds.get("cost", 0))
-            or (
-                old_cost not in {None, 0}
-                and cost_delta / old_cost > thresholds.get("cost", float("inf"))
-            )
-        ):
-            regressions.append("cost")
-        rows.append(
-            {
-                "name": name,
-                "status": "compared",
-                "latency_p95_delta_seconds": latency_delta,
-                "cost_delta_usd": cost_delta,
-                "success_rate_delta": success_delta,
-                "valid_output_rate_delta": valid_output_delta,
-                "regressions": regressions,
-            }
-        )
+        old, new = previous[name]["summary"], model["summary"]
+        rows.append(_compared_row(name, old, new, thresholds, cost_unknown))
     return {
         "ok": bool(compared)
         and not (current_failed or cancelled)
         and not any(row["regressions"] for row in rows),
-        "cost_comparability": "unknown" if cost_evidence_unknown else comparability,
+        "cost_comparability": "unknown" if cost_unknown else comparability,
         "comparability": comparability,
         "warnings": warnings,
         "models": rows,
     }
+
+
+def _models_by_name(result: dict[str, Any]) -> dict[Any, dict[str, Any]]:
+    return {model.get("name", model.get("model")): model for model in result["models"]}
+
+
+def _unverified_cost(result: dict[str, Any]) -> bool:
+    return legacy_cost_evidence(result) or (
+        result.get("schema_version") == 1
+        and result.get("cost_confidence") != "complete"
+    )
+
+
+def _delta(old: float | None, new: float | None) -> float | None:
+    return None if old is None or new is None else new - old
+
+
+def _compared_row(
+    name: Any,
+    old: dict[str, Any],
+    new: dict[str, Any],
+    thresholds: dict[str, float],
+    cost_unknown: bool,
+) -> dict[str, Any]:
+    """The deltas of a model in both results, and which pass their threshold."""
+    old_latency = _metric(old, ("latency_seconds", "p95"))
+    latency = _delta(old_latency, _metric(new, ("latency_seconds", "p95")))
+    old_cost = None if cost_unknown else old.get("estimated_cost_usd")
+    cost = _delta(old_cost, None if cost_unknown else new.get("estimated_cost_usd"))
+    success = new.get("success_rate", 0) - old.get("success_rate", 0)
+    valid_output = _delta(old.get("valid_output_rate"), new.get("valid_output_rate"))
+    regressed = {
+        "latency_p95": _latency_regressed(
+            old_latency, latency, thresholds["latency_p95"]
+        ),
+        "success_rate": success < thresholds["success_rate"],
+        "valid_output_rate": valid_output is None
+        or valid_output < thresholds["valid_output_rate"],
+        "cost": _cost_regressed(old_cost, cost, thresholds["cost"]),
+    }
+    return {
+        "name": name,
+        "status": "compared",
+        "latency_p95_delta_seconds": latency,
+        "cost_delta_usd": cost,
+        "success_rate_delta": success,
+        "valid_output_rate_delta": valid_output,
+        "regressions": [metric for metric, worse in regressed.items() if worse],
+    }
+
+
+def _latency_regressed(old: float | None, delta: float | None, limit: float) -> bool:
+    """Any rise from zero counts by its size, else by its share of the old value."""
+    if old is None or delta is None:
+        return False
+    if old == 0:
+        return delta > limit
+    return old > 0 and delta / old > limit
+
+
+def _cost_regressed(old: float | None, delta: float | None, limit: float) -> bool:
+    if old is None or delta is None:
+        return False
+    return delta > limit if old == 0 else delta / old > limit
 
 
 def _comparison_evidence(
@@ -628,6 +621,21 @@ def priced_by_overlay(row: dict[str, Any]) -> bool:
     return isinstance(metadata, dict) and metadata.get("source") == OVERLAY_SOURCE
 
 
+_REPLAY_MODEL_KEYS = (
+    "provider",
+    "model",
+    "name",
+    "base_url",
+    "api_key_env",
+    "api_version",
+    "deployment",
+    "deployment_type",
+    "max_tokens_parameter",
+    "capabilities",
+    "supports_temperature",
+)
+
+
 def replay_config(
     result: dict[str, Any],
     source: dict[str, Any] | None = None,
@@ -636,55 +644,10 @@ def replay_config(
 ) -> dict[str, Any]:
     if "source_config" not in result:
         raise ValueError("result does not include source_config; cannot replay exactly")
-    config = copy.deepcopy(result["source_config"])
-    replay_model_keys = (
-        "provider",
-        "model",
-        "name",
-        "base_url",
-        "api_key_env",
-        "api_version",
-        "deployment",
-        "deployment_type",
-        "max_tokens_parameter",
-        "capabilities",
-        "supports_temperature",
-    )
-    pricing_ledger: dict[tuple[str, Any], list[dict[str, Any]]] = {}
-    for entry in result.get("pricing_ledger", []):
-        if isinstance(entry, dict) and entry.get("model"):
-            key = (entry.get("provider", "openai_compatible"), entry["model"])
-            pricing_ledger.setdefault(key, []).append(entry)
-    # The ledger keeps model order, so the n-th result model sharing a provider
-    # and model takes the n-th ledger row.
-    used: dict[tuple[str, Any], int] = {}
-
-    def ledger_row(model: dict[str, Any]) -> dict[str, Any]:
-        key = (model.get("provider", "openai_compatible"), model["model"])
-        position = used.get(key, 0)
-        used[key] = position + 1
-        rows = pricing_ledger.get(key, [])
-        row = rows[position] if position < len(rows) else {}
-        if not priced_by_overlay(row):
-            return row
-        # The overlay file may have changed since, so take only the owner's own
-        # prices and let this command's layers price the rest.
-        owner = matching_source_model(model, result["source_config"])
-        return {} if priced_by_overlay(owner) else owner
-
+    config: dict[str, Any] = copy.deepcopy(result["source_config"])
     config["models"] = [
-        {
-            **{key: model[key] for key in replay_model_keys if key in model},
-            **(
-                {"base_url": restored_base_url(model, source, "--replay")}
-                if "base_url" in model
-                else {}
-            ),
-            **{key: pricing[key] for key in PRICE_FIELDS if key in pricing},
-            **_source_model_extras(model, result["source_config"]),
-        }
-        for model in result["models"]
-        for pricing in [ledger_row(model)]
+        _replayed_model(model, pricing, result["source_config"], source)
+        for model, pricing in _ledger_rows(result)
     ]
     for model in config["models"]:
         if model.get("base_url") is None and unsupported_provider(model):
@@ -696,23 +659,73 @@ def replay_config(
         )
     _replay_overlays(config, source)
     config["discovery"] = []
-    settings = result.get("settings", {})
-    for setting in ("repetitions", "warmups", "concurrency", "suite_repetitions"):
-        if setting in settings:
-            config[setting] = settings[setting]
-    if settings.get("request"):
-        config["request"] = settings["request"]
-        if settings.get("preset_output_limit"):
-            # The presets fill it again; kept, it would read as the owner's own.
-            config["request"] = {
-                key: value
-                for key, value in settings["request"].items()
-                if key != "max_output_tokens"
-            }
+    _replay_settings(config, result.get("settings", {}))
     if not trust_routes:
         _check_replay_routes(config, source)
         _use_recorded_env_files(config, source)
     return config
+
+
+def _ledger_rows(
+    result: dict[str, Any],
+) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
+    """Each result model with the pricing its replay takes from the ledger.
+
+    The ledger keeps model order, so the n-th result model sharing a provider
+    and model takes the n-th ledger row.
+    """
+    ledger: dict[tuple[str, Any], list[dict[str, Any]]] = {}
+    for entry in result.get("pricing_ledger", []):
+        if isinstance(entry, dict) and entry.get("model"):
+            key = (entry.get("provider", "openai_compatible"), entry["model"])
+            ledger.setdefault(key, []).append(entry)
+    used: Counter[tuple[str, Any]] = Counter()
+    for model in result["models"]:
+        key = (model.get("provider", "openai_compatible"), model["model"])
+        rows = ledger.get(key, [])
+        row = rows[used[key]] if used[key] < len(rows) else {}
+        used[key] += 1
+        if priced_by_overlay(row):
+            # The overlay file may have changed since, so take only the owner's
+            # own prices and let this command's layers price the rest.
+            owner = matching_source_model(model, result["source_config"])
+            row = {} if priced_by_overlay(owner) else owner
+        yield model, row
+
+
+def _replayed_model(
+    model: dict[str, Any],
+    pricing: dict[str, Any],
+    recorded: dict[str, Any],
+    source: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """The config entry that repeats one result model."""
+    route = (
+        {"base_url": restored_base_url(model, source, "--replay")}
+        if "base_url" in model
+        else {}
+    )
+    return {
+        **{key: model[key] for key in _REPLAY_MODEL_KEYS if key in model},
+        **route,
+        **{key: pricing[key] for key in PRICE_FIELDS if key in pricing},
+        **_source_model_extras(model, recorded),
+    }
+
+
+def _replay_settings(config: dict[str, Any], settings: dict[str, Any]) -> None:
+    for setting in ("repetitions", "warmups", "concurrency", "suite_repetitions"):
+        if setting in settings:
+            config[setting] = settings[setting]
+    if request := settings.get("request"):
+        if settings.get("preset_output_limit"):
+            # The presets fill it again; kept, it would read as the owner's own.
+            request = {
+                key: value
+                for key, value in request.items()
+                if key != "max_output_tokens"
+            }
+        config["request"] = request
 
 
 # Not sent, or put back or refused by their own rules.

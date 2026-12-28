@@ -11,7 +11,11 @@ from llm_preflight.approval import (
     verify_approval_receipt,
     write_approval_receipt,
 )
-from llm_preflight.config import apply_provider_presets, select_custom_prompt
+from llm_preflight.config import (
+    apply_provider_presets,
+    load_prepared_config,
+    select_custom_prompt,
+)
 from llm_preflight.plan import dry_run_plan
 from llm_preflight.runner import run_benchmark
 
@@ -105,12 +109,12 @@ def _plan_sha256(prompt):
 
 
 def test_plan_hash_is_the_same_on_every_python():
-    recorded = "60e8aa3741726fa66cfefd989287c3803aec97ae1ef0d8e2d768383e6fd790bc"  # pragma: allowlist secret
+    recorded = "ea42d069197bee8eb1fc9b0ff63e9abfce701af9a86f03ba8d6a80154f01c05c"  # pragma: allowlist secret
     assert _plan_sha256("Summarize this ticket in one sentence.") == recorded
 
 
 def test_plan_hash_with_new_characters_is_the_same_on_every_python():
-    recorded = "c1ddccc8000de5acad75af30e15de2cf1a085c6b83013f290b79cbc9cf4045f6"  # pragma: allowlist secret
+    recorded = "661657af532515645dfaccbf79a2fa1a6e846e314ba69491cdb82b1d3b9d62e4"  # pragma: allowlist secret
     assert _plan_sha256("\u0870\U0001e030\u2ffc\U0001fae9" * 8) == recorded
 
 
@@ -146,7 +150,7 @@ def test_receipt_ignores_prompt_sizes():
     assert verdict["state"] == "recorded"
 
 
-def test_receipt_is_unchanged_without_a_dearer_write_rate(monkeypatch):
+def test_receipt_hashes_no_write_rate_without_a_dearer_one(monkeypatch):
     pricing = {
         "prompt": "0.000001",
         "completion": "0.000002",
@@ -164,8 +168,8 @@ def test_receipt_is_unchanged_without_a_dearer_write_rate(monkeypatch):
         now=NOW,
     )
 
-    # Recorded before write rates were read.
-    recorded = "c5fc1c95f2470752ce332fd4b2a68f0a246b29eebe73236a280451942f9aa088"  # pragma: allowlist secret
+    # Moved since write rates were first read only by the prompt's digests.
+    recorded = "599dd2d194eabf977eefba3b0d4f4354b9af43389a129fda86d07985ee1e0b0a"  # pragma: allowlist secret
     assert receipt["plan_sha256"] == recorded
 
 
@@ -332,16 +336,16 @@ def _unbound_configs():
 
 
 UNBOUND_PLAN_HASHES = {
-    "no_own_settings": "c07aef6b91fe09a66a2aeaa2a47ecbcc164128f2981e7d1c31e86f83751946bd",  # pragma: allowlist secret
+    "no_own_settings": "6e3f279605686ca1b9b1ec1925e3a5593fdaac195531c3590b40fea892ad1a7c",  # pragma: allowlist secret
     "built_in_tests": "fd12f72a76f509272ead4938edb70565ff655efe7e9813f8054cf2f908b03416",  # pragma: allowlist secret
-    "unselected_prompt": "c07aef6b91fe09a66a2aeaa2a47ecbcc164128f2981e7d1c31e86f83751946bd",  # pragma: allowlist secret
-    "top_level_prompt": "6db233fc778cffb47674190337488bd31c8623df840ebc26419e154712a48d41",  # pragma: allowlist secret
-    "prompt_option": "cfb461716742b109ef847bd067045a5762fd97bd9551d265c91a2d65054d587a",  # pragma: allowlist secret
+    "unselected_prompt": "6e3f279605686ca1b9b1ec1925e3a5593fdaac195531c3590b40fea892ad1a7c",  # pragma: allowlist secret
+    "top_level_prompt": "d13dcac066cb078f3fdcd11132a7a50d7701909da46df22b7d418da1ebbe78d7",  # pragma: allowlist secret
+    "prompt_option": "0417b677ae1c8aba67630acf1e40e9823172c374c42753958beca7e909c449ec",  # pragma: allowlist secret
 }
 
 
 @pytest.mark.parametrize("case", UNBOUND_PLAN_HASHES)
-def test_plan_hash_is_unchanged_without_own_prompt_settings(case):
+def test_plan_hash_without_own_prompt_settings_is_pinned(case):
     plan = dry_run_plan(_unbound_configs()[case], today=NOW.date())
 
     assert plan_sha256(plan) == UNBOUND_PLAN_HASHES[case]
@@ -396,3 +400,144 @@ def test_expiry_and_plan_hash_are_reported_before_bounds():
     assert verify_approval_receipt(expired, PLAN, now=NOW)["state"] == "expired"
     changed = verify_approval_receipt(receipt, {**PLAN, "benchmark": "x"}, now=NOW)
     assert changed["reason"] == "receipt does not match the current no-spend plan"
+
+
+def _routed_config(route, text, rule=None, *, own_rule=False, priced=True):
+    """A config that sends `text`, judged by `rule`, by one of the four routes.
+
+    Returns the config and the selector `--tests` would pass."""
+    config = _prompts_config(priced=priced)
+    (prompt,) = config["prompts"]
+    prompt["prompt"] = text
+    if rule is not None:
+        (prompt if own_rule else config)["validation"] = rule
+    if route == "profiles":
+        return config, None
+    del config["profiles"]
+    if route == "--tests":
+        return config, "review"
+    if route == "--prompt":
+        return select_custom_prompt(config, "review"), None
+    del config["prompts"]
+    return {**config, "prompt": text}, None
+
+
+def _routed_verdict(before, after):
+    receipt = create_approval_receipt(
+        dry_run_plan(*before, today=NOW.date()),
+        note="Reviewed.",
+        expires_at="2099-01-01T00:00:00+00:00",
+        now=NOW,
+    )
+    plan = dry_run_plan(*after, today=NOW.date())
+    return verify_approval_receipt(receipt, plan, now=NOW)["state"]
+
+
+ROUTES = ["prompt", "--prompt", "profiles", "--tests"]
+
+
+@pytest.mark.parametrize("priced", [False, True], ids=["unknown", "known"])
+@pytest.mark.parametrize("route", ROUTES)
+def test_receipt_mismatches_when_the_selected_prompt_text_changes(route, priced):
+    # Texts of equal length, so no cost figure moves.
+    before, after = (
+        _routed_config(route, text, priced=priced)
+        for text in ("Reply with yes.", "Reply with not.")
+    )
+
+    assert _routed_verdict(before, after) == "mismatch"
+
+
+@pytest.mark.parametrize("priced", [False, True], ids=["unknown", "known"])
+@pytest.mark.parametrize(
+    "route, own_rule",
+    [
+        *((route, False) for route in ROUTES),
+        # A plain `prompt` has no rule of its own.
+        *((route, True) for route in ROUTES if route != "prompt"),
+    ],
+)
+def test_receipt_mismatches_when_the_validation_rule_changes(route, own_rule, priced):
+    before, after = (
+        _routed_config(
+            route,
+            "Reply with ok.",
+            {"allowed_values": [value]},
+            own_rule=own_rule,
+            priced=priced,
+        )
+        for value in ("yes", "not")
+    )
+
+    assert _routed_verdict(before, after) == "mismatch"
+
+
+def test_receipt_mismatches_when_a_prompt_file_changes(tmp_path):
+    config = _prompts_config()
+    config["prompts"] = [{"name": "review", "prompt_file": "review.txt"}]
+    path = tmp_path / "bench.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    def loaded(text):
+        (tmp_path / "review.txt").write_text(text, encoding="utf-8")
+        return load_prepared_config(path), None
+
+    before = loaded("Reply with yes.")
+
+    assert _routed_verdict(before, loaded("Reply with not.")) == "mismatch"
+
+
+def _left_out(change):
+    """A config with a selected and an unselected prompt, before and after `change`."""
+
+    def config():
+        config = _prompts_config({"validation": {"allowed_values": ["ok"]}})
+        config["prompts"].append({"name": "other", "prompt": "Hi."})
+        return config
+
+    after = config()
+    change(after)
+    return (config(), None), (after, None)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda c: c.update(
+            validation_fixtures=[{"response": "ok", "expected": "pass"}]
+        ),
+        lambda c: c.update(tools=[{"name": "lookup", "input_schema": {}}]),
+        lambda c: c["prompts"][0]["validation"].update(_note="reviewed"),
+        lambda c: c["prompts"][1].update(prompt="Yo."),
+        lambda c: c.update(validation={"allowed_values": ["not"]}),
+    ],
+    ids=["fixtures", "tools", "note", "unselected_prompt", "rule_not_inherited"],
+)
+def test_receipt_keeps_for_what_the_hash_leaves_out(change):
+    assert _routed_verdict(*_left_out(change)) == "recorded"
+
+
+def test_plan_prompt_sha256_equals_the_runs_provenance():
+    config = _prompts_config(
+        {"prompt": "Zhrň tento lístok 🎫."},
+        models=[{"provider": "mock", "model": "local", "response": "ok"}],
+    )
+
+    (row,) = dry_run_plan(config, today=NOW.date())["test_breakdown"]
+    (sent,) = run_benchmark(config)["provenance"]["prompts"]
+
+    assert row["prompt_sha256"] == sent["sha256"]
+
+
+def test_absent_null_and_empty_validation_hash_alike():
+    absent = _prompts_config()
+    plans = [
+        dry_run_plan(config, today=NOW.date())
+        for config in (
+            absent,
+            {**absent, "validation": None},
+            {**absent, "validation": {}},
+        )
+    ]
+
+    assert len({plan["test_breakdown"][0]["validation_sha256"] for plan in plans}) == 1

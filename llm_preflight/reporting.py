@@ -1257,6 +1257,7 @@ def console_report(
     table = _console_table(result, color)
     decision = build_decision(result)
     mock_note = _mock_evidence_note(result)
+    diagnostics = _contract_diagnostics(result)
     lines = [
         f"\x1b[1m{result['benchmark']}\x1b[0m" if color else result["benchmark"],
         f"Run {result['run_id']}  •  {result['timestamp']}",
@@ -1273,10 +1274,9 @@ def console_report(
         section("DECISION"),
         *_decision_lines(decision, baseline_failed),
         "",
+        *([section("CONTRACT DIAGNOSTICS"), *diagnostics, ""] if diagnostics else []),
         section("EXECUTIVE SUMMARY"),
     ]
-    if diagnostics := _contract_diagnostics(result):
-        lines.extend(["", section("CONTRACT DIAGNOSTICS"), *diagnostics])
     lines.extend(
         line.replace("**", "") for line in executive_summary(result, decision)[3:]
     )

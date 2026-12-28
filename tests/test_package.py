@@ -790,3 +790,12 @@ def test_platform_classifiers_match_lock_support():
     assert "Operating System :: POSIX :: Linux" in pyproject
     assert "Operating System :: MacOS" in pyproject
     assert "Linux and macOS" in Path("README.md").read_text()
+
+
+def test_the_shipped_example_config_plans(monkeypatch, capsys):
+    example = Path(__file__).parents[1] / "benchmark.example.json"
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", str(example), "--dry-run"])
+
+    cli.main()
+
+    assert "Traceback" not in capsys.readouterr().err

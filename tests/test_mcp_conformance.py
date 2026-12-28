@@ -439,6 +439,11 @@ def test_every_tool_result_validates_against_its_output_schema(tmp_path):
                 result["structuredContent"], tools[name]["outputSchema"]
             )
             assert not errors, (name, arguments, errors)
+            # `run_preflight` names three; the results reference lists the rest.
+            if name != "run_preflight" and not is_error:
+                declared = set(tools[name]["outputSchema"]["properties"])
+                undeclared = set(result["structuredContent"]) - declared
+                assert not undeclared, (name, arguments, undeclared)
     geo = _call(tmp_path, "validate_config", {"config": "geo.json"})
     assert geo["structuredContent"]["ok"] is False
     retired = _call(tmp_path, "dry_run_plan", {"config": "retired.json"})

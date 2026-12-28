@@ -52,7 +52,7 @@ from .pricing import (
     valid_token_count,
 )
 from .providers import bedrock_region, require_supported_providers
-from .redaction import mask_base_url, without_credentials
+from .redaction import mask_base_url, without_credentials, without_private_fields
 from .retirements import output_fields, retirement_report, unique_next_commands
 from .runner import profile_request_breakdown, profile_requests
 
@@ -227,6 +227,13 @@ def dry_run_output(plan: Plan, today: date | None = None) -> Plan:
         }
     if "pricing_coverage" in plan:
         output["pricing_coverage"] = annotate_coverage(plan["pricing_coverage"], today)
+    images = plan.get("request", {}).get("input_images")
+    if images:
+        # Only this list: elsewhere in the request a `_` key is the user's note.
+        output["request"] = {
+            **plan["request"],
+            "input_images": without_private_fields(images),
+        }
     if "models" in output:
         output["models"] = [
             {**row, "base_url": mask_base_url(row["base_url"])}

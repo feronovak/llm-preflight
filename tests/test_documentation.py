@@ -2697,3 +2697,20 @@ def test_the_release_rating_compares_size_and_speed():
     for checkpoint in ("**C4:**", "**O5:**"):
         text = rubric.split(checkpoint, 1)[1].split("\n\n")[0].split("\n2. ")[0]
         assert "change-size-and-efficiency" in text.split("\n5. ")[0]
+
+
+def test_mcp_docs_name_the_run_preflight_schema_fields():
+    from llm_preflight import mcp_schema
+
+    page = " ".join((ROOT / "docs/automation/mcp.md").read_text().split())
+    (schema,) = (
+        tool["outputSchema"]
+        for tool in mcp_schema.tools()
+        if tool["name"] == "run_preflight"
+    )
+    *first, last = (f"`{name}`" for name in schema["properties"] if name != "error")
+
+    assert (
+        f"except `run_preflight`, which names only {', '.join(first)} and {last}"
+        in page
+    )

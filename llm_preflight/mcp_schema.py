@@ -208,7 +208,13 @@ def tools() -> list[dict[str, Any]]:
     )
     diff_output = _output_schema(
         "Comparison of two saved local result artifacts.",
-        {"ok": _BOOLEAN, "models": _ARRAY},
+        {
+            "ok": _BOOLEAN,
+            "models": _ARRAY,
+            "comparability": _STRING,
+            "cost_comparability": _STRING,
+            "warnings": _ARRAY,
+        },
     )
     record_results = {"enum": ["PASSED", "WARNED", "FAILED", None]}
     verify_output = _output_schema(

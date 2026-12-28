@@ -4957,7 +4957,10 @@ def test_env_dry_run_accepts_images_set_only_under_the_environment(
 @pytest.mark.parametrize(
     ("image", "reason"),
     [
-        ({"path": "absent.png", "mime_type": "image/png"}, "does not exist or is not a file"),
+        (
+            {"path": "absent.png", "mime_type": "image/png"},
+            "does not exist or is not a file",
+        ),
         ({"path": "receipt.png", "mime_type": "image/jpeg"}, "must match the file"),
     ],
 )

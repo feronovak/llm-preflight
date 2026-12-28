@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from datetime import date
 from importlib import resources
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 from . import clock, constants
 from .providers import PROVIDER_DEFAULTS, bedrock_base_model
@@ -60,7 +60,7 @@ def _object(value: Any, where: str, known: tuple[str, ...]) -> dict[str, Any]:
     _require(isinstance(value, dict), f"{where} must be an object")
     unknown = sorted(set(value) - set(known))
     _require(not unknown, f"{where} has unknown keys: {', '.join(unknown)!r}")
-    return value
+    return cast("dict[str, Any]", value)
 
 
 def _model_id(value: Any, where: str) -> None:
@@ -684,7 +684,7 @@ BUNDLED_CALL_RULES = _bundled_call_rules()
 BUNDLED_REQUEST_LISTS = _BUNDLED["request_lists"]
 BUNDLED_MODEL_FAMILIES = _BUNDLED["model_families"]
 # The word before `/` that names a provider, as in `google/gemini-...`.
-ROUTE_PROVIDERS = {
+ROUTE_PROVIDERS: dict[str, str] = {
     word: provider
     for provider, family in BUNDLED_MODEL_FAMILIES.items()
     for word in family["routes"]

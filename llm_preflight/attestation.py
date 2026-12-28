@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from itertools import combinations
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from . import __version__, reporting
 from . import decision as decisions
@@ -59,6 +59,9 @@ from .profiles import select_profiles
 from .redaction import REDACTED, redact_secrets
 from .retirements import retirement_verdict, snapshot_summary
 from .scan.files import display_path
+
+if TYPE_CHECKING:
+    from .shapes import GateFacts, GateReport
 
 STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 PREDICATE_TYPE = "https://in-toto.io/attestation/test-result/v0.1"
@@ -831,7 +834,7 @@ def gate(
     root: Path | None = None,
     repository: str | None = None,
     environ: Mapping[str, str] | None = None,
-) -> dict[str, Any]:
+) -> GateReport:
     """Decide offline whether the current tree has a fresh passing record.
 
     Pass only on the newest CI record that ran the gate's `selection`
@@ -878,7 +881,7 @@ def gate(
                 max_age_days,
             )
             decision = _judge(report, asked, root)
-    safe: dict[str, Any] = escaped(decision)
+    safe: GateReport = escaped(decision)
     return safe
 
 
@@ -887,7 +890,7 @@ def _empty_gate_report(
     selection: Mapping[str, Any],
     repository: Mapping[str, str] | None,
     max_age_days: int,
-) -> dict[str, Any]:
+) -> GateFacts:
     """The report's fields in their order, before anything is judged."""
     return {
         "config": display_path(config_path),
@@ -932,8 +935,8 @@ def _gate_fingerprints(
 
 
 def _conflicting_repository(
-    report: Mapping[str, Any], flag: str | None, environment: str
-) -> dict[str, Any]:
+    report: GateFacts, flag: str | None, environment: str
+) -> GateReport:
     return {
         "decision": "undecided",
         "reason_code": "repository_unknown",
@@ -952,9 +955,7 @@ def _conflicting_repository(
     }
 
 
-def _unnamed_repository(
-    report: Mapping[str, Any], record_paths: Sequence[Path]
-) -> dict[str, Any]:
+def _unnamed_repository(report: GateFacts, record_paths: Sequence[Path]) -> GateReport:
     run = _run_arguments(report["config"], report["selection"])
     searched = " ".join(_quote(display_path(path)) for path in record_paths)
     return {
@@ -976,7 +977,7 @@ def _unnamed_repository(
     }
 
 
-def _judge(report: dict[str, Any], asked: _Asked, root: Path | None) -> dict[str, Any]:
+def _judge(report: GateFacts, asked: _Asked, root: Path | None) -> GateReport:
     """Decide on the records, adding each one's verdict to the report."""
     entries = [
         _evaluate(path, asked) if error is None else _entry(path, "record_error", error)
@@ -1024,9 +1025,7 @@ def _judge(report: dict[str, Any], asked: _Asked, root: Path | None) -> dict[str
     }
 
 
-def _unreadable_record(
-    report: Mapping[str, Any], unreadable: Mapping[str, Any]
-) -> dict[str, Any]:
+def _unreadable_record(report: GateFacts, unreadable: Mapping[str, Any]) -> GateReport:
     step = (
         f"if {unreadable['path']} leads to a folder of records, give that "
         "folder to --records too; otherwise remove the link"
@@ -1050,10 +1049,10 @@ def _unreadable_record(
 
 
 def _broken_record(
-    report: Mapping[str, Any],
+    report: GateFacts,
     broken: Mapping[str, Any],
     newest: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> GateReport:
     return {
         "decision": "undecided",
         "reason_code": "record_error",
@@ -1077,9 +1076,7 @@ def _broken_record(
     }
 
 
-def _undecided_config(
-    report: dict[str, Any], config: str, reason: object
-) -> dict[str, Any]:
+def _undecided_config(report: GateFacts, config: str, reason: object) -> GateReport:
     return {
         "decision": "undecided",
         "reason_code": "config_error",

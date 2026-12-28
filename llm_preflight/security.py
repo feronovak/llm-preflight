@@ -8,7 +8,11 @@ import urllib.request
 from collections.abc import Callable
 from functools import partial
 from ipaddress import ip_address
-from typing import Any
+from typing import TYPE_CHECKING, Any, NoReturn
+
+if TYPE_CHECKING:
+    from email.message import Message
+    from typing import IO
 
 
 def require_http_url(url: str, *, resolve_host: bool = True) -> list[str]:
@@ -43,7 +47,7 @@ def require_http_url(url: str, *, resolve_host: bool = True) -> list[str]:
 _CREDENTIAL_HEADER_PARTS = ("auth", "key", "token", "secret", "password", "cookie")
 
 
-def credential_field(model: dict) -> str | None:
+def credential_field(model: dict[str, Any]) -> str | None:
     """Name the model field that makes a request carry a credential, if any."""
     if model.get("api_key_env"):
         return "api_key_env"
@@ -53,7 +57,7 @@ def credential_field(model: dict) -> str | None:
     return None
 
 
-def require_https_for_credentials(model: dict, url: str) -> None:
+def require_https_for_credentials(model: dict[str, Any], url: str) -> None:
     """Refuse to send a key or credential header over plain http."""
     field = credential_field(model)
     if field and urllib.parse.urlsplit(url).scheme != "https":
@@ -63,7 +67,15 @@ def require_https_for_credentials(model: dict, url: str) -> None:
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Fail closed: provider calls must not cross an unvalidated redirect."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> NoReturn:
         raise urllib.error.HTTPError(
             req.full_url,
             code,
@@ -146,7 +158,8 @@ class _Attempt:
 
 
 def _handler(base: Any, attempt: _Attempt, checked: list[str]) -> Any:
-    class Pinned(base):
+    # The base is whichever urllib handler is passed in.
+    class Pinned(base):  # type: ignore[misc]
         def do_open(self, http_class: Any, req: Any, **kwargs: Any) -> Any:
             if not (req.has_proxy() or req._tunnel_host):
                 attempt.addresses = checked
@@ -156,7 +169,7 @@ def _handler(base: Any, attempt: _Attempt, checked: list[str]) -> Any:
     return Pinned()
 
 
-def open_public_url(request: urllib.request.Request, timeout: float):
+def open_public_url(request: urllib.request.Request, timeout: float) -> Any:
     """Open a validated public URL without allowing redirect-based SSRF.
 
     It connects to an address that was checked, and reading the reply raises

@@ -20,6 +20,7 @@ from ..redaction import redact_secrets
 
 if TYPE_CHECKING:
     from .. import model_data, runner
+    from ..shapes import Plan, Result
 
 
 def display_command() -> str:
@@ -204,7 +205,7 @@ def write_json(
             temporary_path.unlink()
 
 
-def result_exit_code(result: dict[str, object]) -> int:
+def result_exit_code(result: Result) -> int:
     verdict = result.get("decision")
     if not isinstance(verdict, dict) or not isinstance(verdict.get("state"), str):
         verdict = decision.build_decision(result)
@@ -263,7 +264,7 @@ def end_unsaved(failed: runner.SaveFailed) -> NoReturn:
     raise SystemExit(2)
 
 
-def raise_limit_breach(plan: dict[str, Any]) -> None:
+def raise_limit_breach(plan: Plan) -> None:
     """Fail a dry run the way the live run would."""
     violations = plan["budget_limits"]["violations"]
     if violations:

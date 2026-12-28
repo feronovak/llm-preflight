@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .pricing import (
     sample_cost_evidence,
@@ -11,6 +11,16 @@ from .pricing import (
     unreported_requested_writes,
     valid_token_count,
 )
+
+if TYPE_CHECKING:
+    from .shapes import (
+        Costs,
+        ModelSummary,
+        OutputChecks,
+        SummaryFacts,
+        Timings,
+        TokenTotals,
+    )
 
 
 def percentile(values: Iterable[float], p: float) -> float | None:
@@ -83,7 +93,7 @@ def _count(values: Iterable[str]) -> dict[str, int]:
     return dict(Counter(values))
 
 
-def _output_checks(samples: list[dict[str, Any]]) -> dict[str, Any]:
+def _output_checks(samples: list[dict[str, Any]]) -> OutputChecks:
     """How many replies passed validation, the consumer and the golden labels."""
     golden_samples = [sample for sample in samples if "golden_expected" in sample]
     confusion = Counter(
@@ -116,18 +126,21 @@ def _output_checks(samples: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _timings(successful: list[dict[str, Any]]) -> dict[str, Any]:
-    return {
-        field: stats(
-            float(sample[field])
-            for sample in successful
-            if sample.get(field) is not None
-        )
-        for field in ("latency_seconds", "ttft_seconds", "output_tokens_per_second")
-    }
+def _timings(successful: list[dict[str, Any]]) -> Timings:
+    return cast(
+        "Timings",
+        {
+            field: stats(
+                float(sample[field])
+                for sample in successful
+                if sample.get(field) is not None
+            )
+            for field in ("latency_seconds", "ttft_seconds", "output_tokens_per_second")
+        },
+    )
 
 
-def _token_totals(samples: list[dict[str, Any]]) -> dict[str, Any]:
+def _token_totals(samples: list[dict[str, Any]]) -> TokenTotals:
     """The tokens the provider reported, and how many samples reported each."""
 
     def usage_numbers(field: str) -> list[float]:
@@ -137,24 +150,27 @@ def _token_totals(samples: list[dict[str, Any]]) -> dict[str, Any]:
             if valid_token_count(sample.get(field))
         ]
 
-    return {
-        **{
-            field: int(sum(usage_numbers(field)))
-            for field in (
-                "input_tokens",
-                "cached_input_tokens",
-                "cache_write_input_tokens",
-                "output_tokens",
-            )
+    return cast(
+        "TokenTotals",
+        {
+            **{
+                field: int(sum(usage_numbers(field)))
+                for field in (
+                    "input_tokens",
+                    "cached_input_tokens",
+                    "cache_write_input_tokens",
+                    "output_tokens",
+                )
+            },
+            "usage_coverage": {
+                field: len(usage_numbers(field))
+                for field in ("input_tokens", "output_tokens")
+            },
         },
-        "usage_coverage": {
-            field: len(usage_numbers(field))
-            for field in ("input_tokens", "output_tokens")
-        },
-    }
+    )
 
 
-def _costs(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str, Any]:
+def _costs(samples: list[dict[str, Any]], model: dict[str, Any]) -> Costs:
     """The estimated cost, and why any request has none."""
     evidence = [sample_cost_evidence(sample, model) for sample in samples]
     known = [cost for cost, _, _ in evidence if cost is not None]
@@ -202,10 +218,10 @@ def _retry_count(samples: list[dict[str, Any]]) -> int:
     return sum(int(sample.get("retry_count") or 0) for sample in samples)
 
 
-def summarize(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str, Any]:
+def summarize(samples: list[dict[str, Any]], model: dict[str, Any]) -> ModelSummary:
     successful = [sample for sample in samples if sample["ok"]]
     failed = [sample for sample in samples if not sample["ok"]]
-    return {
+    facts: SummaryFacts = {
         "requests": len(samples),
         "successful": len(successful),
         "failed": len(failed),
@@ -228,3 +244,4 @@ def summarize(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str,
         ),
         "failure_hints": _failure_hints(samples),
     }
+    return cast("ModelSummary", facts)

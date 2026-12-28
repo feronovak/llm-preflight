@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from . import clock, constants, model_data, redaction
 from . import decision as decisions
@@ -41,6 +41,17 @@ from .retirements import (
 )
 from .scan.calls import Call
 
+if TYPE_CHECKING:
+    from .shapes import (
+        AuditReference,
+        AuditReport,
+        Decision,
+        GateReport,
+        ModelSummary,
+        Plan,
+        Result,
+    )
+
 _SCHEMA_VERSION = 1
 _SOURCE_LABELS = {
     "official snapshot": "official provider snapshot",
@@ -60,7 +71,7 @@ _REGRESSION_LABELS = {
 }
 
 
-def _validate_result(result: Any) -> dict[str, Any]:
+def _validate_result(result: Any) -> Result:
     if not isinstance(result, dict):
         raise TypeError("saved result must be a JSON object")
     if (
@@ -77,7 +88,7 @@ def _validate_result(result: Any) -> dict[str, Any]:
         _validate_model(model)
     _validate_coverage(result.get("pricing_coverage", {}))
     _validate_baseline(result.get("baseline_diff"))
-    return result
+    return cast("Result", result)
 
 
 def _is_object_list(value: Any) -> bool:
@@ -179,14 +190,14 @@ def _model_id(model: Mapping[str, Any], models: list[Any] | None = None) -> str:
     return label
 
 
-def _latency(summary: dict[str, Any], percentile: str) -> float | None:
+def _latency(summary: Mapping[str, Any], percentile: str) -> float | None:
     latency = summary.get("latency_seconds", {})
     if not isinstance(latency, dict):
         return None
     return _number(latency.get(percentile))
 
 
-def _model_rows(result: dict[str, Any]) -> list[dict[str, Any]]:
+def _model_rows(result: Result) -> list[dict[str, Any]]:
     rows = []
     for model in result["models"]:
         for index, (profile, summary) in enumerate(summary_entries(model), 1):
@@ -211,7 +222,7 @@ def _model_rows(result: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _usage_value(summary: dict[str, Any], field: str) -> float | None:
+def _usage_value(summary: Mapping[str, Any], field: str) -> float | None:
     if summary.get("cost_coverage", {}).get("unobserved_retry_requests", 0):
         return None
     coverage = summary.get("usage_coverage")
@@ -222,7 +233,7 @@ def _usage_value(summary: dict[str, Any], field: str) -> float | None:
     return _number(summary.get(field))
 
 
-def _decision(result: dict[str, Any]) -> tuple[str, str]:
+def _decision(result: Result) -> tuple[str, str]:
     # Recompute from the schema-v1 evidence; never render free-form decision text.
     decision = build_decision(result)
     state = decision.get("state", "inconclusive")
@@ -230,7 +241,7 @@ def _decision(result: dict[str, Any]) -> tuple[str, str]:
     return _text(state, 24), _text(reason, 60)
 
 
-def _comparability(result: dict[str, Any]) -> tuple[str, list[str], str]:
+def _comparability(result: Result) -> tuple[str, list[str], str]:
     baseline = result.get("baseline_diff")
     if not isinstance(baseline, dict):
         return "not compared", [], "not compared"
@@ -263,7 +274,7 @@ def _comparability(result: dict[str, Any]) -> tuple[str, list[str], str]:
     return str(comparability), sorted(regressions), baseline_state
 
 
-def _pricing_rows(result: dict[str, Any]) -> list[dict[str, str]]:
+def _pricing_rows(result: Result) -> list[dict[str, str]]:
     coverage = result.get("pricing_coverage") or {}
     entries = coverage.get("models", [])
     if not isinstance(entries, list):
@@ -601,7 +612,7 @@ def format_seconds(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.3f}s"
 
 
-def _profile_failed(summary: dict[str, Any], unrated: float) -> bool:
+def _profile_failed(summary: ModelSummary, unrated: float) -> bool:
     """`unrated` is the rate of a summary that records none."""
     return bool(
         summary.get("failed", 0) or summary.get("valid_output_rate", unrated) < 1
@@ -654,7 +665,7 @@ def _ranking_metrics(model: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _mock_evidence_note(result: dict[str, Any]) -> str:
+def _mock_evidence_note(result: Result) -> str:
     models = result.get("models", [])
     if models and (
         all(model.get("provider") == "mock" for model in models)
@@ -683,7 +694,7 @@ def _stopped_summary(cancelled: dict[str, Any]) -> list[str]:
     ]
 
 
-def _ranked_metrics(result: dict[str, Any]) -> list[dict[str, Any]]:
+def _ranked_metrics(result: Result) -> list[dict[str, Any]]:
     """Ranking metrics, with no cost where the evidence cannot show it complete."""
     legacy = legacy_cost_evidence(result)
     ranked = []
@@ -699,7 +710,7 @@ def _ranked_metrics(result: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _live_metrics(
-    result: dict[str, Any], metrics: list[dict[str, Any]]
+    result: Result, metrics: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """The metrics a provider ranking may use: none from a mock row or run."""
     if result.get("pricing_coverage", {}).get("summary", {}).get("billable") == 0:
@@ -788,7 +799,7 @@ def _cost_coverage_keys(model: dict[str, Any]) -> set[str]:
     }
 
 
-def _unavailable_reason(result: dict[str, Any]) -> str:
+def _unavailable_reason(result: Result) -> str:
     """Why there is no total cost: the first row that applies."""
     keyed = [(model, _cost_coverage_keys(model)) for model in result.get("models", [])]
     keys = {key for _model, model_keys in keyed for key in model_keys}
@@ -865,7 +876,7 @@ def _unavailable_reason(result: dict[str, Any]) -> str:
     )
 
 
-def _cost_line(result: dict[str, Any]) -> str:
+def _cost_line(result: Result) -> str:
     total_cost = result.get("total_estimated_cost_usd")
     priced_cost = result.get("priced_cost_usd")
     if legacy_cost_evidence(result):
@@ -885,9 +896,7 @@ def _cost_line(result: dict[str, Any]) -> str:
     return f"{line}; partial because pricing is unknown for {unpriced}."
 
 
-def executive_summary(
-    result: dict[str, Any], decision: dict[str, Any] | None = None
-) -> list[str]:
+def executive_summary(result: Result, decision: Decision | None = None) -> list[str]:
     """`decision` is `build_decision(result)`, from a caller that already has it."""
     if cancelled := result.get("cancelled"):
         return _stopped_summary(cancelled)
@@ -967,7 +976,7 @@ def _model_passed(model: dict[str, Any]) -> bool:
     return not decisions.model_failed(model)
 
 
-def _pass_fail_rows(result: dict[str, Any]) -> list[list[str]]:
+def _pass_fail_rows(result: Result) -> list[list[str]]:
     rows = []
     for model in result["models"]:
         if result.get("cancelled"):
@@ -992,7 +1001,7 @@ def _pass_fail_rows(result: dict[str, Any]) -> list[list[str]]:
     return rows
 
 
-def _markdown_pass_fail_dashboard(result: dict[str, Any]) -> list[str]:
+def _markdown_pass_fail_dashboard(result: Result) -> list[str]:
     rows = _pass_fail_rows(result)
     lines = [
         "## Pass/fail dashboard",
@@ -1019,7 +1028,7 @@ _DIAGNOSTICS = (
 )
 
 
-def _contract_diagnostics(result: dict[str, Any]) -> list[str]:
+def _contract_diagnostics(result: Result) -> list[str]:
     return [
         f"- {model['name']}/{profile['name'] if profile else 'config prompt'}: "
         f"{summary[key]} {meaning}"
@@ -1030,13 +1039,13 @@ def _contract_diagnostics(result: dict[str, Any]) -> list[str]:
     ]
 
 
-def _profile_mode(result: dict[str, Any]) -> bool:
+def _profile_mode(result: Result) -> bool:
     return any("profiles" in model for model in result["models"])
 
 
 def _table_entries(
-    result: dict[str, Any],
-) -> Iterator[tuple[list[str], dict[str, Any], float | None]]:
+    result: Result,
+) -> Iterator[tuple[list[str], ModelSummary, float | None]]:
     """The name cells, summary and cost of each results table row."""
     profile_mode = _profile_mode(result)
     legacy = legacy_cost_evidence(result)
@@ -1048,7 +1057,7 @@ def _table_entries(
 
 
 def _timing_cells(
-    summary: dict[str, Any], cost: float | None, *percentiles: str
+    summary: ModelSummary, cost: float | None, *percentiles: str
 ) -> list[str]:
     """The latency, TTFT, token rate and cost cells both tables end with."""
     return [
@@ -1059,7 +1068,7 @@ def _timing_cells(
     ]
 
 
-def _markdown_table(result: dict[str, Any]) -> list[str]:
+def _markdown_table(result: Result) -> list[str]:
     profile_mode = _profile_mode(result)
     if profile_mode:
         lines = [
@@ -1113,7 +1122,7 @@ def _unpriced_entry_lines(coverage: dict[str, Any]) -> list[str]:
     ]
 
 
-def _markdown_pricing(result: dict[str, Any]) -> list[str]:
+def _markdown_pricing(result: Result) -> list[str]:
     lines = []
     if warnings := result.get("pricing_warnings"):
         lines.extend(["", "## Pricing warnings", ""])
@@ -1130,7 +1139,7 @@ def _markdown_pricing(result: dict[str, Any]) -> list[str]:
     return lines
 
 
-def report(result: dict[str, Any]) -> str:
+def report(result: Result) -> str:
     digest = result["prompt_sha256"][:12]
     prompt_label = (
         f"**{result['prompt_name']}** (`{digest}`)"
@@ -1196,7 +1205,7 @@ _CONSOLE_TAIL_HEADERS = ["TTFT p50", "Tok/s", "Est. cost"]
 _GREEN, _YELLOW, _RED = "\x1b[32m", "\x1b[33m", "\x1b[31m"
 
 
-def _console_table(result: dict[str, Any], color: bool) -> list[str]:
+def _console_table(result: Result, color: bool) -> list[str]:
     """The results table, each row coloured by its reliability."""
     profile_mode = _profile_mode(result)
     percentiles = ("p95",) if profile_mode else ("p50", "p95")
@@ -1221,13 +1230,13 @@ def _console_table(result: dict[str, Any], color: bool) -> list[str]:
     return _terminal_table([*headers, *_CONSOLE_TAIL_HEADERS], rows, colors)
 
 
-def _console_dashboard(result: dict[str, Any], color: bool) -> list[str]:
+def _console_dashboard(result: Result, color: bool) -> list[str]:
     rows = _pass_fail_rows(result)
     colors = [_GREEN if row[1] == "PASS" else _RED for row in rows] if color else None
     return _terminal_table(["Model", "Result", "Failed tests"], rows, colors)
 
 
-def _decision_lines(decision: dict[str, Any], baseline_failed: bool) -> list[str]:
+def _decision_lines(decision: Decision, baseline_failed: bool) -> list[str]:
     state = decision.get("state", "unknown")
     exit_code = 0 if state == "pass" else constants.EXIT_CODES.get(state, 1)
     if baseline_failed:
@@ -1239,7 +1248,7 @@ def _decision_lines(decision: dict[str, Any], baseline_failed: bool) -> list[str
 
 
 def console_report(
-    result: dict[str, Any], color: bool = False, *, baseline_failed: bool = False
+    result: Result, color: bool = False, *, baseline_failed: bool = False
 ) -> str:
     """`baseline_failed`: the comparison with `--baseline` sets the exit code."""
 
@@ -1486,16 +1495,16 @@ def _audit_exit_line(
     return without_ci_exit_line(code)
 
 
-def _audit_groups(references: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+def _audit_groups(references: list[AuditReference]) -> list[list[AuditReference]]:
     """References grouped by model ID, most-referenced first, then first seen."""
-    groups: dict[str, list[dict[str, Any]]] = {}
+    groups: dict[str, list[AuditReference]] = {}
     for item in references:
-        groups.setdefault(item["model"], []).append(item)
+        groups.setdefault(cast("str", item["model"]), []).append(item)
     return sorted(groups.values(), key=len, reverse=True)
 
 
 def _audit_group_lines(
-    group: list[dict[str, Any]], show_all: bool, with_next: bool
+    group: list[AuditReference], show_all: bool, with_next: bool
 ) -> list[str]:
     verdict = group[0]["retirement"]
     lines = [
@@ -1523,7 +1532,7 @@ def _audit_coverage_line(coverage: dict[str, int]) -> str:
     )
 
 
-def _audit_unknown_lines(references: list[dict[str, Any]], show_all: bool) -> list[str]:
+def _audit_unknown_lines(references: list[AuditReference], show_all: bool) -> list[str]:
     """The references the Decision line counts as unknown."""
     unknown = [i for i in references if i["retirement"]["status"] == "unknown"]
     if not unknown:
@@ -1555,7 +1564,7 @@ def _audit_unresolved_lines(unresolved: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
-def _audit_verdicts(audit: dict[str, Any]) -> list[dict[str, Any]]:
+def _audit_verdicts(audit: AuditReport) -> list[dict[str, Any]]:
     if not model_data.found():  # only `held_as` reads more, and only for such a file
         return [item["retirement"] for item in audit["references"]]
     return [{**item, **item["retirement"]} for item in audit["references"]]
@@ -1582,7 +1591,7 @@ def _verb(count: int, verb: str) -> str:
 
 
 def _audit_call_lines(
-    audit: dict[str, Any], show_all: bool, calls: list[Call] | None, today: date
+    audit: AuditReport, show_all: bool, calls: list[Call] | None, today: date
 ) -> list[str]:
     summary = audit["call_summary"]
     if not summary["found"] and not summary["files_not_parsed"]:
@@ -1611,7 +1620,7 @@ def _audit_call_lines(
     return lines
 
 
-def held_calls(audit: dict[str, Any]) -> list[dict[str, Any]]:
+def held_calls(audit: AuditReport) -> list[dict[str, Any]]:
     """The calls a models data file found by default cleared, which it may not."""
     if not model_data.found():
         return []
@@ -1683,7 +1692,7 @@ class AuditExit:
 
 
 def audit_exit(
-    audit: dict[str, Any],
+    audit: AuditReport,
     ci: bool = False,
     require_fresh: bool = False,
     fail_on_call_sites: bool = False,
@@ -1709,7 +1718,7 @@ def audit_exit(
 
 
 def audit_exit_code(
-    audit: dict[str, Any],
+    audit: AuditReport,
     fail_on_call_sites: bool,
     require_fresh: bool = False,
     today: date | None = None,
@@ -1736,7 +1745,7 @@ def audit_stderr_lines(judged: AuditExit) -> list[str]:
 
 
 def format_audit_source(
-    audit: dict[str, Any],
+    audit: AuditReport,
     show_all: bool = False,
     judged: AuditExit | None = None,
     calls: list[Call] | None = None,
@@ -1775,7 +1784,7 @@ def format_audit_source(
     return "\n".join(lines) + "\n"
 
 
-def _audit_file_lines(audit: dict[str, Any]) -> list[str]:
+def _audit_file_lines(audit: AuditReport) -> list[str]:
     """How the files were chosen, and how many of them were not read."""
     lines = [
         _AUDIT_FILE_SELECTION[audit["file_selection"]].format(
@@ -1790,7 +1799,7 @@ def _audit_file_lines(audit: dict[str, Any]) -> list[str]:
     return lines
 
 
-def _audit_nothing_read_line(audit: dict[str, Any], today: date) -> str:
+def _audit_nothing_read_line(audit: AuditReport, today: date) -> str:
     why = (
         _AUDIT_NOTHING_UTF8
         if audit["files_unreadable"]
@@ -1801,14 +1810,14 @@ def _audit_nothing_read_line(audit: dict[str, Any], today: date) -> str:
     )
 
 
-def _audit_status_counts(references: list[dict[str, Any]]) -> Counter[str]:
+def _audit_status_counts(references: list[AuditReference]) -> Counter[str]:
     """References by status; a stale row counts as retiring."""
     counts = Counter(item["retirement"]["status"] for item in references)
     counts["retiring"] += counts["stale"]
     return counts
 
 
-def _audit_decision_line(audit: dict[str, Any], today: date) -> str:
+def _audit_decision_line(audit: AuditReport, today: date) -> str:
     references = audit["references"]
     counts = _audit_status_counts(references)
     unknown, unmapped = counts["unknown"], counts["alias_unmapped"]
@@ -1830,7 +1839,7 @@ def _audit_decision_line(audit: dict[str, Any], today: date) -> str:
     )
 
 
-def _audit_verdict_line(audit: dict[str, Any], judged: AuditExit, today: date) -> str:
+def _audit_verdict_line(audit: AuditReport, judged: AuditExit, today: date) -> str:
     """The one exit line, with every cause."""
     references = audit["references"]
     verdicts = _audit_verdicts(audit)
@@ -1863,7 +1872,7 @@ def _audit_verdict_line(audit: dict[str, Any], judged: AuditExit, today: date) -
 
 
 def _audit_retirement_lines(
-    references: list[dict[str, Any]], show_all: bool
+    references: list[AuditReference], show_all: bool
 ) -> list[str]:
     """Retired, retiring and unmapped models; the first two share one limit."""
     groups = {
@@ -1896,7 +1905,7 @@ def _audit_retirement_lines(
     return lines
 
 
-def _audit_unpriced_lines(findings: list[dict[str, Any]], show_all: bool) -> list[str]:
+def _audit_unpriced_lines(findings: list[AuditReference], show_all: bool) -> list[str]:
     """Findings for a missing price alone."""
     unpriced = [
         item
@@ -1981,7 +1990,7 @@ def _limit_lines(limits: dict[str, Any] | None) -> list[str]:
     ]
 
 
-def format_dry_run_plan(plan: dict[str, Any], today: date | None = None) -> str:
+def format_dry_run_plan(plan: Plan, today: date | None = None) -> str:
     from . import plan as planning
 
     today = today or clock.today_utc()
@@ -2029,7 +2038,7 @@ def _plan_models(models: list[dict[str, Any]]) -> str:
     return f"{len(models)} selected ({summary})"
 
 
-def _plan_cost(plan: dict[str, Any]) -> str:
+def _plan_cost(plan: Plan) -> str:
     estimated, maximum = (
         plan["estimated_cost_usd"],
         plan["maximum_estimated_cost_usd"],
@@ -2040,7 +2049,7 @@ def _plan_cost(plan: dict[str, Any]) -> str:
     return f"${estimated:.6f} nominal{upper}"
 
 
-def _plan_pricing_warning_lines(plan: dict[str, Any]) -> list[str]:
+def _plan_pricing_warning_lines(plan: Plan) -> list[str]:
     """With a coverage record, only the ignored owner prices are not said there."""
     warnings = plan["pricing_warnings"]
     if plan.get("pricing_coverage", {}):
@@ -2185,7 +2194,7 @@ _GATE_HEADLINES = {
 }
 
 
-def format_gate(report: dict[str, Any]) -> str:
+def format_gate(report: GateReport) -> str:
     lines = [
         f"Gate: {_GATE_HEADLINES[report['decision']]}",
         f"Why:  {report['why']}",

@@ -5,9 +5,12 @@ from __future__ import annotations
 import re
 import shlex
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .redaction import REDACTED, mask_base_urls, redact_secrets
+
+if TYPE_CHECKING:
+    from .shapes import Decision, ModelSummary, Result
 
 SCHEMA_VERSION = 1
 SAFE_NEXT_COMMAND = "llm-preflight CONFIG --doctor --json"
@@ -24,7 +27,7 @@ _FAIL_REASONS = {
 }
 
 
-def legacy_cost_evidence(result: dict[str, Any]) -> bool:
+def legacy_cost_evidence(result: Result) -> bool:
     """Schema-v1 artifacts without request coverage cannot prove completeness."""
     return result.get("schema_version") == 1 and "cost_coverage" not in result
 
@@ -35,7 +38,7 @@ def result_model_name(model: dict[str, Any]) -> str:
     return str(model.get("model") if name is None else redact_secrets(name))
 
 
-def build_decision(result: dict[str, Any]) -> dict[str, Any]:
+def build_decision(result: Result) -> Decision:
     """Return the v1 decision contract without changing the enclosing schema."""
     warnings = _blocking_warnings(result)
     if result.get("cancelled"):
@@ -82,7 +85,7 @@ def build_decision(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _blocking_warnings(result: dict[str, Any]) -> list[str]:
+def _blocking_warnings(result: Result) -> list[str]:
     models = result.get("models")
     warnings = [] if models else ["No model was tested."]
     if any(has_null_rate(model) for model in models or []):
@@ -144,7 +147,7 @@ def selection_flags(selection: Mapping[str, Any]) -> list[str]:
     return flags
 
 
-def _dry_run_flags(result: dict[str, Any]) -> list[str] | None:
+def _dry_run_flags(result: Result) -> list[str] | None:
     """The flags that select what `result` ran; None when a name in them is masked."""
     selection = result.get("selection")
     if not isinstance(selection, dict):
@@ -164,9 +167,7 @@ def _dry_run_flags(result: dict[str, Any]) -> list[str] | None:
     )
 
 
-def _safe_next_command(
-    result: dict[str, Any], *, contract_failure: bool = False
-) -> str:
+def _safe_next_command(result: Result, *, contract_failure: bool = False) -> str:
     # Here, not at the top: it loads the model data, which start-up does without.
     from .retirements import models_data_flag
 
@@ -189,7 +190,7 @@ def _identifier(value: Any) -> str:
     return _SAFE_IDENTIFIER.sub("?", str(value))[:_MAX_IDENTIFIER_LENGTH]
 
 
-def _failure_kind(result: dict[str, Any]) -> str | None:
+def _failure_kind(result: Result) -> str | None:
     kinds = [_model_failure(model) for model in result.get("models", [])]
     hard = [kind for kind in kinds if kind not in (None, "contract_failure")]
     return hard[0] if hard else next(filter(None, kinds), None)
@@ -210,7 +211,7 @@ def _model_failure(model: dict[str, Any]) -> str | None:
     return None
 
 
-def _below_one(summary: dict[str, Any]) -> bool:
+def _below_one(summary: ModelSummary) -> bool:
     """A null rate proves nothing either way; `_blocking_warnings` reports it."""
     rate = summary.get("valid_output_rate", 1)
     return rate is not None and rate < 1
@@ -225,7 +226,7 @@ def summary_entries(
     return [(None, model.get("summary", {}))]
 
 
-def _summaries(model: dict[str, Any]) -> list[dict[str, Any]]:
+def _summaries(model: dict[str, Any]) -> list[ModelSummary]:
     return [summary for _profile, summary in summary_entries(model)]
 
 
@@ -253,5 +254,5 @@ def model_has_test_failure(model: dict[str, Any]) -> bool:
     )
 
 
-def result_failed(result: dict[str, Any]) -> bool:
+def result_failed(result: Result) -> bool:
     return any(model_failed(model) for model in result["models"])

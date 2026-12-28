@@ -1807,8 +1807,13 @@ def test_a_rate_exactly_at_its_minimum_loads(tmp_path):
     ids=["aliases", "environments", "aliases in an environment"],
 )
 def test_a_note_object_under_aliases_or_environments_is_not_checked(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: dict[str, Any]
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    extra: dict[str, Any],
 ) -> None:
+    # CI sets it, and `gate` then exits 1 for want of a record.
+    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
     path = _write(tmp_path, {**_base(), **extra})
 
     load_prepared_config(path)

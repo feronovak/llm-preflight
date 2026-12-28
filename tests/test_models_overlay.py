@@ -1910,6 +1910,7 @@ def test_overlay_row_without_a_write_rate_is_unknown_for_a_requested_write(
     assert rated["maximum_estimated_cost_usd"] is not None
 
 
+_RUNTIME = "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"
 _MARK = {"type": "ephemeral"}
 _BREAKPOINT = {"mode": "explicit"}
 _EXPLICIT = {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}}
@@ -1969,12 +1970,33 @@ def _part(**extra):
             False,
         ),
         ("openrouter", "openai/gpt-5.5", {}, True),
+        ("bedrock", "us.openai.gpt-6-sol", {}, False),
+        ("bedrock", "openai.gpt-5.6-sol", {}, False),
+        ("bedrock", "us-gov.openai.gpt-5.6-terra", {}, False),
+        ("bedrock", "US.OpenAI.GPT-6-Sol", {}, False),
+        ("bedrock", "us.openai.gpt-daybreak-blue-5.6-sol", {}, False),
+        (
+            "bedrock",
+            "us.openai.gpt-6-sol",
+            {"provider_options": {"prompt_cache_options": {"mode": "implicit"}}},
+            False,
+        ),
+        (
+            "bedrock",
+            "us.openai.gpt-6-sol",
+            {**_EXPLICIT, **_part(prompt_cache_breakpoint=_BREAKPOINT)},
+            False,
+        ),
+        ("bedrock", "us.openai.gpt-6-sol", _EXPLICIT, True),
+        ("bedrock", "us.openai.gpt-5.5", {}, True),
+        ("bedrock", "openai.gpt-oss-120b-1:0", {}, True),
     ],
 )
 def test_overlay_price_without_a_write_rate_follows_how_the_model_writes(
     project, monkeypatch, capsys, provider, model, request_fields, known
 ):
-    config = _config(project, _model(model, provider))
+    route = {"base_url": _RUNTIME} if provider == "bedrock" else {}
+    config = _config(project, _model(model, provider, **route))
     body = json.loads(config.read_text())
     config.write_text(json.dumps({**body, "request": request_fields}))
     _overlay(project, prices={provider: {model: _price()}})
@@ -1986,24 +2008,108 @@ def test_overlay_price_without_a_write_rate_follows_how_the_model_writes(
 
 
 @pytest.mark.parametrize(
-    ("extra", "told_how_to_turn_off"),
-    [({}, True), ({"adapter": "openai_responses"}, False)],
-    ids=["chat", "responses"],
+    ("provider", "model", "extra", "told_how_to_turn_off"),
+    [
+        ("openai", "gpt-7", {}, True),
+        ("openai", "gpt-7", {"adapter": "openai_responses"}, False),
+        ("bedrock", "us.openai.gpt-6-sol", {"base_url": _RUNTIME}, True),
+    ],
+    ids=["chat", "responses", "bedrock"],
 )
 def test_a_write_made_unasked_is_refused_under_a_cost_limit(
-    project, monkeypatch, capsys, extra, told_how_to_turn_off
+    project, monkeypatch, capsys, provider, model, extra, told_how_to_turn_off
 ):
-    config = _config(project, _model("gpt-7", **extra))
+    config = _config(project, _model(model, provider, **extra))
     body = json.loads(config.read_text())
     config.write_text(json.dumps({**body, "max_estimated_cost_usd": 1}))
-    _overlay(project, prices={"openai": {"gpt-7": _price()}})
+    _overlay(project, prices={provider: {model: _price()}})
 
     code, _out, err = _run(monkeypatch, capsys, config, "--dry-run")
 
     assert code == 2
     assert "a cache write the model makes" in err
     assert ('prompt_cache_options.mode is "explicit"' in err) is told_how_to_turn_off
-    assert "'gpt-7'" in err
+    assert f"'{model}'" in err
+
+
+# AWS model cards, read 2026-12-28: explicit caching on Chat Completions.
+_SWITCH_ON_CHAT = [
+    "gpt-6-astra",
+    "gpt-6-cyber",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.2-astra",
+    "gpt-6.2-cyber",
+    "gpt-6.2-sol",
+    "gpt-6.3-astra",
+    "gpt-daybreak-blue-6-luna",
+    "gpt-daybreak-blue-6-sol",
+]
+# "Responses API only" on the card, or no card at all.
+_NO_SWITCH_ON_CHAT = [
+    "gpt-5.6-cyber",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6.1-terra",
+    "gpt-daybreak-blue-5.6-sol",
+    "gpt-6.4-sol",
+]
+
+
+@pytest.mark.parametrize(
+    ("model", "known"),
+    [(f"us.openai.{name}", True) for name in _SWITCH_ON_CHAT]
+    + [(f"us.openai.{name}", False) for name in _NO_SWITCH_ON_CHAT]
+    + [("US.OpenAI.GPT-6-Sol", True), ("openai.gpt-6-sol", True)],
+)
+def test_bedrock_switch_counts_only_where_aws_lists_it_for_chat(
+    project, monkeypatch, capsys, model, known
+):
+    config = _config(project, _model(model, "bedrock", base_url=_RUNTIME))
+    body = json.loads(config.read_text())
+    config.write_text(json.dumps({**body, "request": _EXPLICIT}))
+    _overlay(project, prices={"bedrock": {model: _price()}})
+
+    plan = _plan(monkeypatch, capsys, config)
+
+    assert (plan["maximum_estimated_cost_usd"] is not None) is known
+    assert (plan["estimated_cost_usd"] is not None) is known
+
+
+@pytest.mark.parametrize("request_fields", [{}, _EXPLICIT], ids=["none", "explicit"])
+def test_bedrock_gpt_without_the_switch_is_not_offered_it(
+    project, monkeypatch, capsys, request_fields
+):
+    model = "us.openai.gpt-6.1-terra"
+    config = _config(project, _model(model, "bedrock", base_url=_RUNTIME))
+    body = json.loads(config.read_text())
+    body.update(max_estimated_cost_usd=1, request=request_fields)
+    config.write_text(json.dumps(body))
+    _overlay(project, prices={"bedrock": {model: _price()}})
+
+    code, _out, err = _run(monkeypatch, capsys, config, "--dry-run")
+
+    assert code == 2
+    assert "a cache write the model makes without being asked" in err
+    assert "cache_write_input_cost_per_million" in err
+    assert "explicit" not in err
+    assert "keep the request from writing" not in err
+
+
+def test_overlay_bedrock_gpt_with_a_write_rate_prices_the_write(
+    project, monkeypatch, capsys
+):
+    model = "us.openai.gpt-6-sol"
+    config = _config(project, _model(model, "bedrock", base_url=_RUNTIME))
+
+    def maximum(write_rate):
+        rated = _price(cache_write_input_cost_per_million=write_rate)
+        _overlay(project, prices={"bedrock": {model: rated}})
+        return _plan(monkeypatch, capsys, config)["maximum_estimated_cost_usd"]
+
+    assert maximum(8.75) > maximum(7.0)
 
 
 # --- writes a model makes without being asked, on a row with no write rate -------
@@ -2120,7 +2226,6 @@ def test_overlay_gemini_4_with_a_write_rate_keeps_a_known_maximum(
 
 
 _ERGO = ["eu.amazon.ergo-1.0", "amazon.ergo-1.0", "EU.Amazon.Ergo-1.0"]
-_RUNTIME = "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"
 
 
 @pytest.mark.parametrize("model", _ERGO)
@@ -2162,8 +2267,20 @@ _OWNER = {"input_cost_per_million": 7.0, "output_cost_per_million": 9.0}
         (_model("amazon.nova-pro-v1:0", "bedrock", base_url=_RUNTIME), True),
         (_model("us.amazon.ergo-1.0", "bedrock", base_url=_RUNTIME), False),
         (_model("google/gemini-4-carbon", "openrouter"), True),
+        (
+            _model("us.openai.gpt-6-sol", "bedrock", base_url=_RUNTIME, **_OWNER),
+            False,
+        ),
     ],
-    ids=["owner gemini", "owner ergo", "gemini 3", "nova", "bundled ergo", "router"],
+    ids=[
+        "owner gemini",
+        "owner ergo",
+        "gemini 3",
+        "nova",
+        "bundled ergo",
+        "router",
+        "owner bedrock gpt",
+    ],
 )
 def test_rows_outside_the_rule_keep_their_cost(
     project, monkeypatch, capsys, entry, overlaid

@@ -49,14 +49,16 @@ def run(args: argparse.Namespace) -> None:
 def _with_paths_masked(audit: AuditReport) -> AuditReport:
     """The audit as printed."""
     lists: Final = ("references", "findings", "unresolved", "call_sites")
+    # A file has many references: masking is slow, so each path is masked once.
+    paths = {
+        path: redact_except_locales(path)
+        for path in {item["path"] for name in lists for item in audit[name]}
+    }
     masked = {
         **audit,
         "root": redact_except_locales(audit["root"]),
         **{
-            name: [
-                {**item, "path": redact_except_locales(item["path"])}
-                for item in audit[name]
-            ]
+            name: [{**item, "path": paths[item["path"]]} for item in audit[name]]
             for name in lists
         },
     }

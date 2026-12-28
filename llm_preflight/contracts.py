@@ -17,6 +17,7 @@ from .profiles import (
     evaluate_consumer_response,
     evaluate_response,
 )
+from .providers import PROVIDER_OPTION_SECTIONS
 from .redaction import redact_secrets, without_credentials, without_private_fields
 
 # The request a run sends with its prompt when the config names none.
@@ -659,10 +660,10 @@ def _prompt_fingerprints(
 
 
 def request_fingerprint(options: dict[str, Any]) -> str:
-    """Hash the request options as sent: runtime-only keys dropped,
+    """Hash the request options as sent: notes and runtime-only keys dropped,
     credential strings masked, and each input image by its content
     digest, not its path."""
-    request = without_private_fields(options)
+    request = _without_notes(options)
     images = request.get("input_images")
     if isinstance(images, list):
         request["input_images"] = [
@@ -672,6 +673,26 @@ def request_fingerprint(options: dict[str, Any]) -> str:
             for image in images
         ]
     return value_fingerprint(without_credentials(request))
+
+
+def _without_notes(options: dict[str, Any]) -> dict[str, Any]:
+    """A copy without the `_` keys no request body takes: those directly in the
+    request, in `retry` or beside provider sections. Deeper ones are sent, such
+    as a schema property named `_id`."""
+
+    def public(value: dict[str, Any]) -> dict[str, Any]:
+        return {key: item for key, item in value.items() if not key.startswith("_")}
+
+    request = public(options)
+    if isinstance(request.get("retry"), dict):
+        request["retry"] = public(request["retry"])
+    provider_options = request.get("provider_options")
+    if (
+        isinstance(provider_options, dict)
+        and provider_options.keys() & PROVIDER_OPTION_SECTIONS
+    ):
+        request["provider_options"] = public(provider_options)
+    return request
 
 
 def foundry_route_keys(model: Mapping[str, Any]) -> dict[str, Any]:

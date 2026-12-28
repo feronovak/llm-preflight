@@ -106,7 +106,7 @@ rows keeps your approvals, and a changed price or retirement date voids them.
 A prompt run through `profiles` or `--tests` is also bound by its own `request`,
 `presets` and `system_prompt`, as
 [`test_breakdown[].request_sha256`](../reference/results.md#dry-run-plan-fields):
-a change to one of them voids the approval. Under `--prompt` they are part of the
+a change to one of them, other than a `_` note, voids the approval. Under `--prompt` they are part of the
 plan's `request`. Prompt text and validation rules are not covered, so a change
 to them is noticed only when it changes something else in the plan.
 

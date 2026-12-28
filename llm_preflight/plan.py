@@ -100,6 +100,15 @@ def _run_request(config: dict[str, Any]) -> dict[str, Any]:
     return dict(config.get("request", {} if config.get("presets") else DEFAULT_REQUEST))
 
 
+def _has_own_settings(profile: dict[str, Any]) -> bool:
+    """Whether a custom prompt sets anything; a `request` of notes does not."""
+    return bool(
+        profile.get("presets")
+        or profile.get("system_prompt")
+        or any(not key.startswith("_") for key in profile.get("request") or {})
+    )
+
+
 def _with_request_fingerprints(
     config: dict[str, Any],
     profiles: list[dict[str, Any]],
@@ -113,8 +122,7 @@ def _with_request_fingerprints(
             profile_request_options(request, profile, config.get("presets"))
         )
         for profile in profiles
-        if profile.get("_custom_prompt")
-        and any(profile.get(key) for key in ("request", "presets", "system_prompt"))
+        if profile.get("_custom_prompt") and _has_own_settings(profile)
     }
     return [
         {**row, "request_sha256": own[row["name"]]} if row["name"] in own else row

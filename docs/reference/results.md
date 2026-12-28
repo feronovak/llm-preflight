@@ -98,8 +98,10 @@ Where `profiles` or `--tests` selects a custom prompt that has its own
 `request_sha256`: a hash of the request options sent with that prompt, after
 merging. It is the same value a saved result records as
 `provenance.prompts[].request_sha256`, so a reviewed plan can be matched to its
-run. The plan prints no setting from it. `_` notes and strings under
-credential-like keys do not count, and an input image counts by its content. An
+run. The plan prints no setting from it. A `_` note directly in `request`, in
+`request.retry` or beside provider sections does not count, and neither does a
+string under a credential-like key. A `_` key that is sent, such as a schema
+property named `_id`, counts. An input image counts by its content. An
 approval receipt hashes it. Under `--prompt` the key is absent, because the
 prompt's settings are already part of the plan's `request`.
 

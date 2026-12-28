@@ -262,13 +262,56 @@ def test_receipt_mismatches_when_a_prompt_gains_or_loses_its_first_own_setting(o
     assert _prompts_verdict(set_, plain) == "mismatch"
 
 
-def test_a_note_in_a_prompts_request_keeps_the_receipt():
+def _schema_property(kind):
+    schema = {"type": "object", "properties": {"_id": {"type": kind}}}
+    response_format = {"type": "json_schema", "json_schema": {"schema": schema}}
+    return {"request": {"provider_options": {"response_format": response_format}}}
+
+
+def _in_section(value):
+    return {"request": {"provider_options": {"all": {"metadata": {"_id": value}}}}}
+
+
+@pytest.mark.parametrize(
+    "owns",
+    [
+        # Types of equal length, so the cost cannot show the change.
+        (_schema_property("string"), _schema_property("number")),
+        (_in_section("a"), _in_section("b")),
+        tuple(
+            {"system_prompt": [{"type": "text", "text": "Hi.", "_id": value}]}
+            for value in ("a", "b")
+        ),
+    ],
+    ids=["schema_property", "provider_section", "system_prompt_block"],
+)
+def test_receipt_mismatches_when_a_sent_underscore_key_changes(owns):
+    before, after = (_prompts_config(own) for own in owns)
+
+    assert _prompts_verdict(before, after) == "mismatch"
+
+
+@pytest.mark.parametrize(
+    "request_with",
+    [
+        lambda note: {"temperature": 0, "_note": note},
+        lambda note: {"retry": {"max_attempts": 2, "_note": note}},
+        lambda note: {"provider_options": {"all": {"seed": 1}, "_note": note}},
+    ],
+    ids=["request", "retry", "beside_sections"],
+)
+def test_a_note_in_a_prompts_request_keeps_the_receipt(request_with):
     before, after = (
-        _prompts_config({"request": {"temperature": 0, "_note": note}})
-        for note in ("first", "second")
+        _prompts_config({"request": request_with(note)}) for note in ("first", "second")
     )
 
     assert _prompts_verdict(before, after) == "recorded"
+
+
+def test_a_prompt_that_gains_a_request_of_only_notes_keeps_the_receipt():
+    noted = _prompts_config({"request": {"_note": "x"}})
+
+    assert _prompts_verdict(_prompts_config(), noted) == "recorded"
 
 
 def _unbound_configs():

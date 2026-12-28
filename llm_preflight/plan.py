@@ -7,7 +7,7 @@ import math
 import re
 from datetime import date
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from . import catalog as model_catalog
 from . import clock, model_data
@@ -55,6 +55,9 @@ from .redaction import mask_base_url, without_credentials
 from .retirements import output_fields, retirement_report, unique_next_commands
 from .runner import profile_request_breakdown, profile_requests
 
+if TYPE_CHECKING:
+    from .shapes import Plan
+
 
 def _selected_test_names(
     config: dict[str, Any], profile_selector: str | None
@@ -94,7 +97,7 @@ def dry_run_plan(
     *,
     pricing_evidence: bool = False,
     owner_models: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
+) -> Plan:
     """The no-spend plan shared by `--dry-run` and the MCP `dry_run_plan` tool.
 
     `pricing_evidence` adds the resolved pricing ledger and its fingerprint.
@@ -127,7 +130,7 @@ def dry_run_plan(
             )
             entry.pop("next_command", None)
     retirements["next_commands"] = unique_next_commands(retirements["models"])
-    plan = {
+    plan: Plan = {
         "benchmark": config.get("name", "llm-benchmark"),
         # The receipt hashes this plan. Keep model id, base URL and mock
         # response with only credential strings masked. catalog_output is the
@@ -181,7 +184,7 @@ def dry_run_plan(
     return plan
 
 
-def output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any]]:
+def output_retirements(plan: Plan, today: date) -> list[dict[str, Any]]:
     """The plan's verdicts with the fields only printed output carries."""
     # One verdict per plan model, in order.
     return [
@@ -199,17 +202,17 @@ def output_retirements(plan: dict[str, Any], today: date) -> list[dict[str, Any]
     ]
 
 
-def plan_benchmark(plan: dict[str, Any]) -> Any:
+def plan_benchmark(plan: Plan) -> Any:
     """The plan's name as a result names it. The plan keeps a null `name`, so
     receipts written for it still verify."""
     return "llm-benchmark" if plan["benchmark"] is None else plan["benchmark"]
 
 
-def dry_run_output(plan: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+def dry_run_output(plan: Plan, today: date | None = None) -> Plan:
     """Copy of a plan for stdout: each row's `base_url` masked, and where each
     model fact came from. Receipts hash the plan, never this copy."""
     today = today or clock.today_utc()
-    output = {**plan, "models_data": model_data.active_label()}
+    output: Plan = {**plan, "models_data": model_data.active_label()}
     if "benchmark" in plan:
         output["benchmark"] = plan_benchmark(plan)
     if "retirements" in plan:
@@ -238,7 +241,7 @@ def config_with_profiles(
     return budget_config
 
 
-def candidate_plan(path: Path, today: date | None = None) -> dict[str, Any]:
+def candidate_plan(path: Path, today: date | None = None) -> Plan:
     """The plan `--dry-run` would print for the candidate file at `path`."""
     return dry_run_plan(load_prepared_config(path), None, today=today)
 

@@ -3098,6 +3098,15 @@ def test_a_line_with_many_keys_takes_linear_time(tmp_path, assert_linear_time):
         ("k: 'open\nk: 'q'\n  - gpt-4o:\n", [(3, "gpt-4o:")]),
         ("k: {{ x\nk: a: b\n  - gpt-4o\n{{- if x }}\n", [(3, "gpt-4o")]),
         ("k: > y\n  k: {value: o3, z: 1}\n  model: gpt-4o\n", [(3, "gpt-4o")]),
+        ("name: MODEL\n  value: gpt-4o\n", [(2, "gpt-4o")]),
+        ("name: MODEL\n- value: gpt-4o\n", [(2, "gpt-4o")]),
+        ("k: |\n  name: MODEL\n  value: x\n", []),
+        ("name: MODEL:\nvalue: x\n", []),
+        ("name: gpt-4o\nvalue: x\n", [(1, "gpt-4o")]),
+        ("name: MODEL\nvalue: a\n  gpt-4o\n", [(2, "a\n  gpt-4o")]),
+        ("name: MODEL\nvalue: null\n", []),
+        ("- name: MODEL \t\n  value: acme/custom-1\n", [(2, "acme/custom-1")]),
+        ("- name: MODEL \u00a0\n  value: acme/custom-1\n", [(2, "acme/custom-1")]),
     ],
     ids=[
         "before-a-nested-list",
@@ -3120,6 +3129,15 @@ def test_a_line_with_many_keys_takes_linear_time(tmp_path, assert_linear_time):
         "after-an-open-string",
         "after-an-open-template",
         "flow-below-a-block-mark",
+        "value-in-another-column",
+        "value-as-a-new-item",
+        "pair-inside-a-block-string",
+        "name-that-ends-in-a-colon",
+        "known-id-as-the-name",
+        "value-over-the-next-line",
+        "null-value",
+        "name-before-a-space-and-a-tab",
+        "name-before-a-no-break-space",
     ],
 )
 def test_ordinary_lines_change_no_position(text, expected):
@@ -3148,6 +3166,32 @@ def test_an_ordinary_yaml_file_takes_few_calls_per_line(
     calls = count_calls(lambda: scan_positions(text, ".yaml"))
 
     assert calls / text.count("\n") < limit
+
+
+def _calls_per_line_of(count_calls, text, only=None):
+    scan_positions(text, ".yaml")  # imports and caches are not counted
+
+    calls = count_calls(lambda: scan_positions(text, ".yaml"), only=only)
+
+    return calls / text.count("\n")
+
+
+def test_a_pair_of_name_and_value_takes_few_calls_per_line(count_calls):
+    text = "- name: MODEL\n  value: gpt-4o\n" * 300
+
+    assert _calls_per_line_of(count_calls, text) < 35
+
+
+def test_a_key_before_a_bracket_is_judged_without_a_call(count_calls):
+    text = "models: [{a: 'b'},\n" * 300
+
+    assert _calls_per_line_of(count_calls, text) < 73
+
+
+def test_a_yaml_file_without_a_plain_model_value_is_searched_once(count_calls):
+    text = "models: [{a: 'b'},\n" * 300
+
+    assert _calls_per_line_of(count_calls, text, only="finditer") < 2.5
 
 
 def test_strings_behind_the_keys_are_not_located(count_calls):

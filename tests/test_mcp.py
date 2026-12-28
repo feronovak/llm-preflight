@@ -247,7 +247,8 @@ def test_standard_mcp_describes_safe_tools_and_exposes_the_safe_workflow(tmp_pat
     assert migrate_schema["smoke"] == {"type": "null"}
     assert by_name["run_preflight"]["annotations"] == {
         "readOnlyHint": False,
-        "destructiveHint": False,
+        "destructiveHint": True,
+        "idempotentHint": False,
         "openWorldHint": True,
     }
     for name, fields in (
@@ -4396,6 +4397,36 @@ def test_every_input_is_described():
     assert [(n, k) for n, k, s in inputs if not s.get("description")] == []
 
 
+def _listed_tools(root, params):
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": params}
+    return mcp._response(request, root)["result"]["tools"]
+
+
+@pytest.mark.parametrize("params", [{}, {"_meta": META}], ids=["standard", "modern"])
+def test_run_preflight_is_marked_destructive_and_not_repeatable(tmp_path, params):
+    """A confirmed run spends money, and a repeat spends it again."""
+    by_name = {tool["name"]: tool for tool in _listed_tools(tmp_path, params)}
+
+    assert by_name["run_preflight"]["annotations"] == {
+        "readOnlyHint": False,
+        "destructiveHint": True,
+        "idempotentHint": False,
+        "openWorldHint": True,
+    }
+
+
+@pytest.mark.parametrize("params", [{}, {"_meta": META}], ids=["standard", "modern"])
+def test_every_tool_has_a_title(tmp_path, params):
+    tools = _listed_tools(tmp_path, params)
+
+    titles = [tool.get("title") for tool in tools]
+    assert all(isinstance(title, str) and title.strip() for title in titles)
+    assert len(set(titles)) == len(tools)
+    for tool in tools:
+        assert tool["title"] != tool["name"]
+        assert "title" not in tool["annotations"]
+
+
 def test_tools_list_stays_small(tmp_path):
     request = {
         "jsonrpc": "2.0",
@@ -4418,11 +4449,11 @@ def test_tools_list_stays_small(tmp_path):
     [
         (
             {},
-            "332a4749edc9bd5e4408a2952f32d9e3843f9ae3c790b2283290025639b14b99",  # pragma: allowlist secret
+            "6ae81d565a66cdad40c1b7c260f04c38379d44b62cdb502c052a4fa3e0bbf731",  # pragma: allowlist secret
         ),
         (
             {"_meta": META},
-            "0d6755c8d5c9711486f13172caaa85b5ec511c461802b28f5546e97d70d5d3a4",  # pragma: allowlist secret
+            "4adc1ec420972f85cbaa150cf393fdd83989bedfb2bd06630479f141428645f7",  # pragma: allowlist secret
         ),
     ],
     ids=["standard", "modern"],

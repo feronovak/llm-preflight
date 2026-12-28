@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .. import clock, retirements
 from ..call_sites import chosen_model, judge
@@ -35,6 +35,9 @@ from .formats import scan_positions
 from .positions import Position, bundled_ids
 from .python import SourceFile
 
+if TYPE_CHECKING:
+    from ..shapes import AuditFacts, AuditReference, AuditReport, AuditSummary
+
 _RETIREMENT_FINDINGS = {"retired", "retiring", "stale", "alias_unmapped"}
 _CONFIDENCE = "limited_static_pricing_and_retirement"
 _NOTES = [
@@ -52,14 +55,14 @@ _PYTHON_BYTES = 2 * 1024 * 1024
 _FILE_BYTES = 16 * 1024 * 1024
 
 
-def _is_finding(item: dict[str, Any]) -> bool:
+def _is_finding(item: AuditReference) -> bool:
     return (
         item["status"] != "pricing_known"
         or item["retirement"]["status"] in _RETIREMENT_FINDINGS
     )
 
 
-def _decision(references: list[dict[str, Any]], unread: bool) -> str:
+def _decision(references: list[AuditReference], unread: bool) -> str:
     decision = worst_decision(item["retirement"]["decision"] for item in references)
     unknown = sum(item["retirement"]["status"] == "unknown" for item in references)
     if decision == "pass" and unknown > len(references) - unknown:
@@ -69,8 +72,8 @@ def _decision(references: list[dict[str, Any]], unread: bool) -> str:
 
 
 def _summary_fields(
-    references: list[dict[str, Any]], unread: bool = False
-) -> dict[str, Any]:
+    references: list[AuditReference], unread: bool = False
+) -> AuditSummary:
     decision = _decision(references, unread)
     return {
         "findings": [item for item in references if _is_finding(item)],
@@ -88,7 +91,7 @@ def _summary_fields(
 
 def audit_source(
     path: Path, today: date | None = None, to: str | None = None
-) -> dict[str, Any]:
+) -> AuditReport:
     """Find literal model IDs without importing project code or contacting providers.
 
     `to` is a model to judge every call of its provider against.
@@ -114,7 +117,7 @@ def _collector_paused() -> Iterator[None]:
 @_collector_paused()
 def scan_source(
     path: Path, today: date | None = None, to: str | None = None
-) -> tuple[dict[str, Any], list[Call]]:
+) -> tuple[AuditReport, list[Call]]:
     """The audit, and the calls its `call_sites` were judged from, in that order."""
     current = today or clock.today_utc()
     routes = frozenset(_ROUTE_WORDS)
@@ -123,7 +126,7 @@ def scan_source(
     if not root.exists():
         raise ValueError(f"audit source path does not exist: {path}")
     files, unlisted, file_selection, file_selection_reason = project_files(root)
-    references: list[dict[str, Any]] = []
+    references: list[AuditReference] = []
     unresolved: list[dict[str, Any]] = []
     python: list[tuple[str, Path, list[Call]]] = []  # path shown, file, calls
     imported: set[str] = set()  # the providers whose SDK a file imports
@@ -158,7 +161,7 @@ def scan_source(
     unreadable += unlisted  # a folder that cannot be listed may hold anything
     # A scan that read no file has no evidence either.
     summary = _summary_fields(references, unread=not scanned or bool(unreadable))
-    audit = {
+    audit: AuditReport = {
         "root": display_path(root),
         "network_accessed": False,
         "files_scanned": scanned,
@@ -202,9 +205,7 @@ def _calls_as_changed(
     return found
 
 
-def audit_source_text(
-    path: Path, text: str, today: date | None = None
-) -> dict[str, Any]:
+def audit_source_text(path: Path, text: str, today: date | None = None) -> AuditReport:
     """Find literal model IDs in supplied source text without writing it to disk."""
     references, unresolved = _scan_text(
         SourceFile(text),
@@ -213,7 +214,7 @@ def audit_source_text(
         today or clock.today_utc(),
         bundled_ids() | _overlay_ids(),
     )
-    return {
+    facts: AuditFacts = {
         "root": display_path(path),
         "network_accessed": False,
         "files_scanned": 1,
@@ -222,6 +223,7 @@ def audit_source_text(
         "unresolved": unresolved,
         **_summary_fields(references),
     }
+    return cast("AuditReport", facts)
 
 
 def _providers_holding(model: str, *tables: Any) -> set[str]:
@@ -297,7 +299,7 @@ def _reference(
     today: date,
     listed: frozenset[str],
     dated: bool,
-) -> dict[str, Any]:
+) -> AuditReference:
     model = position.value
     provider = provider_for(model)
     # A row for the whole ID outweighs what its prefix suggests.
@@ -345,10 +347,10 @@ def _scan_text(
     display_path: str,
     today: date,
     listed: frozenset[str],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[AuditReference], list[dict[str, Any]]]:
     """The references of one file, and the models it names that are not literal."""
     found: dict[tuple[int, str], tuple[Position, bool]] = {}
-    unresolved = []
+    unresolved: list[dict[str, Any]] = []
     for position in scan_positions(source, suffix):
         if position.kind == "reference":
             # A model ID found twice on one line is one reference, and an
@@ -365,8 +367,8 @@ def _scan_text(
                     "kind": position.kind,
                 }
             )
-    judged: dict[tuple[str, bool, bool], dict[str, Any]] = {}
-    references = []
+    judged: dict[tuple[str, bool, bool], AuditReference] = {}
+    references: list[AuditReference] = []
     for item, dated in found.values():
         alike = (item.value, item.by_position, dated)
         if alike not in judged:  # judging reads every table
@@ -378,7 +380,7 @@ def _scan_text(
 
 
 def _coverage(
-    references: list[dict[str, Any]], unresolved: list[dict[str, Any]]
+    references: list[AuditReference], unresolved: list[dict[str, Any]]
 ) -> dict[str, int]:
     kinds = [item["kind"] for item in unresolved]
     return {

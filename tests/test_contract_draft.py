@@ -13,7 +13,7 @@ import pytest
 from llm_preflight import cli, contract_draft, draft_classes
 from llm_preflight.config import load_config
 from llm_preflight.contract_draft import build_report
-from llm_preflight.contracts import check_contract
+from llm_preflight.contracts import check_contract, validate_output_schema
 
 FIXTURES = Path(__file__).parent / "fixtures" / "contract_draft"
 ROOT = Path(__file__).resolve().parent.parent
@@ -1316,6 +1316,35 @@ def test_json_schema_file_target_maps_the_subset_with_sources(tmp_path):
     for rule in report["rules"]:
         assert rule["source"].startswith("schema.json:"), rule
     assert report["fixtures"][0]["origin"] == "synthesized"
+
+
+def test_draft_contract_writes_every_keyword_the_validator_accepts_and_no_other(
+    tmp_path,
+):
+    keywords = {
+        "type",
+        "properties",
+        "required",
+        "items",
+        "minItems",
+        "maxItems",
+        "enum",
+        "additionalProperties",
+        "minimum",
+        "maximum",
+    }
+    text = SCHEMA_FILE.replace('"what broke"}', '"what broke", "pattern": "a"}')
+    schema = _schema(build_report(_schema_app(tmp_path, text), "schema.json"))
+
+    def written(node):
+        children = [*node.get("properties", {}).values()]
+        children += [node["items"]] if "items" in node else []
+        return set(node).union(*map(written, children))
+
+    assert written(schema) == keywords
+    validate_output_schema(schema, "schema")
+    with pytest.raises(ValueError, match="unsupported output-schema keywords: pattern"):
+        validate_output_schema({"type": "string", "pattern": "a"}, "schema")
 
 
 def test_schema_draft_passes_contract_check(tmp_path):

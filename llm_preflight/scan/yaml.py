@@ -126,7 +126,7 @@ _TEMPLATE = re.compile(
 _TEMPLATE_ENDS = {"{{": "}}", "{%": "%}", "{#": "#}"}
 _OPENER = len("{{")  # a match this long is an opener alone, not a whole template
 # Every character but the ones that end a line.
-_NO_LINE_END = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+_NO_LINE_END = re.compile(f"[^{_LINE_END}]")
 # What may follow a quoted scalar on its line. A quote inside a template ends
 # no scalar, as in `"{{ include "name" . }}"`.
 _SCALAR_END = re.compile(r"\s*(?:[,\]}:#]|$)")
@@ -226,7 +226,7 @@ def known_words(text: str, bundled: frozenset[str]) -> set[str]:
 _USUAL_NEXT = re.compile(r"[ \t]*(?:[,\]}#]|\r?\n(?:[ \t]*[\w.-]+:\s|([ \t]*)-[ \t]))")
 _ONE_LINE = 1 << 30  # a column no line is beyond: the value ends on its line
 _NOT_TEXT = ("#", "<", "%", "{{", "{%", "{#")
-_REST_OF_LINE = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]*")
+_REST_OF_LINE = re.compile(f"[^{_LINE_END}]*")
 _REST_OF_ITEM = re.compile(r"[^\[\]{},'\"#]*")
 # A line, or what it holds of a value, that is only markers, anchors and tags.
 _NO_VALUE = re.compile(r"(?:[ \t]*(?:(?P<mark>[-?:])|[&!][^\s\[\]{},]*)(?!\S))+")

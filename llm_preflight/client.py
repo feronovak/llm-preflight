@@ -27,6 +27,7 @@ from .model_data import (
     lookup_id,
 )
 from .pricing import (
+    DEARER_WRITE_AUTHORS,
     bills_gemini_writes,
     default_lifetime_write_rate,
     has_public_price,
@@ -490,8 +491,6 @@ def longer_cache_settings(
     return [f"the cache lifetime in {setting}" for setting in settings]
 
 
-# Authors whose cache writes cost more than input; Gemini is one behind OpenRouter.
-_DEARER_WRITE_AUTHORS = ("anthropic", "qwen")
 _GPT_VERSION = re.compile(r"gpt-(\d+)(?:\.(\d+))?")
 # The OpenRouter aliases listed with a write price on 2026-12-28; they name no version.
 _GPT_WRITE_ALIASES = frozenset(
@@ -526,9 +525,10 @@ def _dearer_write_family(model: dict[str, Any]) -> str | None:
         # Splitting on "." would break a version such as 5.6.
         author = "openai"
         name = name.rpartition("openai.")[2].replace("daybreak-blue-", "")
+    # `openai` is in DEARER_WRITE_AUTHORS, but only its newer models count here.
     if author == "openai":
         return author if _writes_unasked(name) else None
-    return author if author in _DEARER_WRITE_AUTHORS else None
+    return author if author in DEARER_WRITE_AUTHORS else None
 
 
 def _marks_cache_write(value: Any) -> bool:

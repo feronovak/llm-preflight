@@ -119,6 +119,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- HTML from `report` on standard output is now ASCII, with each non-ASCII character written as an HTML character reference. Before, on a terminal that could not print one, `report` stopped with an encoding error (exit 2) and printed no page. `--output` files and `--format markdown` are unchanged.
 - `--audit-source` is faster on large YAML files and on reports with many references in one file. What it finds, its output and its exit codes are unchanged.
 - `draft-contract` and the MCP `draft_contract` tool no longer draft an Enum's private name (`__x`) as an allowed value: from Python 3.11 on it is not a member, unless the class name starts with `_`. Python 3.10 still makes it a member. A saved contract is not changed: draft it again.
 - Breaking: `attest` no longer writes a record over the 1 MiB (1,048,576 bytes) that `verify`, `gate` and `attest --force` read. Before, it wrote the record and exited 0, and all three then refused it; now it exits 2, names the size and the limit, writes nothing and leaves an existing `--output` unchanged. The Action with `attest: "true"` fails at that step and uploads no record. An oversized record from an earlier version is still refused by `--force`; delete it by hand. See [CLI reference](docs/reference/cli.md).

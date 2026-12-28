@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, mcp, runner
+from llm_preflight import attestation, cli, mcp, runner
 from llm_preflight import config as settings
 from llm_preflight.commands.migrate import migrate_smoke
 from llm_preflight.contracts import value_fingerprint
@@ -82,6 +82,22 @@ def _ran(monkeypatch, capsys, tmp_path, *flags):
 
 def _attest(monkeypatch, capsys, result, *flags):
     return _cli(monkeypatch, capsys, "attest", result, "--force", *flags)
+
+
+def _test_result_statement(predicate):
+    """An in-toto test-result statement, which another tool can write too."""
+    statement = {
+        "_type": attestation.STATEMENT_TYPE,
+        "predicateType": attestation.PREDICATE_TYPE,
+        "predicate": predicate,
+    }
+    return json.dumps(statement).encode()
+
+
+def _existing_record(path):
+    """What `--force` may replace: a file marked as a preflight record."""
+    evidence = {"configuration": [{"name": "llm-preflight/evidence"}]}
+    path.write_bytes(_test_result_statement(evidence))
 
 
 def _change(path, edit):
@@ -595,17 +611,146 @@ def test_attest_force_keeps_files_beside_a_linked_config_and_its_target(
     )
 
 
+@pytest.mark.parametrize("name", ["greet.txt", "top.png", "top.env"])
+@pytest.mark.parametrize(
+    "reached", ["name", "dotted", "symlink", "hard_link", "linked_folder"]
+)
+def test_attest_force_never_replaces_a_file_beside_a_linked_config(
+    monkeypatch, capsys, tmp_path, reached, name
+):
+    """A run reads named files beside the link; the result records only the target."""
+    _write_naming_files(tmp_path / "real")
+    _write_naming_files(tmp_path / "linked")
+    link = tmp_path / "linked/benchmark.json"
+    link.unlink()
+    link.symlink_to(tmp_path / "real/benchmark.json")
+    code, err = _cli(
+        monkeypatch, capsys, "linked/benchmark.json", "--output-dir", "results"
+    )
+    assert code in {0, 1, 3}, err
+    (result,) = (tmp_path / "results").glob("*.json")
+    read = tmp_path / "linked" / name
+    before = read.read_bytes()
+    output = f"linked/{name}"
+    if reached == "dotted":
+        output = f"missing/../linked/{name}"
+    elif reached == "symlink":
+        output = "other"
+        (tmp_path / output).symlink_to(read)
+    elif reached == "hard_link":
+        output = "other"
+        os.link(read, tmp_path / output)
+    elif reached == "linked_folder":
+        (tmp_path / "alias").symlink_to(tmp_path / "linked")
+        output = f"alias/{name}"
+
+    code, err = _attest(monkeypatch, capsys, result, "--output", output)
+
+    assert code == 2
+    assert "refusing to replace it" in err
+    assert read.read_bytes() == before
+
+
+@pytest.mark.parametrize("flags", [(), ("--config", "benchmark.json")])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"{}",
+        b"not json",
+        b"\xff\xfe",
+        b'["a list"]',
+        b"[" * 100_000,
+        json.dumps({"_type": attestation.STATEMENT_TYPE}).encode(),
+        json.dumps({"predicateType": attestation.PREDICATE_TYPE}).encode(),
+        json.dumps(
+            {
+                "_type": attestation.STATEMENT_TYPE,
+                "predicateType": "https://slsa.dev/provenance/v1",
+            }
+        ).encode(),
+        _test_result_statement(
+            {"result": "PASSED", "configuration": [{"name": "unit.yml"}]}
+        ),
+        _test_result_statement({"configuration": [{"name": "llm-preflight/contract"}]}),
+        _test_result_statement({"configuration": {"llm-preflight/evidence": {}}}),
+        _test_result_statement({"configuration": ["llm-preflight/evidence", 1]}),
+        _test_result_statement({"configuration": [{"name": 1}]}),
+        _test_result_statement(["llm-preflight/evidence"]),
+        _test_result_statement(None),
+    ],
+    ids=[
+        "empty",
+        "object",
+        "text",
+        "binary",
+        "list",
+        "deep",
+        "no-predicate-type",
+        "no-statement-type",
+        "other-predicate",
+        "foreign-test-result",
+        "no-evidence",
+        "configuration-object",
+        "configuration-strings",
+        "name-number",
+        "predicate-list",
+        "no-predicate",
+    ],
+)
+def test_attest_force_replaces_only_a_preflight_record(
+    monkeypatch, capsys, tmp_path, content, flags
+):
+    _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    other = tmp_path / "other.json"
+    other.write_bytes(content)
+
+    code, err = _attest(monkeypatch, capsys, result, "--output", other.name, *flags)
+
+    assert code == 2
+    assert "other.json is not a preflight record; refusing to replace it" in err
+    assert other.read_bytes() == content
+
+
+@pytest.mark.parametrize("kind", ["folder", "pipe"])
+def test_attest_force_does_not_open_what_is_not_a_regular_file(
+    monkeypatch, capsys, tmp_path, kind
+):
+    _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    if kind == "folder":
+        (tmp_path / "other").mkdir()
+    else:
+        os.mkfifo(tmp_path / "other")
+
+    code, err = _attest(monkeypatch, capsys, result, "--output", "other")
+
+    assert code == 2
+    assert "other is not a preflight record; refusing to replace it" in err
+
+
+def test_attest_force_replaces_the_record_it_wrote(monkeypatch, capsys, tmp_path):
+    _write(tmp_path, PLAIN)
+    result = _ran(monkeypatch, capsys, tmp_path)
+    first = _cli(monkeypatch, capsys, "attest", result, "--output", "proof.json")
+
+    again = _attest(monkeypatch, capsys, result, "--output", "proof.json")
+
+    assert (first[0], again[0]) == (0, 0), (first[1], again[1])
+
+
 def test_attest_force_replaces_a_record_beside_named_files(
     monkeypatch, capsys, tmp_path
 ):
     _write_naming_files(tmp_path)
     result = _ran(monkeypatch, capsys, tmp_path)
-    (tmp_path / "proof.json").write_text("{}")
+    _existing_record(tmp_path / "proof.json")
 
     code, err = _attest(monkeypatch, capsys, result, "--output", "proof.json")
 
     assert code == 0, err
-    assert json.loads((tmp_path / "proof.json").read_text())["predicateType"]
+    assert json.loads((tmp_path / "proof.json").read_text())["predicate"]
 
 
 @pytest.mark.parametrize(
@@ -628,7 +773,7 @@ def test_attest_force_with_config_replaces_a_record_beside_an_odd_recorded_confi
     (tmp_path / "copy.json").write_bytes(path.read_bytes())
     result = _ran(monkeypatch, capsys, tmp_path)
     path.write_bytes(recorded)
-    (tmp_path / "proof.json").write_text("{}")
+    _existing_record(tmp_path / "proof.json")
 
     code, err = _attest(
         monkeypatch, capsys, result, "--config", "copy.json", "--output", "proof.json"
@@ -800,17 +945,17 @@ def test_attest_force_keeps_the_default_env_file_beside_a_linked_config_target(
     )
 
 
-def test_attest_force_replaces_a_default_env_file_no_run_reads(
+def test_attest_force_keeps_a_default_env_file_no_run_reads(
     monkeypatch, capsys, tmp_path
 ):
-    """The config names its own env file, so no run reads the default."""
+    """No run reads it, but it is not a preflight record either."""
     _write_naming_files(tmp_path)
     result = _ran(monkeypatch, capsys, tmp_path)
     default = _write_default_env(tmp_path)
+    before = default.read_bytes()
 
-    code, err = _attest(
-        monkeypatch, capsys, result, "--output", default.name, "--force"
-    )
+    code, err = _attest(monkeypatch, capsys, result, "--output", default.name)
 
-    assert code == 0, err
-    assert json.loads(default.read_text())["predicateType"]
+    assert code == 2
+    assert "is not a preflight record; refusing to replace it" in err
+    assert default.read_bytes() == before

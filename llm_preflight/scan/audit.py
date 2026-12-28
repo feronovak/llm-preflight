@@ -21,6 +21,7 @@ from ..model_data import (
 )
 from ..pricing import PUBLIC_PRICING, has_public_price
 from ..retirements import (
+    FINDING_STATUSES,
     output_fields,
     retirement_verdict,
     snapshot_summary,
@@ -38,7 +39,6 @@ from .python import SourceFile
 if TYPE_CHECKING:
     from ..shapes import AuditFacts, AuditReference, AuditReport, AuditSummary
 
-_RETIREMENT_FINDINGS = {"retired", "retiring", "stale", "alias_unmapped"}
 _CONFIDENCE = "limited_static_pricing_and_retirement"
 _NOTES = [
     "Model IDs are read where code or config names a model: keys with model as a word, Python model arguments, assignments and defaults, and known SDK calls. Elsewhere only bundled IDs and known family names are reported. Models built at run time and skipped values are counted, not verified; shell text and JavaScript variables are not followed. A model is named only when the bundled tables or your overlay hold it; any other has `model: null`, with its file and line.",
@@ -58,7 +58,7 @@ _FILE_BYTES = 16 * 1024 * 1024
 def _is_finding(item: AuditReference) -> bool:
     return (
         item["status"] != "pricing_known"
-        or item["retirement"]["status"] in _RETIREMENT_FINDINGS
+        or item["retirement"]["status"] in FINDING_STATUSES
     )
 
 

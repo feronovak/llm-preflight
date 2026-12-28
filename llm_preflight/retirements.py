@@ -46,6 +46,9 @@ RETIREMENT_PROVIDERS: tuple[str, ...] = (
     "openai",
 )
 DEFAULT_MAX_AGE_DAYS = 30
+# Verdict statuses that leave a model unsettled, and those that make a finding.
+UNSETTLED_STATUSES = frozenset({"retiring", "stale", "alias_unmapped"})
+FINDING_STATUSES = UNSETTLED_STATUSES | {"retired"}
 _MAX_WARNED_AGE_DAYS = 90  # past this, `--ci` blocks a stale row
 _DATED_SUFFIX = {
     "anthropic": re.compile(r"-\d{8}$"),
@@ -127,10 +130,6 @@ def expiry_notice(
         "an active model's row turns stale, which --require-fresh-data fails on; "
         "a retiring model's row stays retiring."
     )
-
-
-def catalog_id(model: str) -> str:
-    return model.rsplit("/", 1)[-1]
 
 
 _MODELS_DATA_OPTION = " --models-data "
@@ -677,7 +676,7 @@ def ci_decision(
         return decision
     warned = [is_stale_warning(verdict) for verdict in verdicts]
     blocked = any(
-        verdict["status"] in {"retiring", "stale", "alias_unmapped"} and not warning
+        verdict["status"] in UNSETTLED_STATUSES and not warning
         for verdict, warning in zip(verdicts, warned, strict=True)
     )
     return "pass" if any(warned) and not blocked else decision

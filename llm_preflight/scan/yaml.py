@@ -39,6 +39,9 @@ _YAML_KEY = re.compile(
     r"[ \t]*:(?=\s|$|[\"'\[{])"
 )
 _SPACES = re.compile(r"\s*")
+# The blanks after a key, then the anchors and tags of its value.
+_BEFORE_VALUE = re.compile(r"\s*(?:[&!][^\s\[\]{},]*[ \t]*)*")
+_NO_PLAIN = ("{", '"', "'", "$")  # what starts neither a plain value nor a list
 _FLOW_END = re.compile(r"[,}\]]")
 _YAML_DECORATION = re.compile(r"(?:[&!][^\s\[\]{},]*[ \t]*)*")
 _DECORATION_MARKS = ("&", "!")  # what an anchor or a tag starts with
@@ -311,12 +314,16 @@ def _value_end(text: str, end: int, column: int | None, item: int = 0) -> int:
     return end if _KEY_LINE.match(line) else more + len(line)
 
 
+def _no_items(value: str) -> bool:
+    """Whether a list opens on a collection and does not close, with no own item."""
+    return value.startswith(("[{", "[[")) and "]" not in value
+
+
 def _bare_hits(
     doc: _Document, at: int, value: str, column: int | None, item: int = 0
 ) -> Iterator[Hit]:
     """The known IDs that a plain value or a `[...]` list holds, without a key."""
-    # A list that opens on a collection and does not close has no item of its own.
-    if value.startswith(("[{", "[[")) and "]" not in value:
+    if _no_items(value):
         return
     if value.startswith("["):
         found = _flow_hits(doc.text, at + 1, "", "]" in value)
@@ -596,80 +603,75 @@ def _apply_quick(state: _State, quick: _Left) -> None:
 
 def _read_line(doc: _Document, state: _State) -> None:
     """Read the line the state holds in full."""
-    reads = _enter_line(doc, state)
-    if not reads:
+    line = state.raw
+    rest, also = _string_end(state) if state.quote else (None, "")
+    indent = len(line) - len(line.lstrip())
+    if state.block is not None:
+        if not line.strip() or indent > state.block:
+            return
+        state.block = None
+    code = (_without_comment(line) if "#" in line else line).rstrip()
+    read, closes = code, False  # what keys are read in
+    if rest is None and "#}" in line and (tail := _comment_tail(doc, state)):
+        code, read, closes = line[: len(tail)], tail, True
+    if not code and not also:
         return
-    code, indent = state.code, state.indent
+    state.rest, state.indent, state.code, state.closes = rest, indent, code, closes
     if state.scalar is not None and (
         indent <= state.scalar
         or (not state.block_scalar and _key_column(code) is not None)
     ):
         state.scalar = None
     # Whether the line may hold a plain value without a key.
-    begins = (
-        doc.known and state.scalar is None and state.rest is None and not state.quote
-    )
+    begins = doc.known and state.scalar is None and rest is None and not state.quote
     due = state.value_due
     depth_after = _follow_structure(doc, state)
     item = _YAML_ITEM.fullmatch(code) if code.startswith("-", indent) else None
     next_line, state.awaiting = state.awaiting, False
     # A block mark alone, as a list item or on the line after its key.
     alone = item["item"] if item else code[indent:]
-    if state.env and not state.closes and (item or indent < state.env[0]):
+    if state.env and not closes and (item or indent < state.env[0]):
         state.env = None
     # A list item, or a value below its key; few lines can hold one.
     if begins and alone and (state.depth or alone[0] in "&![" or alone in doc.known):
         _unkeyed_hits(doc, state, item, due)
     if state.listing:
         _listed_hits(doc, state, item, alone, next_line)
-    for read in reads:
-        if ":" in read:  # a key
-            _keyed_hits(doc, state, read)
-    if state.value_due or state.shape != state.raw:
+    if ":" in read:  # a key
+        _keyed_hits(doc, state, read)
+    if ":" in also:
+        _keyed_hits(doc, state, also)
+    if state.value_due or state.shape != line:
         _note_due(doc, state, depth_after)
     state.depth = depth_after
 
 
-def _enter_line(doc: _Document, state: _State) -> tuple[str, ...]:
-    """What keys are read in, noting on the state how the line is to be read.
+def _string_end(state: _State) -> tuple[str, str]:
+    """What follows an open string on the line: as its shape, and as it is written.
 
-    Empty when the line holds nothing to read.
+    A string that is open stops brackets being followed, not lines being read.
     """
-    offset, line, shape = state.offset, state.raw, state.shape
-    # A string that is open stops brackets being followed, not lines being read.
-    rest = None  # what to follow of a line that a string reaches into
-    also = ""  # the line where a string ends, read a second way
-    if state.quote:
-        end = _STRING_ENDS[state.quote].match(shape)
-        rest = ""
-        if end:
-            state.quote = ""
-            # Blanked, so that every offset on the line stays where it is.
-            blanked = " " * end.end()
-            rest = blanked + shape[end.end() :]
-            also = blanked + line[end.end() :]
-    indent = len(line) - len(line.lstrip())
-    if state.block is not None:
-        if not line.strip() or indent > state.block:
-            return ()
-        state.block = None
-    code = _without_comment(line).rstrip()
-    also = _without_comment(also).rstrip() if also else also
-    reads: tuple[str, ...] = (code, also)
-    # A comment's closer is no YAML comment, so a key after it is read.
-    closes = False
-    if (
-        rest is None
-        and "#}" in line
-        and shape != line
-        and (at := _comment_end(doc.text, offset, line, doc.starts, doc.ends))
-        and ":" in (tail := _without_comment(" " * at + line[at:]).rstrip())
-    ):
-        code, reads, closes = line[: len(tail)], (tail,), True
-    if not code and not also:
-        return ()
-    state.rest, state.indent, state.code, state.closes = rest, indent, code, closes
-    return reads
+    end = _STRING_ENDS[state.quote].match(state.shape)
+    if not end:
+        return "", ""
+    state.quote = ""
+    # Blanked, so that every offset on the line stays where it is.
+    blanked = " " * end.end()
+    also = _without_comment(blanked + state.raw[end.end() :]).rstrip()
+    return blanked + state.shape[end.end() :], also
+
+
+def _comment_tail(doc: _Document, state: _State) -> str:
+    """The line past a `{#` comment from an earlier line, when it holds a key.
+
+    A comment's closer is no YAML comment, so a key after it is read.
+    """
+    offset, line = state.offset, state.raw
+    if state.shape == line:
+        return ""
+    at = _comment_end(doc.text, offset, line, doc.starts, doc.ends)
+    tail = _without_comment(" " * at + line[at:]).rstrip() if at else ""
+    return tail if ":" in tail else ""
 
 
 def _follow_structure(doc: _Document, state: _State) -> int:
@@ -689,7 +691,10 @@ def _follow_structure(doc: _Document, state: _State) -> int:
         value = code if structure == state.raw else _without_comment(structure).rstrip()
         state.block_scalar = _opens_block(value)
         # A line that starts in a template is no value of its own.
-        templated = state.shape[indent : indent + 1] != state.raw[indent : indent + 1]
+        templated = (
+            state.shape != state.raw
+            and state.shape[indent : indent + 1] != state.raw[indent : indent + 1]
+        )
         # Nor is one with a list marker after a template: a value may follow.
         if state.block_scalar or (
             not state.value_due
@@ -714,7 +719,7 @@ def _unkeyed_hits(
     at = state.offset + len(code) - len(value)
     if state.depth:  # in a flow, a line may only go on with a plain value
         value = _plain_value(value, 0, in_flow=True) if due else ""
-    if value in doc.known or value[:1] == "[":
+    if value in doc.known or (value[:1] == "[" and not _no_items(value)):
         beyond = None if state.depth else state.below
         beyond_item = state.item_below
         if item and not state.depth:  # the column of the last `-`
@@ -779,19 +784,28 @@ def _keyed_hits(doc: _Document, state: _State, read: str) -> None:
             inside = bisect_left(opens, column) - 1
             if inside >= 0 and column < quoted[inside][1]:
                 continue
-        _key_hits(doc, state, read, match, column)
+        key = match["key"].strip("\"'\ufeff")
+        # The pattern can match nothing, so `match` never returns None.
+        start = _BEFORE_VALUE.match(read, match.end()).end()  # type: ignore[union-attr]
+        # Such a value matters only at these keys: most end here, without a call.
+        if (
+            read.startswith(_NO_PLAIN, start)
+            and key not in ("name", "value")
+            and not is_model_key(key)
+        ):
+            continue
+        _key_hits(doc, state, match, key, start)
 
 
 def _key_hits(
-    doc: _Document, state: _State, read: str, match: re.Match[str], column: int
+    doc: _Document,
+    state: _State,
+    match: re.Match[str],
+    key: str,
+    start: int,
 ) -> None:
     """The value of one key, noting what the key leaves for later lines."""
-    offset = state.offset
-    key = match["key"].strip("\"'\ufeff")
-    # Both patterns can match nothing, so `match` never returns None;
-    # the type stubs cannot say so.
-    after = _SPACES.match(read, match.end()).end()  # type: ignore[union-attr]
-    start = _YAML_DECORATION.match(read, after).end()  # type: ignore[union-attr]
+    read, offset, column = match.string, state.offset, match.start("key")
     # Siblings share a column, or in a flow their line.
     env = state.env
     if key == "value" and env and (env[1] == offset or column == env[0]):
@@ -809,15 +823,14 @@ def _key_hits(
     if model_key and start == len(read):
         state.listing, state.child, state.awaiting = (key, column, None), None, True
         return
-    if model_key:
-        in_flow = state.depth > 0 or match.group().lstrip().startswith(("{", ","))
-    else:
+    if not model_key:
         if key == "name":
             _note_name(state, read, start, column)
-        if not doc.known or read.startswith(("{", '"', "'", "$"), start):
+        if not doc.known or read.startswith(_NO_PLAIN, start):
             return
-        in_flow = state.depth > 0 or read[match.start()] in "{,"
-    value = _plain_value(read, start, in_flow)
+    in_flow = state.depth > 0 or read[match.start()] in "{,"
+    # What keys are read in ends on no space.
+    value = _plain_value(read, start, in_flow) if in_flow else read[start:]
     beyond = _ONE_LINE if state.quote else None if in_flow else column
     if model_key:
         state.hits.extend(_yaml_value(doc.text, offset + start, value, key, beyond))
@@ -927,11 +940,14 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
                 continue
             code = code[:position].rstrip()
             break
-        gap = code[end:position]
         # A closing bracket and a comma are read alike wherever they are.
-        starts = character not in "]}," and _starts_node(
-            gap, node, first=not end, in_flow=depth > 0, keyed=end == closed > 0
-        )
+        if character in "]},":
+            depth = depth if character == "," else max(depth - 1, 0)
+            end, node = position + 1, character == "," and depth > 0
+            continue
+        gap, starts = code[end:position], node
+        if gap:
+            starts = _starts_node(gap, node, not end, depth > 0, end == closed > 0)
         # A string that opens a block line may be a key, whatever came before.
         key = not end and not gap.strip()
         end, node = position + 1, False
@@ -941,17 +957,11 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
                     end = closed = string.end()
                 elif starts:
                     return depth, position, False
-        elif character in "[{":
-            if depth or starts:
-                depth, node = depth + 1, True
-        elif character in "]}":
-            depth = max(depth - 1, 0)
-        else:
-            node = depth > 0
-    last = _starts_node(
-        code[end:] + " ", node, first=not end, in_flow=depth > 0, keyed=False
-    )
-    return depth, None, last
+        elif depth or starts:
+            depth, node = depth + 1, True
+    if end < len(code):
+        node = _starts_node(code[end:] + " ", node, not end, depth > 0, False)
+    return depth, None, node
 
 
 def _starts_node(gap: str, node: bool, first: bool, in_flow: bool, keyed: bool) -> bool:
@@ -1034,7 +1044,8 @@ def _yaml_value(
         if quoted:
             yield quoted_hit(offset, quoted[0], key)
     elif rest.startswith("["):
-        yield from _flow_hits(text, offset + 1, key, "]" in rest)
+        if not _no_items(rest):
+            yield from _flow_hits(text, offset + 1, key, "]" in rest)
     elif rest.startswith("{"):
         if names_model(key):
             yield from _pair_values(text, offset)

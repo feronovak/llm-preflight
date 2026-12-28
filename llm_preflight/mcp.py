@@ -18,6 +18,9 @@ from .redaction import FILE_CREDENTIALS, redact_secrets
 # Each function imports the rest itself, so that code loads when a tool is
 # called and `tools/list` stays quick.
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from datetime import date
+
     from . import model_data
 
 PROTOCOL_VERSION = "2026-07-28"
@@ -309,7 +312,7 @@ _NETWORK_VARIABLES = {
 
 
 @contextmanager
-def _env_file_keys(path: Path):
+def _env_file_keys(path: Path) -> Iterator[None]:
     """The env file's values for the key lookup only, never the environment.
 
     A proxy or certificate variable that the server's process does not set
@@ -457,14 +460,16 @@ def _redact_text_only(value: Any) -> Any:
 
 def _first_difference(before: Any, after: Any, path: str = "config") -> str | None:
     if isinstance(before, dict) and isinstance(after, dict):
-        for (key, left), (other, right) in zip(before.items(), after.items()):
+        for (key, left), (other, right) in zip(
+            before.items(), after.items(), strict=False
+        ):
             found = f"{path}.{key}" if key != other else None
             found = found or _first_difference(left, right, f"{path}.{key}")
             if found:
                 return found
         return None
     if isinstance(before, list) and isinstance(after, list):
-        for index, (left, right) in enumerate(zip(before, after)):
+        for index, (left, right) in enumerate(zip(before, after, strict=False)):
             found = _first_difference(left, right, f"{path}[{index}]")
             if found:
                 return found
@@ -472,7 +477,6 @@ def _first_difference(before: Any, after: Any, path: str = "config") -> str | No
     return None if before == after else path
 
 
-_AUDIT_RESULT_LIMIT = 25
 _AUDIT_SEVERITY = (
     "retired",
     "retiring",
@@ -491,19 +495,19 @@ def _severity(item: dict[str, Any]) -> int:
 
 def _most_severe(items: list[dict[str, Any]], everything: bool) -> list[dict[str, Any]]:
     """`items` as they are when they fit the limit; else the most severe ones."""
-    if everything or len(items) <= _AUDIT_RESULT_LIMIT:
+    if everything or len(items) <= mcp_schema.AUDIT_RESULT_LIMIT:
         return items
-    return sorted(items, key=_severity)[:_AUDIT_RESULT_LIMIT]
+    return sorted(items, key=_severity)[: mcp_schema.AUDIT_RESULT_LIMIT]
 
 
 def _worst_calls(sites: list[dict[str, Any]], everything: bool) -> list[dict[str, Any]]:
     """Call sites as they are when they fit the limit; else the worst ones."""
-    if everything or len(sites) <= _AUDIT_RESULT_LIMIT:
+    if everything or len(sites) <= mcp_schema.AUDIT_RESULT_LIMIT:
         return sites
     from .call_sites import worst_first
 
     worst = sorted(sites, key=worst_first)
-    return worst[:_AUDIT_RESULT_LIMIT]
+    return worst[: mcp_schema.AUDIT_RESULT_LIMIT]
 
 
 def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]:
@@ -523,14 +527,16 @@ def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]
     shown_findings = _most_severe(findings, everything)
     shown_calls = _worst_calls(audit["call_sites"], everything)
     unresolved = audit["unresolved"]
-    shown_unresolved = unresolved if everything else unresolved[:_AUDIT_RESULT_LIMIT]
+    shown_unresolved = (
+        unresolved if everything else unresolved[: mcp_schema.AUDIT_RESULT_LIMIT]
+    )
     return {
         **audit,
         "unresolved": shown_unresolved,
         "references": shown_references,
         "findings": shown_findings,
         "call_sites": shown_calls,
-        "limit": None if everything else _AUDIT_RESULT_LIMIT,
+        "limit": None if everything else mcp_schema.AUDIT_RESULT_LIMIT,
         "omitted": {
             "references": len(references) - len(shown_references),
             "findings": len(findings) - len(shown_findings),
@@ -548,7 +554,7 @@ def _cap_migrate_calls(report: dict[str, Any]) -> None:
     from .call_sites import worst_first
 
     sites = sorted(report["call_sites"], key=worst_first)
-    report["call_sites"] = sites[:_AUDIT_RESULT_LIMIT]
+    report["call_sites"] = sites[: mcp_schema.AUDIT_RESULT_LIMIT]
     if cut := len(sites) - len(report["call_sites"]):
         report["warnings"].append(
             f"{cut} more calls are not listed; audit_source with all lists every one"
@@ -645,7 +651,8 @@ def _custom_host(entry: dict[str, Any]) -> str | None:
     own = PROVIDER_DEFAULTS.get(provider, {}).get("base_url", "")
     if base_url is None or str(base_url).rstrip("/") == own.rstrip("/"):
         return None
-    return mask_base_url(base_url)
+    masked: str = mask_base_url(base_url)
+    return masked
 
 
 def _other_key(entry: dict[str, Any]) -> str | None:
@@ -715,10 +722,11 @@ def _refused_routes(entries: list[dict[str, Any]]) -> str | None:
     if not refused:
         return None
     reasons = "; ".join(dict.fromkeys(reason for _, reason, _, _ in refused))
-    return redact_secrets(
+    message: str = redact_secrets(
         f"{reasons}; nothing was sent. {_way_out(refused)}. "
         "No tool argument or config can allow this"
     )
+    return message
 
 
 def _way_out(refused: list[tuple[str, str, str, str | None]]) -> str:
@@ -790,13 +798,110 @@ def _question(
     }
 
 
-def _paid_run(
-    arguments: dict[str, Any],
+class _Request:
+    """What every method and tool handler is given besides its own arguments."""
+
+    __slots__ = ("params", "standard", "workspace")
+
+    def __init__(self, params: dict[str, Any], workspace: Path, standard: bool) -> None:
+        self.params = params
+        self.workspace = workspace
+        # A client that sends no protocol version in `_meta`.
+        self.standard = standard
+
+
+def _tool_error(message: str, standard: bool) -> dict[str, Any]:
+    return _tool_result({"error": message}, error=True, standard=standard)
+
+
+def _without_approval(request: _Request) -> dict[str, Any] | None:
+    """The refusal of an unconfirmed paid run that no question can approve: an
+    older client must confirm, and a 2026-07-28 client must be able to ask."""
+    if request.standard:
+        return _tool_error(
+            "live preflight requires explicit user approval; retry "
+            "with confirm_paid_run set to true after approval",
+            request.standard,
+        )
+    capabilities = request.params["_meta"].get(
+        "io.modelcontextprotocol/clientCapabilities", {}
+    )
+    if not isinstance(capabilities, dict) or "elicitation" not in capabilities:
+        raise ProtocolError(-32021, "missing required client capability: elicitation")
+    if _answer(request.params) is False:
+        _APPROVALS.pop(str(request.params.get("requestState")), None)
+        return _tool_error(
+            "the paid run was not approved; no model request was sent",
+            request.standard,
+        )
+    return None
+
+
+def _pending_question(
     params: dict[str, Any],
     config: dict[str, Any],
-    workspace: Path,
-    *,
-    standard: bool,
+    env_path: Path,
+    models: list[dict[str, Any]],
+    budget: dict[str, Any],
+) -> dict[str, Any] | None:
+    """The question to ask before anything is sent, or None once the user
+    accepted it for exactly this run."""
+    import hashlib
+
+    from . import runner
+
+    runner.require_text_models(models)
+    subject = [config, str(env_path), models, budget]
+    digest = hashlib.sha256(
+        json.dumps(subject, sort_keys=True, default=str).encode()
+    ).hexdigest()
+    if _answer(params) and _take_approval(params, digest):
+        return None
+    return _question(models, budget, digest)
+
+
+def _saved_run(
+    request: _Request,
+    config: dict[str, Any],
+    results: Path,
+    resolved: tuple[list[dict[str, Any]], list[dict[str, str]]],
+    today: date,
+) -> dict[str, Any]:
+    """Send the approved requests and answer with the saved result."""
+    from . import runner
+
+    workspace, standard = request.workspace, request.standard
+    try:
+        result, path = runner.paid_run(config, results, resolved=resolved, today=today)
+    except runner.SaveFailed as failed:
+        error = f"could not save the result: {failed}"
+        if failed.partial:
+            error += f"; finished requests are kept in {failed.partial}"
+        if failed.signum is not None:
+            print(f"paid run stopped; {error}", file=sys.stderr)
+            _EXIT_AFTER_REPLY.append(128 + failed.signum)
+        # A 2026-07-28 client's only text is this error: say what else is sent.
+        error += "; the result is in structuredContent"
+        return _tool_result(
+            {**failed.result, "error": _relative_text(error, workspace)},
+            error=True,
+            standard=standard,
+        )
+    except runner.RunStopped as stopped:
+        # A signal is stopping the server; what finished is already saved.
+        print(f"paid run stopped; saved {stopped.path}", file=sys.stderr)
+        raise SystemExit(128 + stopped.signum) from None
+    # `paid_run` returns no path only with `save=False`.
+    assert path is not None  # nosec B101
+    return _tool_result(
+        {**result, "result_path": path.relative_to(workspace).as_posix()},
+        standard=standard,
+        brief=_run_line(result),
+    )
+
+
+def _paid_run(
+    request: _Request, arguments: dict[str, Any], config: dict[str, Any]
 ) -> dict[str, Any]:
     """Run a live preflight once the user approved it, and save the result."""
     from . import catalog, runner
@@ -805,43 +910,19 @@ def _paid_run(
     from .providers import require_supported_providers
 
     confirmed = arguments.get("confirm_paid_run") is True
-    if not confirmed:
-        if standard:
-            return _tool_result(
-                {
-                    "error": (
-                        "live preflight requires explicit user approval; retry "
-                        "with confirm_paid_run set to true after approval"
-                    )
-                },
-                error=True,
-                standard=True,
-            )
-        capabilities = params["_meta"].get(
-            "io.modelcontextprotocol/clientCapabilities", {}
-        )
-        if not isinstance(capabilities, dict) or "elicitation" not in capabilities:
-            raise ProtocolError(
-                -32021, "missing required client capability: elicitation"
-            )
-        if _answer(params) is False:
-            _APPROVALS.pop(str(params.get("requestState")), None)
-            return _tool_result(
-                {"error": "the paid run was not approved; no model request was sent"},
-                error=True,
-                standard=standard,
-            )
+    if not confirmed and (refusal := _without_approval(request)) is not None:
+        return refusal
     require_supported_providers(config)
     # Models are sent only after an answer that named them; listing sends now.
     models_too = config.get("models", []) if confirmed else []
     if refused := _refused_routes([*config.get("discovery", []), *models_too]):
-        return _tool_result({"error": refused}, error=True, standard=standard)
+        return _tool_error(refused, request.standard)
     # What a run would refuse without a provider is refused before the question.
     runner.require_passing_contract(config)
     require_prompt_selection(config, config.get("profiles"))
-    results = _path("results", workspace)
+    results = _path("results", request.workspace)
     config_path = Path(config["_source_config_path"])
-    env_path = _env_path(arguments, config_path, workspace, config)
+    env_path = _env_path(arguments, config_path, request.workspace, config)
     with _env_file_keys(env_path):
         # Discovery is read once: the run sends to the models asked about.
         today = clock.today_utc()
@@ -851,44 +932,195 @@ def _paid_run(
             planning.config_with_profiles(config, None), models, today
         )
         if not confirmed:
-            runner.require_text_models(models)
-            import hashlib
+            question = _pending_question(
+                request.params, config, env_path, models, budget
+            )
+            if question is not None:
+                return question
+        return _saved_run(request, config, results, (models, notes), today)
 
-            subject = [config, str(env_path), models, budget]
-            digest = hashlib.sha256(
-                json.dumps(subject, sort_keys=True, default=str).encode()
-            ).hexdigest()
-            if not (_answer(params) and _take_approval(params, digest)):
-                return _question(models, budget, digest)
-        try:
-            result, path = runner.paid_run(
-                config, results, resolved=(models, notes), today=today
-            )
-        except runner.SaveFailed as failed:
-            error = f"could not save the result: {failed}"
-            if failed.partial:
-                error += f"; finished requests are kept in {failed.partial}"
-            if failed.signum is not None:
-                print(f"paid run stopped; {error}", file=sys.stderr)
-                _EXIT_AFTER_REPLY.append(128 + failed.signum)
-            # A 2026-07-28 client's only text is this error: say what else is sent.
-            error += "; the result is in structuredContent"
-            return _tool_result(
-                {**failed.result, "error": _relative_text(error, workspace)},
-                error=True,
-                standard=standard,
-            )
-        except runner.RunStopped as stopped:
-            # A signal is stopping the server; what finished is already saved.
-            print(f"paid run stopped; saved {stopped.path}", file=sys.stderr)
-            raise SystemExit(128 + stopped.signum) from None
-        # `paid_run` returns no path only with `save=False`.
-        assert path is not None  # nosec B101
-        return _tool_result(
-            {**result, "result_path": path.relative_to(workspace).as_posix()},
-            standard=standard,
-            brief=_run_line(result),
+
+def _tool_audit_source(request: _Request, arguments: dict[str, Any]) -> dict[str, Any]:
+    from . import reporting
+    from .scan.audit import audit_source
+
+    today = clock.today_utc()
+    audit = audit_source(
+        _path(arguments.get("path", "."), request.workspace),
+        today=today,
+        to=arguments.get("to"),
+    )
+    everything = arguments.get("all", False)
+    return _tool_result(
+        _bounded_audit(audit, everything=everything),
+        standard=request.standard,
+        summary=reporting.format_audit_source(audit, today=today).splitlines()[0],
+    )
+
+
+def _tool_validate_config(
+    request: _Request, arguments: dict[str, Any]
+) -> dict[str, Any]:
+    from . import catalog, doctor
+
+    config = _readonly_config(_path(arguments["config"], request.workspace))
+    models = catalog.resolve_models(config)
+    checks = [
+        {"ok": False, "model": str(model["model"]), "message": message}
+        for model in models
+        if (message := doctor.native_request_error(config, models, model))
+    ]
+    return _tool_result(
+        {
+            "ok": not checks,
+            "name": config.get("name"),
+            "models": len(config.get("models", [])),
+            "checks": checks,
+        },
+        standard=request.standard,
+        brief=f"Config is not valid: {len(checks)} refused; see checks."
+        if checks
+        else "Config is valid.",
+    )
+
+
+def _tool_dry_run_plan(request: _Request, arguments: dict[str, Any]) -> dict[str, Any]:
+    from . import plan as planning
+    from .config import require_prompt_selection
+
+    config = _readonly_config(_path(arguments["config"], request.workspace))
+    require_prompt_selection(config, config.get("profiles"))
+    today = clock.today_utc()
+    plan = planning.dry_run_plan(config, today=today, pricing_evidence=True)
+    output = planning.dry_run_output(plan, today)
+    return _tool_result(
+        {"ok": not plan["budget_limits"]["violations"], **output},
+        standard=request.standard,
+        brief=_plan_line(output),
+    )
+
+
+def _tool_migrate_plan(request: _Request, arguments: dict[str, Any]) -> dict[str, Any]:
+    from . import migrate
+
+    config_path = _path(arguments["config"], request.workspace)
+    _readonly_config(config_path)
+    today = clock.today_utc()
+    report = migrate.build_report(config_path, today, source=request.workspace)
+    _cap_migrate_calls(report)
+    return _tool_result(
+        report,
+        standard=request.standard,
+        summary=migrate.format_report(report, today=today).splitlines()[0],
+    )
+
+
+def _tool_draft_contract(
+    request: _Request, arguments: dict[str, Any]
+) -> dict[str, Any]:
+    from . import contract_draft
+
+    responses = arguments.get("responses")
+    report = contract_draft.build_report(
+        _path(arguments["path"], request.workspace),
+        arguments.get("target"),
+        _path(responses, request.workspace) if responses is not None else None,
+    )
+    report["next_commands"] = []
+    safe = _redact_text_only(report)
+    if leaked := _first_difference(report["config"], safe["config"]):
+        return _tool_error(
+            f"the draft holds a value that looks like a secret at {leaked}; "
+            "no draft is returned. Run the CLI draft-contract on the workspace instead",
+            request.standard,
         )
+    return _tool_result(
+        safe,
+        standard=request.standard,
+        summary=contract_draft.format_report(report).splitlines()[1],
+        redact_keys=False,
+    )
+
+
+def _tool_diff_baseline(request: _Request, arguments: dict[str, Any]) -> dict[str, Any]:
+    from . import compare as comparison
+
+    baseline = comparison.load_saved_result(
+        _path(arguments["baseline"], request.workspace), "baseline"
+    )
+    current = comparison.load_saved_result(
+        _path(arguments["current"], request.workspace), "current"
+    )
+    report = comparison.compare_results(baseline, current)
+    if not report["ok"]:
+        brief = "not ok; see models and warnings."
+    elif report["warnings"]:
+        brief = "ok, with warnings; see warnings."
+    else:
+        brief = "ok."
+    return _tool_result(report, standard=request.standard, brief=f"Comparison: {brief}")
+
+
+def _tool_verify(request: _Request, arguments: dict[str, Any]) -> dict[str, Any]:
+    from . import attestation, reporting
+
+    record_path = _path(arguments["record"], request.workspace)
+    report = attestation.verify_record(
+        attestation.load_record(record_path),
+        record_path,
+        clock.today_utc(),
+        arguments.get("max_age_days", attestation.DEFAULT_MAX_AGE_DAYS),
+        root=request.workspace,
+    )
+    summary = reporting.format_verify(report).splitlines()[0]
+    return _tool_result(report, standard=request.standard, summary=summary)
+
+
+def _tool_gate(request: _Request, arguments: dict[str, Any]) -> dict[str, Any]:
+    from . import attestation, reporting
+
+    workspace = request.workspace
+    selection = _gate_selection(arguments)
+    report = attestation.gate(
+        _path(arguments.get("config", "benchmark.json"), workspace),
+        [_path(item, workspace) for item in arguments["records"]],
+        clock.today_utc(),
+        arguments.get("max_age_days", attestation.DEFAULT_MAX_AGE_DAYS),
+        selection=selection,
+        root=workspace,
+        repository=arguments.get("repository"),
+        environ=os.environ,
+    )
+    summary = reporting.format_gate(report).splitlines()[0]
+    return _tool_result(report, standard=request.standard, summary=summary)
+
+
+def _tool_run_preflight(request: _Request, arguments: dict[str, Any]) -> dict[str, Any]:
+    from . import runner
+
+    config_path = _path(arguments["config"], request.workspace)
+    config = _config(config_path, run=True)
+    # A mock row with this adapter gets a real client, which sends.
+    if config.get("discovery") or any(
+        model.get("provider") != "mock" or model.get("adapter") == "openai_responses"
+        for model in config.get("models", [])
+    ):
+        return _paid_run(request, arguments, config)
+    result = runner.run_benchmark(config)
+    return _tool_result(result, standard=request.standard, brief=_run_line(result))
+
+
+_TOOLS: dict[str, Callable[[_Request, dict[str, Any]], dict[str, Any]]] = {
+    "audit_source": _tool_audit_source,
+    "validate_config": _tool_validate_config,
+    "dry_run_plan": _tool_dry_run_plan,
+    "migrate_plan": _tool_migrate_plan,
+    "draft_contract": _tool_draft_contract,
+    "diff_baseline": _tool_diff_baseline,
+    "verify": _tool_verify,
+    "gate": _tool_gate,
+    "run_preflight": _tool_run_preflight,
+}
 
 
 def _call(
@@ -899,159 +1131,95 @@ def _call(
     *,
     standard: bool,
 ) -> dict[str, Any]:
-    if name == "audit_source":
-        from . import reporting
-        from .scan.audit import audit_source
+    """Run the tool `name` with arguments `_arguments` accepted."""
+    return _TOOLS[name](_Request(params, workspace, standard), arguments)
 
-        today = clock.today_utc()
-        audit = audit_source(
-            _path(arguments.get("path", "."), workspace),
-            today=today,
-            to=arguments.get("to"),
-        )
-        everything = arguments.get("all", False)
-        return _tool_result(
-            _bounded_audit(audit, everything=everything),
-            standard=standard,
-            summary=reporting.format_audit_source(audit, today=today).splitlines()[0],
-        )
-    if name == "validate_config":
-        from . import catalog, doctor
 
-        config = _readonly_config(_path(arguments["config"], workspace))
-        models = catalog.resolve_models(config)
-        checks = [
-            {"ok": False, "model": str(model["model"]), "message": message}
-            for model in models
-            if (message := doctor.native_request_error(config, models, model))
-        ]
-        return _tool_result(
+def _server_description() -> dict[str, Any]:
+    """What `initialize` and `server/discover` both say about the server."""
+    return {
+        "capabilities": {"tools": {}, "resources": {}},
+        "serverInfo": {"name": "llm-preflight", "version": __version__},
+        "instructions": _INSTRUCTIONS,
+    }
+
+
+def _method_initialize(request: _Request) -> dict[str, Any]:
+    return {"protocolVersion": STANDARD_PROTOCOL_VERSION, **_server_description()}
+
+
+def _method_ping(request: _Request) -> dict[str, Any]:
+    return {}
+
+
+def _method_discover(request: _Request) -> dict[str, Any]:
+    return {
+        "resultType": "complete",
+        "supportedVersions": [PROTOCOL_VERSION],
+        **_server_description(),
+    }
+
+
+def _method_tools_list(request: _Request) -> dict[str, Any]:
+    return {"tools": mcp_schema.tools()}
+
+
+def _method_resources_list(request: _Request) -> dict[str, Any]:
+    return {"resources": _resources()}
+
+
+def _method_resources_read(request: _Request) -> dict[str, Any]:
+    if request.params.get("uri") != SAFE_WORKFLOW_URI:
+        raise ProtocolError(-32602, "unknown resource URI")
+    return {
+        "contents": [
             {
-                "ok": not checks,
-                "name": config.get("name"),
-                "models": len(config.get("models", [])),
-                "checks": checks,
-            },
-            standard=standard,
-            brief=f"Config is not valid: {len(checks)} refused; see checks."
-            if checks
-            else "Config is valid.",
-        )
-    if name == "dry_run_plan":
-        from . import plan as planning
-        from .config import require_prompt_selection
+                "uri": SAFE_WORKFLOW_URI,
+                "mimeType": "text/markdown",
+                "text": SAFE_WORKFLOW,
+            }
+        ]
+    }
 
-        config = _readonly_config(_path(arguments["config"], workspace))
-        require_prompt_selection(config, config.get("profiles"))
-        today = clock.today_utc()
-        plan = planning.dry_run_plan(config, today=today, pricing_evidence=True)
-        output = planning.dry_run_output(plan, today)
-        return _tool_result(
-            {"ok": not plan["budget_limits"]["violations"], **output},
-            standard=standard,
-            brief=_plan_line(output),
-        )
-    if name == "migrate_plan":
-        from . import migrate
 
-        config_path = _path(arguments["config"], workspace)
-        _readonly_config(config_path)
-        today = clock.today_utc()
-        report = migrate.build_report(config_path, today, source=workspace)
-        _cap_migrate_calls(report)
-        return _tool_result(
-            report,
-            standard=standard,
-            summary=migrate.format_report(report, today=today).splitlines()[0],
-        )
-    if name == "draft_contract":
-        from . import contract_draft
+def _method_tools_call(request: _Request) -> dict[str, Any]:
+    params, workspace = request.params, request.workspace
+    standard = request.standard
+    name = str(params.get("name", ""))
+    try:
+        arguments = _arguments(name, params.get("arguments", {}))
+        from . import model_data
 
-        responses = arguments.get("responses")
-        report = contract_draft.build_report(
-            _path(arguments["path"], workspace),
-            arguments.get("target"),
-            _path(responses, workspace) if responses is not None else None,
-        )
-        report["next_commands"] = []
-        safe = _redact_text_only(report)
-        leaked = _first_difference(report["config"], safe["config"])
-        if leaked:
-            return _tool_result(
-                {
-                    "error": f"the draft holds a value that looks like a secret at {leaked}; "
-                    "no draft is returned. Run the CLI draft-contract on the workspace instead"
-                },
-                error=True,
-                standard=standard,
-            )
-        return _tool_result(
-            safe,
-            standard=standard,
-            summary=contract_draft.format_report(report).splitlines()[1],
-            redact_keys=False,
-        )
-    if name == "diff_baseline":
-        from . import compare as comparison
+        with model_data.applied(_workspace_overlay(name, workspace)):
+            return _call(name, arguments, workspace, params, standard=standard)
+    except ProtocolError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - MCP tools must return errors
+        return _tool_error(_error_text(exc, workspace), standard)
 
-        baseline = comparison.load_saved_result(
-            _path(arguments["baseline"], workspace), "baseline"
-        )
-        current = comparison.load_saved_result(
-            _path(arguments["current"], workspace), "current"
-        )
-        report = comparison.compare_results(baseline, current)
-        if not report["ok"]:
-            brief = "not ok; see models and warnings."
-        elif report["warnings"]:
-            brief = "ok, with warnings; see warnings."
-        else:
-            brief = "ok."
-        return _tool_result(report, standard=standard, brief=f"Comparison: {brief}")
-    if name == "verify":
-        from . import attestation, reporting
 
-        record_path = _path(arguments["record"], workspace)
-        report = attestation.verify_record(
-            attestation.load_record(record_path),
-            record_path,
-            clock.today_utc(),
-            arguments.get("max_age_days", attestation.DEFAULT_MAX_AGE_DAYS),
-            root=workspace,
-        )
-        summary = reporting.format_verify(report).splitlines()[0]
-        return _tool_result(report, standard=standard, summary=summary)
-    if name == "gate":
-        from . import attestation, reporting
+_METHODS: dict[str, Callable[[_Request], dict[str, Any]]] = {
+    "initialize": _method_initialize,
+    "ping": _method_ping,
+    "server/discover": _method_discover,
+    "tools/list": _method_tools_list,
+    "resources/list": _method_resources_list,
+    "resources/read": _method_resources_read,
+    "tools/call": _method_tools_call,
+}
+# The methods whose 2026-07-28 result says how long a client may keep it.
+_CACHEABLE_METHODS = frozenset(
+    {"server/discover", "tools/list", "resources/list", "resources/read"}
+)
 
-        selection = _gate_selection(arguments)
-        report = attestation.gate(
-            _path(arguments.get("config", "benchmark.json"), workspace),
-            [_path(item, workspace) for item in arguments["records"]],
-            clock.today_utc(),
-            arguments.get("max_age_days", attestation.DEFAULT_MAX_AGE_DAYS),
-            selection=selection,
-            root=workspace,
-            repository=arguments.get("repository"),
-            environ=os.environ,
-        )
-        summary = reporting.format_gate(report).splitlines()[0]
-        return _tool_result(report, standard=standard, summary=summary)
-    if name == "run_preflight":
-        from . import runner
 
-        config_path = _path(arguments["config"], workspace)
-        config = _config(config_path, run=True)
-        # A mock row with this adapter gets a real client, which sends.
-        if config.get("discovery") or any(
-            model.get("provider") != "mock"
-            or model.get("adapter") == "openai_responses"
-            for model in config.get("models", [])
-        ):
-            return _paid_run(arguments, params, config, workspace, standard=standard)
-        result = runner.run_benchmark(config)
-        return _tool_result(result, standard=standard, brief=_run_line(result))
-    raise ValueError(f"unknown tool: {name}")
+def _error_reply(
+    request_id: Any, code: int, message: str, data: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    error: dict[str, Any] = {"code": code, "message": message}
+    if data is not None:
+        error["data"] = data
+    return {"jsonrpc": "2.0", "id": request_id, "error": error}
 
 
 def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None:
@@ -1060,11 +1228,7 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
     request_id = message["id"]
     method = message.get("method")
     if not isinstance(method, str):
-        return {
-            "jsonrpc": "2.0",
-            "id": request_id,
-            "error": {"code": -32600, "message": "method must be a string"},
-        }
+        return _error_reply(request_id, -32600, "method must be a string")
     try:
         params = message.get("params", {})
         if not isinstance(params, dict):
@@ -1076,99 +1240,26 @@ def _response(message: dict[str, Any], workspace: Path) -> dict[str, Any] | None
         )
         if not standard and method != "initialize":
             _meta(params)
-        result: dict[str, Any]
-        if method == "initialize":
-            result = {
-                "protocolVersion": STANDARD_PROTOCOL_VERSION,
-                "capabilities": {"tools": {}, "resources": {}},
-                "serverInfo": {"name": "llm-preflight", "version": __version__},
-                "instructions": _INSTRUCTIONS,
-            }
-        elif method == "ping":
-            result = {}
-        elif method == "server/discover":
-            result = {
-                "resultType": "complete",
-                "supportedVersions": [PROTOCOL_VERSION],
-                "capabilities": {"tools": {}, "resources": {}},
-                "serverInfo": {"name": "llm-preflight", "version": __version__},
-                "instructions": _INSTRUCTIONS,
-            }
-        elif method == "tools/list":
-            result = {"tools": mcp_schema.tools()}
-            if not standard:
-                result["resultType"] = "complete"
-        elif method == "resources/list":
-            result = {"resources": _resources()}
-        elif method == "resources/read":
-            if params.get("uri") != SAFE_WORKFLOW_URI:
-                raise ProtocolError(-32602, "unknown resource URI")
-            result = {
-                "contents": [
-                    {
-                        "uri": SAFE_WORKFLOW_URI,
-                        "mimeType": "text/markdown",
-                        "text": SAFE_WORKFLOW,
-                    }
-                ]
-            }
-        elif method == "tools/call":
-            name = str(params.get("name", ""))
-            try:
-                arguments = _arguments(name, params.get("arguments", {}))
-                from . import model_data
-
-                with model_data.applied(_workspace_overlay(name, workspace)):
-                    result = _call(
-                        name, arguments, workspace, params, standard=standard
-                    )
-            except ProtocolError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - MCP tools must return errors
-                result = _tool_result(
-                    {"error": _error_text(exc, workspace)},
-                    error=True,
-                    standard=standard,
-                )
-        else:
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "error": {"code": -32601, "message": "method not found"},
-            }
-        if not standard and method in {
-            "server/discover",
-            "tools/list",
-            "resources/list",
-            "resources/read",
-        }:
+        handler = _METHODS.get(method)
+        if handler is None:
+            return _error_reply(request_id, -32601, "method not found")
+        result = handler(_Request(params, workspace, standard))
+        if not standard and method in _CACHEABLE_METHODS:
             result.update(resultType="complete", ttlMs=0, cacheScope="private")
         return {"jsonrpc": "2.0", "id": request_id, "result": result}
     except ProtocolError as exc:
-        error: dict[str, Any] = {
-            "code": exc.code,
-            "message": _relative_text(str(exc), workspace),
-        }
-        if exc.data is not None:
-            error["data"] = exc.data
-        return {"jsonrpc": "2.0", "id": request_id, "error": error}
+        return _error_reply(
+            request_id, exc.code, _relative_text(str(exc), workspace), exc.data
+        )
     except Exception as exc:  # noqa: BLE001 - a request must not kill stdio
-        return {
-            "jsonrpc": "2.0",
-            "id": request_id,
-            "error": {
-                "code": -32602,
-                "message": redact_secrets(_relative_text(str(exc), workspace)),
-            },
-        }
+        return _error_reply(
+            request_id, -32602, redact_secrets(_relative_text(str(exc), workspace))
+        )
 
 
 def _print_error(code: int, message: str) -> None:
-    error = {"code": code, "message": redact_secrets(message)}
-    print(
-        json.dumps({"jsonrpc": "2.0", "id": None, "error": error}),
-        flush=True,
-    )
+    reply = _error_reply(None, code, redact_secrets(message))
+    print(json.dumps(reply), flush=True)
 
 
 class _Parser(argparse.ArgumentParser):

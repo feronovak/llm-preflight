@@ -50,7 +50,7 @@ from .pricing import (
 from .providers import bedrock_region, require_supported_providers
 from .redaction import mask_base_url, without_credentials
 from .retirements import output_fields, retirement_report, unique_next_commands
-from .runner import profile_request_breakdown
+from .runner import profile_request_breakdown, profile_requests
 
 
 def _selected_test_names(
@@ -263,21 +263,11 @@ def budget_work(
             keep_mistral_top_p=keep_top_p,
         )
         work.extend([(profile["cases"][0]["prompt"], options)] * warmups)
-        if "concurrency_levels" in profile:
-            for level in profile["concurrency_levels"]:
-                work.extend(
-                    (
-                        profile["cases"][index % len(profile["cases"])]["prompt"],
-                        options,
-                    )
-                    for index in range(max(suite_repetitions, level))
-                )
-        else:
-            work.extend(
-                (case["prompt"], options)
-                for case in profile["cases"]
-                for _ in range(suite_repetitions)
-            )
+        work.extend(
+            (case["prompt"], options)
+            for _level, cases in profile_requests(profile, suite_repetitions)
+            for case in cases
+        )
     return work
 
 

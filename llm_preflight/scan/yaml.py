@@ -985,10 +985,11 @@ def _opens_block(code: str) -> bool:
 # and the `:` of an explicit value, then a key or not, then the block mark.
 _DECORATIONS = r"(?:[&!][^\s\[\]{},]*[ \t]+)*"
 _BLOCK_OPENING = re.compile(
-    r"(?P<document>---[ \t]+)?(?P<lead>[ \t]*(?:[-?:][ \t]+)*)"
-    rf"(?P<key>{_DECORATIONS}(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*'"
-    # A plain key ends at its first colon before a blank.
-    r"|(?![-?:](?:\s|$))[^\s\"'\[\]{}&!|>][^:]*(?::(?!\s)[^:]*)*)[ \t]*:[ \t]+)?"
+    r"(?P<document>---(?=[ \t]))?(?P<lead>[ \t]*(?:[-?:][ \t]+)*)"
+    rf"(?P<key>{_DECORATIONS}(?:(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*')[ \t]*"
+    # A plain key ends at its first colon before a blank, and takes the
+    # blanks before it itself.
+    r"|(?![-?:](?:\s|$))[^\s\"'\[\]{}&!|>][^:]*(?::(?!\s)[^:]*)*):[ \t]+)?"
     rf"{_DECORATIONS}[|>][-+0-9]*"
 )
 

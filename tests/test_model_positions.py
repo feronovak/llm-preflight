@@ -4151,3 +4151,27 @@ def test_a_block_beside_a_block_of_an_unsure_column_is_read(tmp_path, text):
     line = len(text.splitlines())
 
     assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+@pytest.mark.parametrize(
+    ("head", "tail"),
+    [("a", ": b: |"), ("a", ": b - |")],
+    ids=["second-colon", "before-a-marker"],
+)
+def test_blanks_on_a_line_that_is_no_block_opening_take_linear_time(
+    tmp_path, assert_linear_time, head, tail
+):
+    # With no model ID in the file, the reader does not run.
+    assert_linear_time(
+        lambda text: audit_source_text(tmp_path / "c.yaml", text, today=TODAY),
+        lambda size: head + " " * size + tail + "\n  text\nmodel: codestral-2405\n",
+        16_000,
+    )
+
+
+def test_blanks_after_a_document_mark_take_linear_time(tmp_path, assert_linear_time):
+    assert_linear_time(
+        lambda text: audit_source_text(tmp_path / "c.yaml", text, today=TODAY),
+        lambda size: "---" + " " * size + "a: b - |\n  text\nmodel: codestral-2405\n",
+        1_600,
+    )

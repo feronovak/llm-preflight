@@ -4335,9 +4335,7 @@ _PRESET_REFUSAL = "names an OpenRouter preset, which can set another model"
     ],
 )
 @pytest.mark.parametrize("surface", ["wire", "budget", "doctor"])
-def test_openrouter_preset_model_id_is_refused(
-    monkeypatch, model_id, route, surface
-):
+def test_openrouter_preset_model_id_is_refused(monkeypatch, model_id, route, surface):
     from llm_preflight.doctor import doctor_report
     from llm_preflight.plan import check_budget
 

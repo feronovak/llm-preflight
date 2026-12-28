@@ -167,6 +167,9 @@ def _costs(samples: list[dict[str, Any]], model: dict[str, Any]) -> dict[str, An
         "unpriced_tier_requests": sum(
             bool(sample.get("unpriced_tier")) for sample in samples
         ),
+        "unpriced_hosted_tool_requests": sum(
+            bool(sample.get("unpriced_hosted_tool")) for sample in samples
+        ),
         "unpriced_cache_lifetime_requests": sum(
             bool(sample.get("unpriced_cache_lifetime")) for sample in samples
         ),

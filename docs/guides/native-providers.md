@@ -217,6 +217,12 @@ route, which must be `https` and end `/openai/v1`, for example
   until you supply your own rates. `MAI-Code-2` and `MAI-Code-2-Flash` are not
   on Microsoft's pages and have no row. A `foundry:gpt-*` model does not
   reuse OpenAI prices, retirement rows or GPT-6 checks.
+- Microsoft's
+  [prompt caching page](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching)
+  says cache writes can incur charges from GPT-5.6 (read 2026-12-28). For such a
+  deployment, include `cache_write_input_cost_per_million` in your own price, or
+  set `prompt_cache_options.mode` to `"explicit"`, which Microsoft documents for
+  Standard pay-as-you-go.
 - A bundled Foundry price applies only on an Azure host
   (`https://<name>.services.ai.azure.com/.../openai/v1` or
   `https://<name>.openai.azure.com/openai/v1`) and only when `deployment_type`
@@ -268,10 +274,38 @@ and no model listing, so the model ID is entered explicitly.
   caching — Yes", and AWS's
   [prompt caching page](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)
   says no cache controls are required and that written tokens are billed at the
-  cache-write rate (both read 2026-12-28). So a models data file (overlay) row
-  with no `cache_write_input_cost_per_million` has an unknown cost, and a run with
-  a cost limit is refused. Unconfirmed: no sentence about Ergo itself states the
-  charge, and AWS documents no way to turn the caching off.
+  cache-write rate (both read 2026-12-28). So when a reply reports no write
+  count, a bundled or overlay price charges its uncached input at the write rate,
+  or at the input rate where that is higher; the figure can then be too high.
+  Cached tokens keep the read rate, a reported count (0 included) is used as it
+  is, and your own price is used as you wrote it. A models data file (overlay) row
+  with no `cache_write_input_cost_per_million` has an unknown cost: a run with a
+  cost limit is refused, and without one a reply with uncached input and no write
+  count ends the run `inconclusive`. Unconfirmed: no sentence about Ergo itself
+  states the charge, and AWS names no write-count field or off switch for Ergo on
+  Chat Completions. The caching page states a minimum of 1,024 tokens for explicit
+  cache checkpoints and none for implicit caching, so for a short prompt the write
+  rate may be too high (read 2026-12-28).
+- OpenAI GPT-5.6 and later (`openai.` IDs, with any profile prefix) also write
+  without being asked: AWS's
+  [prompt caching page](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)
+  says `implicit` caching is their default and bills written tokens at 1.25 times
+  the uncached input rate (read 2026-12-28). So an overlay row with no
+  `cache_write_input_cost_per_million` has an unknown cost, and a run with a cost
+  limit is refused. To keep a known cost, state the rate. For the models below
+  you can instead set
+  `request.provider_options.prompt_cache_options.mode` to `"explicit"` with no
+  breakpoint, because their AWS model cards list explicit caching on Chat
+  Completions, the only route used (read 2026-12-28): `gpt-6-astra`,
+  `gpt-6-cyber`, `gpt-6-luna`, `gpt-6-sol`, `gpt-6.1-sol`, `gpt-6.2-astra`,
+  `gpt-6.2-cyber`, `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-daybreak-blue-6-luna`
+  and `gpt-daybreak-blue-6-sol`.
+- For every other GPT-5.6 or later model the setting does not make the cost
+  known. That includes a model not listed here, and `gpt-5.6-cyber`,
+  `gpt-5.6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-6.1-terra` and
+  `gpt-daybreak-blue-5.6-sol`, whose cards call explicit caching "Responses API
+  only". The caching page lists breakpoints on Chat Completions for GPT-5.6 Sol,
+  Terra and Luna, against their cards. No live request has settled it.
 - Bedrock has its own retirement rows (see [retirements](retirements.md)). The
   verdict reads the Region of `base_url`; a Region the AWS page does not list is
   `unknown`.

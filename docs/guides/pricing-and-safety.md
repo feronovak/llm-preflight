@@ -376,6 +376,10 @@ stated count and is priced as usual. To turn writes off, set
 `prompt_cache_options.mode` to `"explicit"` with no breakpoint, where the route
 takes it (see above and below). Your own price is used as written.
 
+The OpenRouter aliases `~openai/gpt-astra-latest`, `~openai/gpt-sol-latest`,
+`~openai/gpt-terra-latest` and `~openai/gpt-luna-latest` count as GPT-5.6 or
+later.
+
 An OpenRouter price read from its catalog follows the same rule. One case
 differs: where the listing was read at every prompt size and states no write
 rate, the reply is priced at the input rate. A price saved by an earlier version

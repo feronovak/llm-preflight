@@ -491,6 +491,47 @@ def test_dry_run_plan_refuses_a_provider_options_output_limit(tmp_path):
     assert "request.max_output_tokens" in json.dumps(result)
 
 
+@pytest.mark.parametrize(
+    "name,arguments",
+    [
+        ("validate_config", {}),
+        ("dry_run_plan", {}),
+        ("run_preflight", {"confirm_paid_run": True}),
+    ],
+)
+def test_preset_model_id_is_refused_over_mcp(monkeypatch, tmp_path, name, arguments):
+    model = {"provider": "openrouter", "model": "vendor/model@preset/x"}
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps({"prompt": "hi", "models": [model]})
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    sent = []
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda *args, **kwargs: sent.append(args),
+    )
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": name,
+                "arguments": {"config": "benchmark.json", **arguments},
+            },
+        },
+        tmp_path,
+    )["result"]
+
+    assert "names an OpenRouter preset" in json.dumps(result)
+    if name == "validate_config":
+        assert result["structuredContent"]["ok"] is False
+    else:
+        assert result["isError"] is True
+    assert sent == []
+
+
 def test_dry_run_plan_refuses_several_completions(tmp_path):
     (tmp_path / "benchmark.json").write_text(
         json.dumps(

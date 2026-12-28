@@ -87,9 +87,10 @@ are refused before any request: `model`, `messages`, `prompt` and `fallbacks`
 `anthropic`, `models` (fallback models) and `preset` (which can set a model or
 system prompt) on `openrouter` or a `base_url` on `openrouter.ai` or one of its
 subdomains, and `contents`, `systemInstruction` and
-`system_instruction` on `gemini`. Set the model in
-`models`, the prompt in `prompt` or your tests, and the system prompt in
-`request.system_prompt`.
+`system_instruction` on `gemini`. On those OpenRouter routes a model ID with
+`@preset/`, in any letter case, is refused too, because it names the same kind of
+preset. Set the model in `models`, the prompt in `prompt` or your tests, and the
+system prompt in `request.system_prompt`.
 
 A request asks for one completion. `n` and `best_of` in `provider_options`, and
 `generationConfig.candidateCount` on `gemini`, are refused before any request
@@ -452,8 +453,7 @@ for named endpoints also needs `provider.only` or `allow_fallbacks: false`. The
 On an OpenRouter model, a request that asks for no tier is sent with
 `service_tier: "default"`, a `service_tier` other than `default` leaves the cost
 unknown, and so does a tier endpoint such as `fireworks/fast` in
-`provider.order` or `provider.only`. A model ID with `@preset/` has an unknown
-cost whatever its price says. See [OpenRouter
+`provider.order` or `provider.only`. See [OpenRouter
 tiers](../guides/pricing-and-safety.md#openrouter-tiers) and [pricing and
 safety](../guides/pricing-and-safety.md).
 

@@ -632,9 +632,6 @@ def _adds_default_tier(model: dict[str, Any], options: dict[str, Any]) -> bool:
 
 def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
     """The settings that ask for a tier the model's price was not read for."""
-    # An OpenRouter preset's `provider` settings, unseen here, can pick a tier.
-    if has_openrouter_preset(model):
-        return ["the @preset/ model ID"]
     sent = sent_provider_options(model, options)
     # An owner names the tier their own price was read for.
     priced = (model.get("pricing_metadata") or {}).get("service_tier")
@@ -701,6 +698,13 @@ def _reject_prompt_override(
     model: dict[str, Any], provider_options: dict[str, Any]
 ) -> None:
     """Refuse a model or prompt other than the one planned and priced."""
+    # An OpenRouter preset is stored there, so no plan or fingerprint sees it.
+    if has_openrouter_preset(model):
+        raise ValueError(
+            f"model ID {model.get('model')!r} names an OpenRouter preset, which can "
+            "set another model or a system prompt; use the ID without @preset/ "
+            "and put the settings in the config"
+        )
     shape = (
         "openai_responses"
         if model.get("adapter") == "openai_responses"

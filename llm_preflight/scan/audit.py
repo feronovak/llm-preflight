@@ -33,6 +33,7 @@ from .changes import changed_outside, read_again
 from .files import display_path, project_files
 from .formats import scan_positions
 from .positions import Position, bundled_ids
+from .python import SourceFile
 
 _RETIREMENT_FINDINGS = {"retired", "retiring", "stale", "alias_unmapped"}
 _CONFIDENCE = "limited_static_pricing_and_retirement"
@@ -97,7 +98,10 @@ def audit_source(
 
 @contextmanager
 def _collector_paused() -> Iterator[None]:
-    """A scan makes millions of nodes and no cycles: collecting is wasted CPU."""
+    """A scan makes millions of nodes and no cycles: collecting is wasted CPU.
+
+    Without the pause the scan of litellm @ 295a1f19 is 10% slower.
+    """
     enabled = gc.isenabled()
     gc.disable()
     try:
@@ -123,6 +127,7 @@ def scan_source(
     unresolved: list[dict[str, Any]] = []
     python: list[tuple[str, Path, list[Call]]] = []  # path shown, file, calls
     imported: set[str] = set()  # the providers whose SDK a file imports
+    listed = bundled_ids() | _overlay_ids()
     unreadable = 0
     unparsed = 0
     for file_path in files:
@@ -139,14 +144,15 @@ def scan_source(
         shown = display_path(
             file_path.relative_to(root) if root.is_dir() else file_path
         )
-        found, built = _scan_text(text, file_path.suffix, shown, current)
+        source = SourceFile(text)
+        found, built = _scan_text(source, file_path.suffix, shown, current, listed)
         references.extend(found)
         unresolved.extend(built)
         if python_file:
-            made = read_calls(text, shown)
+            made = read_calls(source, shown)
             unparsed += made is None
             python.append((shown, file_path, made or []))
-            imported |= imported_providers(text, imported)
+            imported |= imported_providers(source, imported)
     calls = with_evidence(_calls_as_changed(python, root.name), references, imported)
     scanned = len(files) - unreadable
     unreadable += unlisted  # a folder that cannot be listed may hold anything
@@ -167,7 +173,7 @@ def scan_source(
             calls,
             references,
             current,
-            bundled_ids() | _overlay_ids(),
+            listed,
             unparsed,
             routes,
             chosen,
@@ -188,7 +194,9 @@ def _calls_as_changed(
     found: list[Call] = []
     for path, file, made in python:
         text = read_again(file) if path in changed else None
-        again = None if text is None else read_calls(text, path, changed[path])
+        again = None
+        if text is not None:
+            again = read_calls(SourceFile(text), path, changed[path])
         # A file gone or broken since its first read keeps what that one found.
         found += made if again is None else again
     return found
@@ -199,7 +207,11 @@ def audit_source_text(
 ) -> dict[str, Any]:
     """Find literal model IDs in supplied source text without writing it to disk."""
     references, unresolved = _scan_text(
-        text, path.suffix, display_path(path), today or clock.today_utc()
+        SourceFile(text),
+        path.suffix,
+        display_path(path),
+        today or clock.today_utc(),
+        bundled_ids() | _overlay_ids(),
     )
     return {
         "root": display_path(path),
@@ -328,17 +340,21 @@ def _reference(
 
 
 def _scan_text(
-    text: str, suffix: str, display_path: str, today: date
+    source: SourceFile,
+    suffix: str,
+    display_path: str,
+    today: date,
+    listed: frozenset[str],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The references of one file, and the models it names that are not literal."""
     found: dict[tuple[int, str], tuple[Position, bool]] = {}
     unresolved = []
-    for position in scan_positions(text, suffix):
+    for position in scan_positions(source, suffix):
         if position.kind == "reference":
             # A model ID found twice on one line is one reference, and an
             # undated use of it counts over a dated one.
             key = (position.line, position.value)
-            dated = VERTEX_DATE.match(text, position.end) is not None
+            dated = VERTEX_DATE.match(source.text, position.end) is not None
             if key not in found or found[key][1] > dated:
                 found[key] = (position, dated)
         else:
@@ -349,7 +365,6 @@ def _scan_text(
                     "kind": position.kind,
                 }
             )
-    listed = bundled_ids() | _overlay_ids()
     judged: dict[tuple[str, bool, bool], dict[str, Any]] = {}
     references = []
     for item, dated in found.values():

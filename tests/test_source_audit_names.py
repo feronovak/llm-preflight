@@ -4,6 +4,7 @@ import contextlib
 import json
 import subprocess
 import sys
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -356,15 +357,29 @@ def test_the_bundled_id_set_is_built_once(tmp_path):
     assert positions.bundled_ids.cache_info().misses == 1
 
 
-def test_a_python_file_is_walked_once_for_models_and_calls(tmp_path):
+def test_a_python_file_is_parsed_once_per_scan(tmp_path, monkeypatch):
     source = 'import anthropic\nclient.messages.create(model="claude-zz-1")\n'
     (tmp_path / "a.py").write_text(source)
-    python.relevant_nodes.cache_clear()
+    counts = Counter()
 
-    audit = audit_source(tmp_path, today=TODAY)
+    def counted(name):
+        real = getattr(python, name)
+
+        def run(*arguments):
+            counts[name] += 1
+            return real(*arguments)
+
+        monkeypatch.setattr(python, name, run)
+
+    counted("parse_source")
+    counted("relevant_nodes")
+
+    # Twice: nothing read from a file is kept for the next scan.
+    for _ in range(2):
+        audit = audit_source(tmp_path, today=TODAY)
 
     assert [call["line"] for call in audit["call_sites"]] == [2]
-    assert python.relevant_nodes.cache_info().misses == 1
+    assert counts == {"parse_source": 2, "relevant_nodes": 2}
 
 
 @pytest.mark.parametrize(

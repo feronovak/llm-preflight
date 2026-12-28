@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -528,89 +529,162 @@ def _leaving(provider: str, model: str, today: date) -> str:
     return f"{_LEAVING}{verdict['status']}, {dated}"
 
 
-def _site(
-    call: Call,
-    today: date,
-    named: dict[str, set[str]],
-    listed: frozenset[str],
-    routes: frozenset[str],
-    chosen: Chosen | None,
-) -> dict[str, Any]:
-    model = call.literal("model")
-    model_unread = model is None or call.changed("model")
-    targets, reason = _targets(call, model, today, named, chosen)
-    is_chosen = reason == _CHOSEN
-    leaving = _leaving(call.provider, targets[0], today) if is_chosen else ""
-    reason += leaving
-    findings: dict[tuple[str, str], dict[str, Any]] = {}
-    # With no model here or in the scan, only what every listed model shows holds.
-    shared_only = model is None and not is_chosen and not named.get(call.provider)
-    shared: set[tuple[str, str]] | None = None
+@dataclass(frozen=True)
+class _Context:
+    """What every call of one audit is judged with, and what may be printed."""
+
+    today: date
+    named: dict[str, set[str]]  # the models the scan names, by provider
+    listed: frozenset[str]  # the IDs that may be printed, case-folded
+    routes: frozenset[str]  # the words that may stand before one
+    chosen: Chosen | None
+
+    def printable(self, provider: str, model: str | None) -> str | None:
+        """Only a model the tables or the overlay know is ever printed, with
+        nothing but known route words before it."""
+        if model is None:
+            return None
+        *route, name = model.split("/")
+        if not all(word.casefold() in self.routes for word in route):
+            return None
+        if name.casefold() in self.listed:
+            return model
+        status = retirement_verdict(provider, model, self.today)["status"]
+        return None if status == "unknown" else model
+
+
+_Findings = dict[tuple[str, str], dict[str, Any]]  # by rule and field
+
+
+@dataclass
+class _Judged:
+    """What judging a call against its targets gives."""
+
+    findings: _Findings
+    unread: set[str]
+    old_rows: list[str]  # review dates
+    no_row: str | None = None  # the reason, when a target has no behaviour row
+
+
+def _unread(call: Call, model_unread: bool, targets: list[str]) -> set[str]:
+    """What of a call is unread before any rule is tried."""
     unread = set(call.unread_fields)
     unread |= {_KWARGS} if call.unread else set()
-    unread |= {"model"} if model_unread or not targets else set()
+    return unread | ({"model"} if model_unread or not targets else set())
+
+
+def _keep_certain(
+    findings: _Findings, found: list[dict[str, Any]], call: Call, uncertain: bool
+) -> None:
+    """Add what one target shows, keeping the certain one of two."""
+    for item in found:
+        if uncertain or _may_be_lifted(call, item["field"]):
+            item["effect"] = "may_break"
+        key = (item["rule"], item["field"])
+        kept = findings.setdefault(key, item)
+        if item["effect"] == "breaks" != kept["effect"]:
+            findings[key] = item
+
+
+def _judge(
+    call: Call,
+    model: str | None,
+    targets: list[str],
+    is_chosen: bool,
+    context: _Context,
+) -> _Judged:
+    """Test the call against the behaviour row of each target."""
+    model_unread = model is None or call.changed("model")
+    judged = _Judged({}, _unread(call, model_unread, targets), [])
+    # With no model here or in the scan, only what every listed model shows holds.
+    shared_only = (
+        model is None and not is_chosen and not context.named.get(call.provider)
+    )
+    shared: set[tuple[str, str]] | None = None
     # An `extra_body` not read in full can replace any argument written out.
     # Unreadable arguments may hold one, unless the call writes its own.
     hidden_body = call.unread and not call.body_read
     uncertain = model_unread or hidden_body or bool(call.unread_fields)
-    old_rows: list[str] = []  # review dates
     for target in targets:
-        row = _row(call.provider, target, today)
+        row = _row(call.provider, target, context.today)
         if row is None:
-            unread.add("model")
-            shown = _printable(call.provider, target, today, listed, routes)
-            reason = f"no behaviour row for {shown or 'this model'}"
+            judged.unread.add("model")
+            shown = context.printable(call.provider, target)
+            judged.no_row = f"no behaviour row for {shown or 'this model'}"
             continue
         reviewed = row[0]["as_of"]
-        if is_old_row(reviewed, today):
-            old_rows.append(reviewed)
+        if is_old_row(reviewed, context.today):
+            judged.old_rows.append(reviewed)
         found, missed = _findings(call, *row)
-        unread |= missed
+        judged.unread |= missed
         if model is not None and not model_unread:
-            added, missed = _turned_on(call, model, target, today)
+            added, missed = _turned_on(call, model, target, context.today)
             found += added
-            unread |= missed
+            judged.unread |= missed
         keys = {(item["rule"], item["field"]) for item in found}
         shared = keys if shared is None else shared & keys
-        for item in found:
-            if uncertain or _may_be_lifted(call, item["field"]):
-                item["effect"] = "may_break"
-            key = (item["rule"], item["field"])
-            kept = findings.setdefault(key, item)
-            if item["effect"] == "breaks" != kept["effect"]:  # the certain one
-                findings[key] = item
+        _keep_certain(judged.findings, found, call, uncertain)
     if shared_only:
-        findings = {k: v for k, v in findings.items() if k in (shared or ())}
-    if call.first:  # judged whole: it may have named another model
-        alone = _site(call.first, today, named, listed, routes, chosen)
-        _add_no_break(findings.values(), alone["findings"])
-    if old_rows:  # an old row may miss a break, so it never clears a call
-        unread.add(_BEHAVIOUR_DATA)
-        reason += f"{_REVIEWED}{min(old_rows)}"
-    target_model = None
-    if targets and (model is not None or is_chosen):
-        target_model = targets[0]
+        judged.findings = {
+            k: v for k, v in judged.findings.items() if k in (shared or ())
+        }
+    return judged
+
+
+def _target_model(
+    call: Call,
+    model: str | None,
+    targets: list[str],
+    is_chosen: bool,
+    context: _Context,
+) -> str | None:
+    """The ID the report offers as the call's new one, before it is printed."""
+    if not targets or (model is None and not is_chosen):
+        return None
     # A chosen target may spell the call's own model another way: no new ID then.
     if (
         is_chosen
         and model is not None
-        and model_key(call.provider, model, today)
-        == model_key(call.provider, targets[0], today)
-        and _printable(call.provider, model, today, listed, routes)
+        and model_key(call.provider, model, context.today)
+        == model_key(call.provider, targets[0], context.today)
+        and context.printable(call.provider, model)
     ):
-        target_model = model
+        return model
+    return targets[0]
+
+
+def _result(findings: _Findings, unsure: bool, swapped: bool) -> str:
     if any(item["effect"] == "breaks" for item in findings.values()):
-        result = "still_breaks"
-    elif findings or unread or leaving:
-        result = "needs_review"
-    else:
-        result = "swap_only" if target_model != model else "ok"
+        return "still_breaks"
+    if findings or unsure:
+        return "needs_review"
+    return "swap_only" if swapped else "ok"
+
+
+def _site(call: Call, context: _Context) -> dict[str, Any]:
+    model = call.literal("model")
+    targets, reason = _targets(
+        call, model, context.today, context.named, context.chosen
+    )
+    is_chosen = reason == _CHOSEN
+    leaving = _leaving(call.provider, targets[0], context.today) if is_chosen else ""
+    reason += leaving
+    judged = _judge(call, model, targets, is_chosen, context)
+    findings, unread = judged.findings, judged.unread
+    reason = judged.no_row or reason
+    if call.first:  # judged whole: it may have named another model
+        _add_no_break(findings.values(), _site(call.first, context)["findings"])
+    if judged.old_rows:  # an old row may miss a break, so it never clears a call
+        unread.add(_BEHAVIOUR_DATA)
+        reason += f"{_REVIEWED}{min(judged.old_rows)}"
+    target_model = _target_model(call, model, targets, is_chosen, context)
+    result = _result(findings, bool(unread or leaving), target_model != model)
     return {
         "path": call.path,
         "line": call.line,
         "provider": call.provider,
-        "model": _printable(call.provider, model, today, listed, routes),
-        "target_model": _printable(call.provider, target_model, today, listed, routes),
+        "model": context.printable(call.provider, model),
+        "target_model": context.printable(call.provider, target_model),
         "target_reason": reason,
         "result": result,
         "findings": list(findings.values()),
@@ -618,36 +692,16 @@ def _site(
     }
 
 
-def _compared(call: Call, *judged_by: Any) -> dict[str, Any]:
+def _compared(call: Call, context: _Context) -> dict[str, Any]:
     """One call site. `bundled` holds what the bundle alone says of a call that
     then still breaks and that a models data file cleared."""
-    site = _site(call, *judged_by)
+    site = _site(call, context)
     if active() and site["result"] != "still_breaks":
         with applied(None):
-            bundled = _site(call, *judged_by)
+            bundled = _site(call, context)
         if bundled["result"] == "still_breaks":
             site["bundled"] = {key: bundled[key] for key in _JUDGED}
     return site
-
-
-def _printable(
-    provider: str,
-    model: str | None,
-    today: date,
-    listed: frozenset[str],
-    routes: frozenset[str],
-) -> str | None:
-    """Only a model the tables or the overlay know is ever printed, with nothing
-    but known route words before it."""
-    if model is None:
-        return None
-    *route, name = model.split("/")
-    if not all(word.casefold() in routes for word in route):
-        return None
-    if name.casefold() in listed:
-        return model
-    status = retirement_verdict(provider, model, today)["status"]
-    return None if status == "unknown" else model
 
 
 def named_models(references: list[dict[str, Any]], today: date) -> dict[str, set[str]]:
@@ -686,7 +740,8 @@ def judge(
     overlay = active()
     if overlay:
         listed |= {model.casefold() for _, model in overlay.behaviours}
-    sites = [_compared(call, today, named, listed, routes, chosen) for call in calls]
+    context = _Context(today, named, listed, routes, chosen)
+    sites = [_compared(call, context) for call in calls]
     results = [site["result"] for site in sites]
     return {
         "call_sites": sites,
@@ -806,8 +861,8 @@ def leaving_target_lines(sites: list[dict[str, Any]]) -> list[str]:
     calls: dict[str, list[str]] = {}  # status and date to target of each call
     for site in sites:
         reason = site["target_reason"].partition(_REVIEWED)[0]
-        chosen, marker, status = reason.partition(_LEAVING)
-        if marker and chosen == _CHOSEN:
+        _, marker, status = reason.partition(_LEAVING)
+        if marker:  # only a chosen target's reason has one
             calls.setdefault(status, []).append(site["target_model"])
     return [
         f"Target {targets[0]} is {status}: {len(targets)} "
@@ -842,7 +897,7 @@ def text_lines(site: dict[str, Any]) -> list[str]:
 
 def _judged_line(site: dict[str, Any]) -> str:
     """What a call was judged against, and why."""
-    reason, marker, reviewed = site["target_reason"].partition(_REVIEWED)
+    reason, marker, reviewed = str(site["target_reason"]).partition(_REVIEWED)
     return _judged_against(reason, site["target_model"]) + marker + reviewed
 
 

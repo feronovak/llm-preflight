@@ -13,7 +13,6 @@ from typing import Any
 from . import clock, constants, model_data, redaction
 from . import decision as decisions
 from .call_sites import (
-    Call,
     leaving_target_lines,
     named_models,
     old_data_line,
@@ -40,6 +39,7 @@ from .retirements import (
     oldest_row_age,
     selected_snapshot,
 )
+from .scan.calls import Call
 
 _SCHEMA_VERSION = 1
 _SOURCE_LABELS = {

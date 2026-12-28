@@ -860,6 +860,12 @@ def _block_value(text: str, end: int, column: int, key: str) -> Iterator[Hit]:
         yield from _yaml_value(text, first.start(2), first[2].rstrip(), key, _ONE_LINE)
 
 
+def _drop_decorations(words: list[str]) -> None:
+    """Drop the anchors and tags that end `words`."""
+    while words and words[-1].startswith(("&", "!")):
+        words.pop()
+
+
 def _opens_block(code: str) -> bool:
     """Whether the line ends where a block string opens."""
     if "|" not in code and ">" not in code:
@@ -867,8 +873,7 @@ def _opens_block(code: str) -> bool:
     words = code.split()
     if not words or not _BLOCK_MARK.fullmatch(words.pop()):
         return False
-    while words and words[-1].startswith(("&", "!")):
-        words.pop()
+    _drop_decorations(words)
     return not words or words[-1].endswith((":", "?", "-"))
 
 
@@ -953,8 +958,7 @@ def _starts_node(gap: str, node: bool, first: bool, in_flow: bool, keyed: bool) 
     if not gap or gap.isspace():
         return node
     words = gap.split()
-    while words and words[-1].startswith(("&", "!")):  # anchors and tags
-        words.pop()
+    _drop_decorations(words)
     if not words:
         return node
     markers = ("?",) if in_flow else ("-", "---", "?")
@@ -997,7 +1001,7 @@ def _plain_value(code: str, start: int, in_flow: bool) -> str:
 
 def _pair_values(text: str, offset: int) -> Iterator[Hit]:
     """The entries of a `{...}`, without the anchors and tags of bare ones."""
-    for hit in pair_hits(text, offset, yaml=True):
+    for hit in pair_hits(text, offset):
         rest = _DECORATED.sub("", hit.value)
         if rest == hit.value or text[hit.start - 1] in "\"'":
             yield hit

@@ -7,7 +7,7 @@ import re
 import warnings
 from bisect import bisect_right
 from collections.abc import Iterator
-from functools import lru_cache
+from functools import cached_property
 from itertools import accumulate
 from typing import Any
 
@@ -73,7 +73,6 @@ def parse_source(text: str, filename: str = "<unknown>") -> ast.Module:
         return ast.parse(text, filename)
 
 
-@lru_cache(maxsize=1)  # the position and call-site readers share one parse
 def parse_python(text: str) -> ast.Module | None:
     """The syntax tree of a Python source, or None when it does not parse."""
     try:
@@ -82,14 +81,37 @@ def parse_python(text: str) -> ast.Module | None:
         return None
 
 
-def python_hits(text: str) -> list[Hit] | None:
+class SourceFile:
+    """One file's text and what the readers share of it, each made once.
+
+    Only Python has a tree: ask for it and the nodes in a Python file only.
+    """
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    @classmethod
+    def of(cls, source: str | SourceFile) -> SourceFile:
+        return source if isinstance(source, SourceFile) else cls(source)
+
+    @cached_property
+    def tree(self) -> ast.Module | None:
+        return parse_python(self.text)
+
+    @cached_property
+    def nodes(self) -> list[ast.AST]:
+        """`relevant_nodes` of a file that parses."""
+        return relevant_nodes(self.tree) if self.tree else []
+
+
+def python_hits(source: SourceFile) -> list[Hit] | None:
     """The hits of a Python file, or None when it does not parse."""
+    text = source.text
     skip = 1 if text.startswith("\ufeff") else 0
-    tree = parse_python(text)
-    if tree is None:
+    if source.tree is None:
         return None
-    nodes = relevant_nodes(tree)
-    source = _PythonSource(text, skip)
+    nodes = source.nodes
+    mapped = _PythonSource(text, skip)
     imported = imported_names(nodes)
     slots = [
         (expression, key, runtime)
@@ -99,8 +121,8 @@ def python_hits(text: str) -> list[Hit] | None:
     ]
     # Only a value counted when not literal asks for the bound names.
     counted = any(runtime for _, _, runtime in slots)
-    bound = source.bound_names(nodes, slots) if counted else set()
-    return [hit for slot in slots for hit in source.hits(*slot, bound)]
+    bound = mapped.bound_names(nodes, slots) if counted else set()
+    return [hit for slot in slots for hit in mapped.hits(*slot, bound)]
 
 
 _SLOT_NODES = (ast.Assign, ast.AnnAssign, ast.arguments, ast.Dict, ast.Call)
@@ -110,7 +132,6 @@ _WANTED = frozenset(_SLOT_NODES + _IMPORT_NODES)
 _LEAVES = frozenset({ast.Constant, ast.Name, ast.Load, ast.Store, ast.Del})
 
 
-@lru_cache(maxsize=1)  # the position and call-site readers share one walk
 def relevant_nodes(tree: ast.AST) -> list[ast.AST]:
     """The imports and the nodes with a model slot, without recursion."""
     found: list[ast.AST] = []
@@ -341,11 +362,16 @@ def _is_empty(node: ast.expr) -> bool:
     return isinstance(node, ast.Dict) and not node.keys
 
 
+def assignment_targets(
+    node: ast.Assign | ast.AnnAssign | ast.NamedExpr,
+) -> list[ast.expr]:
+    return node.targets if isinstance(node, ast.Assign) else [node.target]
+
+
 def _assignments(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
     """Each name an assignment or parameter default gives a value."""
     if isinstance(node, ast.Assign | ast.AnnAssign) and node.value:
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        for target in targets:
+        for target in assignment_targets(node):
             if name := _name_of(target):
                 yield name, node.value
     elif isinstance(node, ast.arguments):

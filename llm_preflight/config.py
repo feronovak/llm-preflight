@@ -32,7 +32,7 @@ from .profiles import (
     normalize_profile_selector,
     select_profiles,
 )
-from .providers import adapter_fault
+from .providers import PROVIDER_OPTION_SECTIONS, adapter_fault
 from .redaction import redact_secrets, without_credentials
 
 
@@ -225,6 +225,21 @@ def _retry(value: Any, path: str) -> None:
 
 
 _SYSTEM_PROMPT = _kind("a string or a list", lambda v: isinstance(v, (str, list)))
+
+
+def _provider_options(value: Any, path: str) -> None:
+    """An object; with provider sections, nothing but sections and notes."""
+    _OBJECT(value, path)
+    if not value.keys() & PROVIDER_OPTION_SECTIONS:
+        return
+    for name in value:
+        if name not in PROVIDER_OPTION_SECTIONS and not name.startswith("_"):
+            raise ValueError(
+                f"'{path}.{name}' is written beside provider sections, so it would "
+                "not be sent; move it into 'all' or a provider's section"
+            )
+
+
 _REQUEST = _settings(
     {
         "temperature": _NUMBER,
@@ -232,7 +247,7 @@ _REQUEST = _settings(
         "max_tokens": _BOUNDED_INTEGER,
         "system_prompt": _SYSTEM_PROMPT,
         "input_images": _LIST,
-        "provider_options": _OBJECT,
+        "provider_options": _provider_options,
         "retry": _retry,
         "response": _TEXT,
     }
@@ -1043,14 +1058,21 @@ def apply_provider_presets(config: dict[str, Any]) -> dict[str, Any]:
     return updated
 
 
+def resolve_config(
+    config: dict[str, Any], environment: str | None = None
+) -> dict[str, Any]:
+    """`prepare_config` before its validations are checked."""
+    validate_config_shape(config)
+    config = apply_environment(config, environment)
+    return apply_provider_presets(apply_model_aliases(config))
+
+
 def prepare_config(
     config: dict[str, Any], environment: str | None = None
 ) -> dict[str, Any]:
     """The config a command acts on: checked, with its environment, aliases and
     presets applied. `gate` and the run must not differ here."""
-    validate_config_shape(config)
-    config = apply_environment(config, environment)
-    config = apply_provider_presets(apply_model_aliases(config))
+    config = resolve_config(config, environment)
     validate_config_validations(config)
     return config
 

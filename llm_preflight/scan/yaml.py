@@ -12,6 +12,7 @@ from .positions import (
     STRING,
     YAML_NOT_TEXT,
     Hit,
+    before_date,
     is_known_plain,
     is_model_key,
     names_model,
@@ -77,8 +78,8 @@ _SHORT = 4096
 # Openers, then no other, no comment, anchor or tag, strings only after `: `, a comma.
 _OPENERS_LINE = re.compile(r"[\[{]+(?:[^\[{\"'#&!]|(?<=: )(?:'[^']*'|\"[^\"\\]*\"))*,")
 # An entry that is whole on its line: a plain value, a string, or a flow nested once
-# at most. A flow without `-` and `/` holds no known ID, and `|` could open a block.
-_IN_FLOW = r"[^\[\]{}\"'#&!|>/\n-]*"
+# at most. A flow without `-`, `/` and `@` holds no known ID, and `|` could open a block.
+_IN_FLOW = r"[^\[\]{}\"'#&!|>/@\n-]*"
 # A plain value ends on no space, so that only `\s*` takes a run of them: trying
 # every split of a run between the two takes quadratic time.
 _PLAIN_VALUE = r"[\w./](?:[^\[\]{},\"'#&!|>]*[^\[\]{},\"'#&!|>\s])?"
@@ -214,7 +215,11 @@ def _without_templates(text: str) -> tuple[str, list[int], list[int]]:
 def known_words(text: str, bundled: frozenset[str]) -> set[str]:
     """The words of a file that are known model IDs, for the plain values."""
     bare = {word.strip("[]{}") for word in set(text.replace(",", " ").split())}
-    return {word for word in bare if is_known_plain(word, bundled)}
+    return {
+        word
+        for word in bare
+        if is_known_plain(word, bundled) or ("@" in word and before_date(word, bundled))
+    }
 
 
 # After a value: the end of a flow item, a comment, or a line with a key or an item.
@@ -766,21 +771,35 @@ def _listed_hits(
     assert state.listing  # nosec B101  # the caller asked
     key, key_indent, item_indent = state.listing
     code, indent, offset = state.code, state.indent, state.offset
-    if (item or next_line) and _BLOCK_MARK.fullmatch(alone):
-        column = indent if item else key_indent
-        if column >= key_indent and item_indent in (None, column):
-            block = _block_value(doc.text, offset + len(state.raw), column, key)
+    block: list[Hit] = []
+    # The pattern can match nothing, so `match` never returns None.
+    mark = _YAML_DECORATION.match(alone).end()  # type: ignore[union-attr]
+    column = indent if item else key_indent
+    if (
+        (item or next_line)
+        and column >= key_indent
+        and item_indent in (None, column)
+        and (0 < mark == len(alone) or _BLOCK_MARK.fullmatch(alone, mark))
+    ):
+        line_end = offset + len(state.raw)
+        # Below an anchor or tag alone, the block mark is on a later line.
+        lone = mark == len(alone)
+        end = _mark_below(doc.text, line_end, column) if lone else line_end
+        if end is not None:
+            block += _block_value(doc.text, end, column, key)
             state.hits.extend(block)
     if item and indent >= key_indent:
         if item_indent in (None, indent):
             state.listing = (key, key_indent, indent)
-            if not _YAML_MAPPING.match(item["item"]):
+            # A block that was read is not counted at its mark too.
+            if not block and not _YAML_MAPPING.match(item["item"]):
                 rest = _DECORATED.sub("", item["item"])
                 start = offset + item.end("item") - len(rest)
                 dash = code.rfind("-", 0, item.start("item"))
                 state.hits.extend(_yaml_value(doc.text, start, rest, key, dash))
     elif (
         next_line
+        and not block
         and (state.depth or indent > key_indent)
         and _is_next_line_value(code[indent:], in_flow=state.depth > 0)
     ):
@@ -896,6 +915,24 @@ def _note_due(doc: _Document, state: _State, depth_after: int) -> None:
     ):
         _, state.item_below, limit = _due_columns(doc, offset, offset + len(code))
         state.below = min(state.below, limit)  # a deeper key above is no longer it
+
+
+def _mark_below(text: str, end: int, column: int) -> int | None:
+    """Where the line of a lone block mark ends, below an anchor or tag alone.
+
+    Only comments and more anchors and tags may stand between the two.
+    """
+    for line in _CONTENT_LINE.finditer(text, end):
+        code = _without_comment(line[2]).rstrip()
+        if not code:
+            continue
+        # The pattern can match nothing, so `match` never returns None.
+        mark = _YAML_DECORATION.match(code).end()  # type: ignore[union-attr]
+        if len(line[1]) <= column:
+            return None
+        if mark < len(code):
+            return line.end() if _BLOCK_MARK.fullmatch(code, mark) else None
+    return None
 
 
 def _block_value(text: str, end: int, column: int, key: str) -> Iterator[Hit]:

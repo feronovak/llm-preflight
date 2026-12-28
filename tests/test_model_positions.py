@@ -630,6 +630,40 @@ def test_a_bare_unbundled_id_under_a_secret_key_is_not_reported(tmp_path, key, v
 
 
 @pytest.mark.parametrize(
+    ("name", "text", "found"),
+    [
+        ("c.yaml", "first_pass_model: {}\n", []),
+        ("c.yaml", "auth_models: [{}]\n", []),
+        ("c.yaml", "model: {{password: {}}}\n", [(1, None)]),
+        ("c.yaml", "model:\n  password: {}\n", [(2, None)]),
+        (".env.example", "MODEL_PASSWORD={}\n", []),
+    ],
+)
+def test_a_dated_id_a_secret_key_reads_by_position_is_unchanged(
+    tmp_path, name, text, found
+):
+    report = _found(tmp_path, name, text.format("claude-3-haiku@20240307"))
+
+    assert _models(report) == found
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", "password: {}\n"),
+        ("c.yaml", "name: MODEL_PASSWORD\nvalue: {}\n"),
+        (".env.example", "PASSWORD={}\n"),
+    ],
+)
+def test_a_dated_id_under_another_secret_key_is_reported_like_the_plain_one(
+    tmp_path, name, text
+):
+    report = _found(tmp_path, name, text.format("claude-3-haiku@20240307"))
+
+    assert [model for _, model in _models(report)] == ["claude-3-haiku"]
+
+
+@pytest.mark.parametrize(
     ("name", "text"),
     [
         ("c.yaml", 'MODEL_PASSWORD: "o1-Zx9qLw7"\n'),  # pragma: allowlist secret
@@ -1790,6 +1824,79 @@ def test_a_block_that_opens_on_its_own_line_is_read(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["codestral-2405"]
 
 
+@pytest.mark.parametrize("decoration", ["&m ", "!!str ", "&m !!str ", "&m  "])
+@pytest.mark.parametrize("mark", [">-", "|"])
+@pytest.mark.parametrize(
+    ("layout", "line"),
+    [
+        ("model:\n  {block}\n    codestral-2405\n", 3),
+        ("models:\n  - {block}\n    codestral-2405\n", 3),
+        ("models:\n  - - {block}\n      codestral-2405\n", 3),
+        (
+            "env:\n  - name: MODEL\n    value:\n      {block}\n        codestral-2405\n",
+            5,
+        ),
+    ],
+    ids=["next-line", "item", "nested-item", "name-value"],
+)
+def test_a_block_behind_an_anchor_or_tag_is_read(
+    tmp_path, decoration, mark, layout, line
+):
+    found = _found(tmp_path, "c.yaml", layout.format(block=decoration + mark))
+
+    assert _models(found) == [(line, "codestral-2405")]
+    assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model:\n  &m >-\n    claude-2.1\n",
+        "model:\n  - !!str |\n    claude-2.1\n",
+    ],
+)
+def test_a_retired_id_in_a_decorated_block_fails_ci(tmp_path, monkeypatch, text):
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_a_decorated_block_only_at_its_span(tmp_path):
+    done, failed, after = _apply(
+        tmp_path, "c.yaml", b"model:\r\n  &m >-\r\n    gpt-gone\r\nnote: gpt-gone-x\r\n"
+    )
+
+    assert [len(done), failed] == [1, []]
+    assert after == b"model:\r\n  &m >-\r\n    gpt-new\r\nnote: gpt-gone-x\r\n"
+
+
+def test_a_decorated_block_holding_a_pair_is_counted_once(tmp_path):
+    text = "models:\n  &m >-\n    a: zeta-9901\n"
+
+    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "skipped"),
+    [
+        ("model:\n  &m >-\n    codestral-2405\n    and more words\n", 0),
+        ("models:\n  - &m >-\n    codestral-2405\n    and more words\n", 1),
+    ],
+)
+def test_a_decorated_block_of_several_lines_is_not_read(tmp_path, text, skipped):
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == []
+    assert found["coverage"]["skipped"] == skipped
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -2482,10 +2589,13 @@ def test_lines_read_quickly_give_the_same_result(tmp_path, text, models):
     assert _ids(tmp_path, "c.yaml", text) == models
 
 
-def test_a_block_mark_after_two_spaces_is_still_counted(tmp_path):
+def test_a_block_mark_after_two_spaces_is_read(tmp_path):
     text = "models:\n  - &a  >-\n    codestral-2501\n"
 
-    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 1
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert [model for _, model in _models(found)] == ["codestral-2501"]
+    assert found["coverage"]["skipped"] == 0
 
 
 def test_templates_closed_on_their_line_read_no_string_spans(tmp_path, monkeypatch):
@@ -3681,3 +3791,154 @@ def test_only_the_used_id_beside_a_single_quoted_comparison_is_swapped():
     assert [start for found in spans.values() for start, _ in found] == [
         text.rindex("gpt-4")
     ]
+
+
+@pytest.mark.parametrize(
+    ("call", "found"),
+    [
+        ('m = settings.get("model", "zeta-7b")', [(2, None)]),
+        ('m = settings.get("model")', []),
+        # Only a lookup's first argument says what its default is.
+        ('m = field("model", default="zeta-7b")', []),
+    ],
+)
+def test_the_default_of_a_model_lookup_is_read_only_when_there_is_one(
+    tmp_path, call, found
+):
+    assert _models(_found(tmp_path, "app.py", f"import os\n{call}\n")) == found
+
+
+def test_an_sdk_model_call_without_its_argument_does_not_stop_the_reader(tmp_path):
+    source = (
+        "import google.generativeai as genai\n"
+        "a = genai.GenerativeModel()\n"
+        'b = genai.GenerativeModel("gemini-2.5-flash")\n'
+    )
+
+    assert _models(_found(tmp_path, "app.py", source)) == [(3, "gemini-2.5-flash")]
+
+
+@pytest.mark.parametrize(
+    ("text", "lines"),
+    [
+        # The next line, indented deeper, makes one value of both.
+        ("gpt-4.1\n - a\n", []),
+        (" [a,\n-\n - gpt-4.1\n", []),
+        ("model: {{\n {{ x }}model: gpt-4.1\n gpt-4.1\n", [2]),
+        # A `}}:` inside a block scalar is its text, and so is what follows.
+        ("  {{\nk: >\n    -}}:\n  gpt-4.1\n", []),
+        # A key that only ends a template does not stop the reader.
+        ("{{\n}}:\nmodel: gpt-4.1\n", [3]),
+    ],
+)
+def test_yaml_text_that_holds_no_model_of_its_own_reports_none(tmp_path, text, lines):
+    report = _found(tmp_path, "values.yaml", text)
+
+    found = [item for item in report["references"] if item["model"] == "gpt-4.1"]
+    assert [item["line"] for item in found] == lines
+
+
+@pytest.mark.parametrize(
+    "lone",
+    [["&m"], ["!!str"], ["&m !!str"], ["&m # c"], ["&m", "!!str"]],
+    ids=["anchor", "tag", "both", "comment", "two-lines"],
+)
+@pytest.mark.parametrize("mark", [">-", "|"])
+@pytest.mark.parametrize(
+    ("head", "first", "column"),
+    [
+        ("model:\n", "  ", 2),
+        ("models:\n", "  - ", 4),
+        ("models:\n", "  - - ", 6),
+        ("env:\n  - name: MODEL\n    value:\n", "      ", 6),
+    ],
+    ids=["next-line", "item", "nested-item", "name-value"],
+)
+def test_a_block_below_a_lone_anchor_or_tag_is_read(
+    tmp_path, lone, mark, head, first, column
+):
+    rest = [" " * column + line for line in [*lone[1:], mark]]
+    lines = [first + lone[0], *rest, " " * (column + 2) + "codestral-2405"]
+    text = head + "\n".join(lines) + "\n"
+
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == [(len(text.splitlines()), "codestral-2405")]
+    assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("model:\n  &m\n\n  # why\n  >-\n    codestral-2405\n", 6),
+        ("model: &m\n  !!str\n  >-\n    codestral-2405\n", 4),
+    ],
+    ids=["blank-and-comment", "anchor-after-key"],
+)
+def test_a_block_further_below_a_lone_anchor_is_read(tmp_path, text, line):
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == [(line, "codestral-2405")]
+    assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model:\n  &m\n  >-\n    claude-2.1\n",
+        "model:\n  !!str\n  >-\n    claude-2.1\n",
+        "model:\n  &m\n  |\n    claude-2.1\n",
+        "models:\n  - &m\n    >-\n      claude-2.1\n",
+    ],
+    ids=["anchor", "tag", "literal", "item"],
+)
+def test_a_retired_id_below_a_lone_anchor_or_tag_fails_ci(tmp_path, monkeypatch, text):
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_a_block_below_a_lone_anchor_only_at_its_span(tmp_path):
+    before = b"model:\r\n  &m\r\n  >-\r\n    gpt-gone\r\nnote: gpt-gone-x\r\n"
+
+    done, failed, after = _apply(tmp_path, "c.yaml", before)
+
+    assert [len(done), failed] == [1, []]
+    assert after == before.replace(b"    gpt-gone\r\n", b"    gpt-new\r\n")
+
+
+@pytest.mark.parametrize(
+    ("text", "skipped"),
+    [
+        ("model:\n  &m\n  >-\n    codestral-2405\n    and more words\n", 0),
+        ("models:\n  - &m\n    >-\n      codestral-2405\n      and more words\n", 1),
+        ("notes:\n  &m\n  >-\n    codestral-2405\n", 0),
+        ("model:\n  &m\n>-\n  codestral-2405\n", 0),
+        ("model:\n  &m\n  zeta-9901\n", 0),
+    ],
+    ids=["several-lines", "several-lines-item", "no-model", "mark-outside", "plain"],
+)
+def test_a_lone_anchor_above_no_readable_block_reads_as_before(tmp_path, text, skipped):
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == []
+    assert found["coverage"]["skipped"] == skipped
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: "models:\n" + "  - &m\n" * n,
+        lambda n: "models:\n  - &m\n" + "    # c\n" * n,
+    ],
+    ids=["items", "comments"],
+)
+def test_many_lone_anchors_take_linear_time(tmp_path, assert_linear_time, build):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)

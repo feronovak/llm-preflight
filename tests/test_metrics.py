@@ -289,3 +289,7 @@ def test_gemini_4_run_after_2027_01_12_counts_unreported_writes_as_unpriced(
 
     assert summary["estimated_cost_usd"] is None
     assert summary["cost_coverage"]["missing_price_requests"] == 1
+
+
+def test_summary_of_no_samples_has_no_success():
+    assert summarize([], {"provider": "mock", "model": "m"})["success_rate"] == 0

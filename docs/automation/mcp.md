@@ -422,6 +422,9 @@ tool accepts a path for it, but an agent that can write files in the workspace
 can create or change that file.
 `verify` and `gate` ignore it.
 
+In 3.0.0 no tool makes a [change plan](change-plans.md). Run
+`llm-preflight CONFIG --change-plan` on the command line.
+
 ## Discover the safe workflow
 
 Clients that support MCP resources can read

@@ -31,6 +31,7 @@ from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
 from llm_preflight.metrics import summarize as summarize_samples
 from llm_preflight.plan import check_budget, estimate_budget
+from llm_preflight.profiles import select_profiles
 from llm_preflight.reporting import (
     _failed_tests,
     console_report,
@@ -4786,3 +4787,21 @@ def test_cost_reason_names_the_missing_cache_write_count(monkeypatch):
     assert coverage["unreported_cache_write_requests"] == 1
     assert "the reply gave no cache-write count" in text
     assert "input and cache-write rates both at the write rate" in text
+
+
+def test_a_load_profile_reports_each_concurrency_level():
+    config = {
+        "profiles": "concurrency-health-check",
+        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+        "suite_repetitions": 1,
+        "warmups": 0,
+    }
+
+    (profile,) = run_benchmark(config)["models"][0]["profiles"]
+
+    levels = [entry["concurrency"] for entry in profile["by_concurrency"]]
+    assert levels == select_profiles(config["profiles"])[0]["concurrency_levels"]
+    assert (
+        sum(entry["summary"]["requests"] for entry in profile["by_concurrency"])
+        == (profile["summary"]["requests"])
+    )

@@ -6552,6 +6552,38 @@ def test_too_deep_recorded_source_config_is_named(tmp_path, monkeypatch, capsys)
     assert f"error: {deep} is nested too deeply\n" in captured.err
 
 
+@pytest.mark.parametrize(
+    ("flag", "named"),
+    [
+        ("--trust-result-routes", True),
+        ("--trust", True),
+        (None, False),
+    ],
+)
+def test_too_deep_relative_source_config_is_named_only_with_trust(
+    tmp_path, monkeypatch, capsys, flag, named
+):
+    monkeypatch.chdir(tmp_path)
+    _deep_json(tmp_path / "deep.json")
+    Path("result.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "source_config_path": "deep.json",
+                "results": [],
+                "models": [],
+            }
+        )
+    )
+    argv = ["--replay", "result.json", *([flag] if flag else [])]
+
+    code, captured = _run_main(monkeypatch, capsys, *argv)
+
+    assert code == 2
+    assert ("error: deep.json is nested too deeply\n" in captured.err) is named
+    assert cli._too_deep_file(argv) == ("deep.json" if named else None)
+
+
 def test_verify_names_a_record_nested_too_deeply(tmp_path, monkeypatch, capsys):
     record = _deep_json(tmp_path / "deep.preflight.json", depth=100)
 

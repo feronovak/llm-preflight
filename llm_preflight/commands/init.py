@@ -346,6 +346,28 @@ def _warn_unrated_write(config: dict[str, Any], today: date) -> None:
     print(redact_secrets(redaction.printable(line)), file=sys.stderr)
 
 
+def _warn_uncapped_reasoning(config: dict[str, Any]) -> None:
+    """Say on stderr that xAI reasoning makes the starter's cost limit refuse it."""
+    from .. import client
+
+    model = config["models"][0]
+    settings = client.uncapped_reasoning_settings(model, config["request"])
+    if not settings:
+        return
+    # Only a model that can turn reasoning off names a setting.
+    effort = (
+        ', or set reasoning_effort "none" in request.provider_options'
+        if "request.provider_options" in settings[0]
+        else ""
+    )
+    line = (
+        "Warning: the cost limit in this starter refuses it: "
+        f"{model['provider']}:{model['model']} bills reasoning beyond any output "
+        f"limit. Remove max_estimated_cost_usd from this starter{effort}."
+    )
+    print(redact_secrets(redaction.printable(line)), file=sys.stderr)
+
+
 def _init_parser() -> argparse.ArgumentParser:
     parser = common.Parser(prog=f"{common.display_command()} init")
     parser.add_argument("path", nargs="?", type=Path, help="default: benchmark.json")
@@ -466,6 +488,7 @@ def _print_next_steps(
     with model_data.applied(overlay):
         _warn_retired_model(args.provider, args.model, today)
         _warn_unrated_write(config, today)
+        _warn_uncapped_reasoning(config)
 
 
 def _create(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

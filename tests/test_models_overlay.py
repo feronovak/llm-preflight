@@ -2419,3 +2419,22 @@ def test_overlay_nova_reply_ignores_an_unreported_write_count(project):
     priced, _, _ = _overlay_reply_cost(project, "amazon.nova-pro-v1:0", row)
 
     assert priced == pytest.approx(0.007)
+
+
+def test_expiry_notice_does_not_name_an_overlay_that_is_not_the_oldest(
+    project, monkeypatch, capsys
+):
+    bundled = retirements.PUBLIC_RETIREMENTS[("anthropic", "claude-fable-5-2")]
+    today = date.fromisoformat(bundled["as_of"]) + timedelta(days=28)
+    monkeypatch.setattr(clock, "today_utc", lambda: today)
+    _overlay(
+        project,
+        retirements={"openai": {"my-model": _retirement(as_of=today.isoformat())}},
+    )
+    config = _config(
+        project, _model("claude-fable-5-2", "anthropic"), _model("my-model")
+    )
+
+    _, out, _ = _run(monkeypatch, capsys, config, "--dry-run")
+
+    assert "The bundled retirement rows for these models are valid until" in out

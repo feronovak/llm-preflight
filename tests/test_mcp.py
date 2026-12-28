@@ -5689,3 +5689,11 @@ def test_mcp_dry_run_carries_the_unknown_cost_reason(tmp_path):
         "the cost is unknown because of request.provider_options.service_tier"
     )
     assert "unknown_cost_reason" in tool["outputSchema"]["properties"]
+
+
+def test_an_unknown_method_is_answered_with_method_not_found(tmp_path):
+    response = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/unknown"}, tmp_path
+    )
+
+    assert response["error"] == {"code": -32601, "message": "method not found"}

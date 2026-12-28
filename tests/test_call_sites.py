@@ -3009,3 +3009,17 @@ def test_a_change_through_a_directory_name_reads_that_package_again(tmp_path):
 )
 def test_a_file_that_does_not_parse_matters_only_if_it_names_a_call(broken, read):
     assert python_calls(broken) == read
+
+
+@pytest.mark.parametrize(
+    "use", ["read = s.get_final_message", "print(s.final_message)"]
+)
+def test_a_stream_passed_on_without_reading_its_message_leaves_unchecked(tmp_path, use):
+    source = (
+        "import anthropic\ndef ask():\n"
+        f"    with client.messages.stream(model={NEW!r}, max_tokens=9, "
+        "messages=[]) as s:\n"
+        f"        {use}\n"
+    )
+
+    assert _site(tmp_path, source)["not_checked"] == ["response"]

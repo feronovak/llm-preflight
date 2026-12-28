@@ -279,7 +279,11 @@ Amazon Ergo [write count](../guides/native-providers.md#amazon-bedrock) on
 `bedrock`: with a bundled or overlay price, uncached input then costs the write
 rate, or the cost is unknown. Gemini requires a reported candidate
 count and adds a valid reported reasoning count; an omitted optional reasoning
-count adds nothing.
+count adds nothing. On `provider: xai`, `total_tokens` decides for each reply:
+when it equals input plus output, the output count already holds the reasoning;
+when it equals input plus output plus reasoning, the reasoning count is added to
+`output_tokens`. A reply with no total and no reasoning count keeps its output
+count. Any other combination leaves the output count unknown.
 
 A billable run that passes its output contract but lacks complete cost evidence
 is `inconclusive`. Request or contract failures retain their failure verdict

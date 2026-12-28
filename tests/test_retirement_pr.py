@@ -465,6 +465,31 @@ def test_id_with_a_date_suffix_is_skipped_before_the_contract_check(
     assert (repo / "dated.py").read_text(encoding="utf-8") == source
 
 
+def test_an_unquoted_dated_id_is_not_edited(rows, spend, repo, monkeypatch, capsys):
+    source = "default_model: gpt-4o@20240513\n"
+    (repo / "dated.yaml").write_text(source, encoding="utf-8")
+
+    result = _prepare(monkeypatch, capsys, repo)
+
+    skipped = [(item["path"], item["reason"]) for item in result["skipped"]]
+    assert ("dated.yaml", "alias_unmapped") in skipped
+    assert "Not changed" in _body(repo)
+    assert (repo / "dated.yaml").read_text(encoding="utf-8") == source
+
+
+def test_only_the_plain_id_beside_a_dated_one_is_swapped(
+    rows, spend, repo, monkeypatch, capsys
+):
+    path = repo / "list.yaml"
+    path.write_text("models: [gpt-4o, gpt-4o@20240513]\n", encoding="utf-8")
+
+    _prepare(monkeypatch, capsys, repo)
+
+    assert path.read_text(encoding="utf-8") == (
+        "models: [gpt-5.6-luna, gpt-4o@20240513]\n"
+    )
+
+
 @pytest.mark.parametrize("suffix", ["001", "latest"])
 def test_id_with_another_suffix_is_skipped_before_the_contract_check(
     rows, spend, repo, monkeypatch, capsys, suffix
@@ -2099,3 +2124,21 @@ def test_plain_and_dated_id_on_two_lines_are_listed_as_before(
     assert [(s["line"], s["reason"]) for s in result["skipped"]] == [
         (2, "alias_unmapped")
     ]
+
+
+@pytest.mark.parametrize(
+    ("flags", "message"),
+    [
+        (["--approve-comment", "c.txt", *APPROVER[:2]], "requires --approver and"),
+        (["--approve-comment", "c.txt", *APPROVER[2:]], "requires --approver and"),
+        (APPROVER[:2], "require --approve-comment"),
+        (APPROVER[2:], "require --approve-comment"),
+    ],
+)
+def test_an_approval_needs_its_approver_and_url_together(
+    rows, spend, repo, monkeypatch, capsys, flags, message
+):
+    code, _, err = _run(monkeypatch, capsys, repo, *flags)
+
+    assert code == 2 and message in err
+    assert spend["benchmark"] == 0

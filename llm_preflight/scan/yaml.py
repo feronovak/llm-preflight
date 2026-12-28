@@ -218,8 +218,7 @@ def known_words(text: str, bundled: frozenset[str]) -> set[str]:
     return {
         word
         for word in bare
-        if is_known_plain(word, bundled)
-        or ("@" in word and before_date(word, bundled))
+        if is_known_plain(word, bundled) or ("@" in word and before_date(word, bundled))
     }
 
 

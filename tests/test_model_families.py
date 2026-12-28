@@ -159,8 +159,12 @@ def _verdicts(report):
 def test_an_unquoted_dated_id_reads_like_the_quoted_one(tmp_path, text, model):
     bare = _audit(tmp_path, "c.yaml", text.format(model))
     quoted = _audit(
-        tmp_path, "c.yaml", text.replace("{}", '"{}').replace("]", '"]')
-        .replace("7\n", '7"\n').format(model)
+        tmp_path,
+        "c.yaml",
+        text.replace("{}", '"{}')
+        .replace("]", '"]')
+        .replace("7\n", '7"\n')
+        .format(model),
     )
 
     read = scan_positions(text.format(model), ".yaml")

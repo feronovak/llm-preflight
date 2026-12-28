@@ -3942,3 +3942,82 @@ def test_a_lone_anchor_above_no_readable_block_reads_as_before(tmp_path, text, s
 )
 def test_many_lone_anchors_take_linear_time(tmp_path, assert_linear_time, build):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  |\n    - >-\n      codestral-2405\n",
+        "notes:\n  |\n    model: >-\n      codestral-2405\n",
+        "notes:\n  |\n    model:\n    >-\n      codestral-2405\n",
+        "models:\n  |\n    - &m >-\n      codestral-2405\n",
+        "models:\n  |\n    - &m\n      >-\n        codestral-2405\n",
+        "models:\n  &a |\n    - >-\n      codestral-2405\n",
+        "models:\n  &a\n  |\n    - >-\n      codestral-2405\n",
+        "models:\n  - |\n    - >-\n      codestral-2405\n",
+        "--- |\n  model: >-\n    codestral-2405\n",
+        "my notes: |\n  model: >-\n    codestral-2405\n",
+        "env:\n  |\n    - name: MODEL\n      value: >-\n        codestral-2405\n",
+    ],
+    ids=[
+        "item",
+        "key",
+        "two-lines",
+        "decorated-item",
+        "lone-anchor-item",
+        "anchor-before-mark",
+        "anchor-above-mark",
+        "block-item",
+        "document",
+        "spaced-key",
+        "name-value",
+    ],
+)
+def test_a_block_mark_in_the_text_of_a_block_opens_none(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  |\n    - >-\n      claude-2.1\n",
+        "notes:\n  |\n    model: >-\n      claude-2.1\n",
+    ],
+    ids=["item", "key"],
+)
+def test_a_block_mark_in_the_text_of_a_block_passes_ci(tmp_path, monkeypatch, text):
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    assert cli.main() is None  # no SystemExit: exit 0
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("notes:\n  |\n    model: codestral-2405\n", 3),
+        ('notes:\n  |\n    "codestral-2405"\n', 3),
+        ('notes:\n  |\n    model: >-\n      "codestral-2405"\n', 4),
+        ("models:\n  |\n    - codestral-2405\n", 3),
+    ],
+    ids=["model-line", "quoted", "quoted-below-a-mark", "item"],
+)
+def test_single_lines_in_a_block_are_still_read(tmp_path, text, line):
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("notes:\n  |\n    - >-\n      text\nmodel: >-\n  codestral-2405\n", 6),
+        (
+            "models:\n  - |\n    - >-\n      text\n  - &m\n    >-\n    codestral-2405\n",
+            7,
+        ),
+    ],
+    ids=["key-after", "next-item"],
+)
+def test_a_block_after_a_block_with_a_mark_in_its_text_is_read(tmp_path, text, line):
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]

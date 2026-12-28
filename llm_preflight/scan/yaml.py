@@ -394,6 +394,7 @@ class _State:
     rest: str | None = None  # what to follow of it, when a string reaches into it
     indent: int = 0
     code: str = ""  # without its comment
+    in_text: bool = False  # it is text of a block that is open: no mark opens one
     # It only closes a comment from an earlier line, so it ends no list and no pair.
     closes: bool = False
     # Collected here: passing each up through every phase would slow the scan.
@@ -655,6 +656,8 @@ def _read_line(doc: _Document, state: _State) -> None:
         or (not state.block_scalar and _key_column(code) is not None)
     ):
         state.scalar = None
+    # Before the structure is followed, which opens the block of this line.
+    state.in_text = state.block_scalar and state.scalar is not None
     # Whether the line may hold a plain value without a key.
     begins = doc.known and state.scalar is None and rest is None and not state.quote
     due = state.value_due
@@ -777,6 +780,7 @@ def _listed_hits(
     column = indent if item else key_indent
     if (
         (item or next_line)
+        and not state.in_text
         and column >= key_indent
         and item_indent in (None, column)
         and (0 < mark == len(alone) or _BLOCK_MARK.fullmatch(alone, mark))
@@ -861,7 +865,11 @@ def _key_hits(
         if state.quote:  # in the text of a string, no block opens
             return
         state.block = column
-        if is_model_key(key) and _BLOCK_MARK.fullmatch(read, start):
+        if (
+            not state.in_text
+            and is_model_key(key)
+            and _BLOCK_MARK.fullmatch(read, start)
+        ):
             state.below, state.item_below = column, 0  # the text is below
             block = _block_value(doc.text, offset + len(state.raw), column, key)
             state.hits.extend(block)

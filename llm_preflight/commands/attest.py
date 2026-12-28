@@ -14,6 +14,7 @@ from ..attestation import (
     PREDICATE_TYPE,
     STATEMENT_TYPE,
     attest_result,
+    configuration_descriptors,
     default_record_path,
     load_record,
 )
@@ -133,12 +134,22 @@ def _refuse_replacing_non_record(output: Path, target: Path) -> None:
     if target.is_file():
         with contextlib.suppress(OSError, ValueError):
             record = load_record(target)
+    if not _is_preflight_record(record):
+        raise ValueError(f"{output} is not a preflight record; refusing to replace it")
+
+
+def _is_preflight_record(record: Any) -> bool:
+    """The in-toto types are any tool's; the evidence entry is preflight's own."""
     if not (
         isinstance(record, dict)
         and record.get("_type") == STATEMENT_TYPE
         and record.get("predicateType") == PREDICATE_TYPE
     ):
-        raise ValueError(f"{output} is not a preflight record; refusing to replace it")
+        return False
+    predicate = record.get("predicate")
+    return isinstance(predicate, dict) and "evidence" in configuration_descriptors(
+        predicate.get("configuration")
+    )
 
 
 def _resolved(path: Path) -> Path | None:

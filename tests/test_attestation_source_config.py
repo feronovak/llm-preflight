@@ -84,13 +84,20 @@ def _attest(monkeypatch, capsys, result, *flags):
     return _cli(monkeypatch, capsys, "attest", result, "--force", *flags)
 
 
-def _existing_record(path):
-    """What `--force` may replace: a file marked as a preflight record."""
-    marks = {
+def _test_result_statement(predicate):
+    """An in-toto test-result statement, which another tool can write too."""
+    statement = {
         "_type": attestation.STATEMENT_TYPE,
         "predicateType": attestation.PREDICATE_TYPE,
+        "predicate": predicate,
     }
-    path.write_text(json.dumps(marks))
+    return json.dumps(statement).encode()
+
+
+def _existing_record(path):
+    """What `--force` may replace: a file marked as a preflight record."""
+    evidence = {"configuration": [{"name": "llm-preflight/evidence"}]}
+    path.write_bytes(_test_result_statement(evidence))
 
 
 def _change(path, edit):
@@ -662,6 +669,15 @@ def test_attest_force_never_replaces_a_file_beside_a_linked_config(
                 "predicateType": "https://slsa.dev/provenance/v1",
             }
         ).encode(),
+        _test_result_statement(
+            {"result": "PASSED", "configuration": [{"name": "unit.yml"}]}
+        ),
+        _test_result_statement({"configuration": [{"name": "llm-preflight/contract"}]}),
+        _test_result_statement({"configuration": {"llm-preflight/evidence": {}}}),
+        _test_result_statement({"configuration": ["llm-preflight/evidence", 1]}),
+        _test_result_statement({"configuration": [{"name": 1}]}),
+        _test_result_statement(["llm-preflight/evidence"]),
+        _test_result_statement(None),
     ],
     ids=[
         "empty",
@@ -673,6 +689,13 @@ def test_attest_force_never_replaces_a_file_beside_a_linked_config(
         "no-predicate-type",
         "no-statement-type",
         "other-predicate",
+        "foreign-test-result",
+        "no-evidence",
+        "configuration-object",
+        "configuration-strings",
+        "name-number",
+        "predicate-list",
+        "no-predicate",
     ],
 )
 def test_attest_force_replaces_only_a_preflight_record(

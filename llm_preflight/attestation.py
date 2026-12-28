@@ -225,7 +225,7 @@ def _require_config_that_ran(
 ) -> None:
     """Refuse a config whose contract, prompts or routes, under the
     result's own selection, are not the ones the result fingerprinted."""
-    descriptors = _descriptors(record["predicate"]["configuration"])
+    descriptors = configuration_descriptors(record["predicate"]["configuration"])
     evidence = descriptors["evidence"]["annotations"]
     ran = evidence["provenance"]
     recorded = _routes_annotation(descriptors["routes"]) or []
@@ -581,7 +581,7 @@ def _predicate_problems(predicate: Mapping[str, Any], today: date) -> list[str]:
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
             problems.append(f"predicate.{field} is not a list of test names")
             tests[field] = []
-    descriptors = _descriptors(predicate.get("configuration"))
+    descriptors = configuration_descriptors(predicate.get("configuration"))
     missing = [name for name in _FINGERPRINTS if name not in descriptors]
     if missing:
         names = ", ".join(f"llm-preflight/{name}" for name in missing)
@@ -716,7 +716,7 @@ def verify_record(
     )
     predicate = record.get("predicate") if isinstance(record, dict) else None
     predicate = predicate if isinstance(predicate, dict) else {}
-    descriptors = _descriptors(predicate.get("configuration"))
+    descriptors = configuration_descriptors(predicate.get("configuration"))
     evidence = _annotations(descriptors.get("evidence"))
     recorded = _routes_annotation(descriptors.get("routes")) or []
     if routes is None:
@@ -1132,7 +1132,7 @@ def _read_entry(
     current: Mapping[str, Any],
 ) -> dict[str, Any]:
     """What a consistent record says, as a passing entry until a rule blocks it."""
-    descriptors = _descriptors(record["predicate"]["configuration"])
+    descriptors = configuration_descriptors(record["predicate"]["configuration"])
     evidence = descriptors["evidence"]["annotations"]
     freshness = report["freshness"]
     entry = _entry(path, "pass", "fresh, passing CI record for this contract")
@@ -2203,7 +2203,7 @@ def _descriptor(
     return descriptor
 
 
-def _descriptors(configuration: Any) -> dict[str, dict[str, Any]]:
+def configuration_descriptors(configuration: Any) -> dict[str, dict[str, Any]]:
     if not isinstance(configuration, list):
         return {}
     return {

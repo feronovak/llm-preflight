@@ -524,7 +524,12 @@ def _record_config_path(tmp_path, source):
 
 def _existing_record(path):
     """What `--force` may replace: a file marked as a preflight record."""
-    path.write_text(json.dumps({"_type": STATEMENT, "predicateType": TEST_RESULT}))
+    record = {
+        "_type": STATEMENT,
+        "predicateType": TEST_RESULT,
+        "predicate": {"configuration": [{"name": "llm-preflight/evidence"}]},
+    }
+    path.write_text(json.dumps(record))
 
 
 def _run_piped(monkeypatch, capsys, tmp_path, *flags):

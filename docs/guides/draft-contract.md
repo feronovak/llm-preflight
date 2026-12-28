@@ -95,15 +95,33 @@ a directory that holds both files if the module is yours. Scope counts too: a cl
 only inside it, or written as `Outer.Inner`. Of a name declared more than 20
 times in one scope, only the last 20 declarations are read.
 
-One import-cycle case is checked for base classes. Your file takes the base with
-`from module import Base` or `from module import *`, `module` declares or imports
-`Base` more than once, and between those lines `module` imports a file whose
-imports lead to yours without going back through `module`. Which `Base` you get
-then depends on which file is imported first, so it is listed under
-`not_inferred`. This applies to statements written directly at the top level of a
-file. A base written as `a.Base` after `import a`, imports inside `if`, `try` or
-another block, the `__init__.py` files that an import runs, and a base passed on
-through a third file are not followed: there the last declaration can be drafted.
+When files import each other, which class a name means can depend on which file
+is imported first. This is checked for a base class and for the type of a field.
+The name is listed under `not_inferred` when a file it comes through takes it
+from a `module` that declares or imports it more than once, and between those
+lines `module` imports something that can run that file, except in cases that
+are not followed (see below). It does not matter whether the name is written
+`Base` or `a.Base`, comes through `import *`, or is passed on by other files.
+Imports inside a top-level `if`, `try` or other block count, except under
+`if TYPE_CHECKING:`, and so do the `__init__.py` files that an import runs. The
+check can list a name that Python always takes from one place.
+
+The check reads the files and does not run them. These are the known cases that
+it does not follow, where a class that Python would not use can be drafted with
+nothing listed:
+
+- an import inside a function or a class body;
+- a class that is found from the call that parses a reply, not from a base or a
+  field;
+- a name that a file declares as a class and then imports again below: the
+  declared class is drafted, also when no files import each other;
+- a nested class reached through a base class, such as `Outer.Inner` where
+  `Outer` takes `Inner` from a base it imports;
+- a field typed with a name that comes through `import *`, in a file that
+  declares a class of that name further down: the declared class is drafted, also
+  when no files import each other;
+- a name that a file imports or declares and then sets by assignment, such as
+  `Base = Other`: the assignment is not followed.
 
 ## What it maps
 

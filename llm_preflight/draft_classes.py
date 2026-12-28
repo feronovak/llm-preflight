@@ -59,8 +59,8 @@ _Meanings = dict[int, "Class | None"]
 _Met = dict[tuple[int, str], "list[Class | None]"]
 # A name in a file, or in what a group of files hands on through `import *`.
 _Place = tuple[str | int, str]
-# name -> line, name where taken from, and the file an import there runs
-_Bound = dict[str, list[tuple[int, str, str | None]]]
+# name -> line, and the level and dotted parts of an import there
+_Bound = dict[str, list[tuple[int, int, tuple[str, ...]]]]
 
 
 class Import(NamedTuple):
@@ -107,6 +107,7 @@ class Index:
     # (key, whether it is just another name) -> what it leads to
     leads: dict[tuple[str, bool], set[str]] = field(default_factory=dict)
     bindings: dict[str, _Bound] = field(default_factory=dict)
+    runs: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # (file, reference) -> what its named imports lead to, and the `try`s
@@ -650,61 +651,125 @@ def _without(meant: _Meanings, at: At) -> _Meanings:
     return {k: cls for k, cls in meant.items() if not cls or cls.node is not at.base_of}
 
 
+def _run_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    """What a module runs as it is imported, its blocks too, in the order written."""
+    for node in body:
+        yield node
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        checked = isinstance(node, ast.If) and base_name(node.test) == "TYPE_CHECKING"
+        for part in ("body", "handlers", "cases", "orelse", "finalbody"):
+            for item in (
+                getattr(node, part, []) if part != "body" or not checked else ()
+            ):
+                inner = [item] if isinstance(item, ast.stmt) else item.body
+                yield from _run_statements(inner)
+
+
 def _bindings(index: Index, file: str) -> _Bound:
-    """What `file` binds as it is imported, blocks and functions aside."""
+    """The classes and imports `file` binds as it is imported, functions aside."""
     if file in index.bindings:
         return index.bindings[file]
     bound = index.bindings[file] = {}
-    for node in index.trees[file].body:
+    for node in _run_statements(index.trees[file].body):
         if isinstance(node, ast.ClassDef):
-            bound.setdefault(node.name, []).append((node.lineno, "", None))
-        if not isinstance(node, ast.Import | ast.ImportFrom):
-            continue
-        level = getattr(node, "level", 0)
-        module = getattr(node, "module", None)
-        head = module.split(".") if module else []
-        for alias in node.names:
-            other = _module_file(index, level, [*head, *alias.name.split(".")], file)
-            other = other or _module_file(index, level, head, file)
-            name = alias.asname or alias.name
-            bound.setdefault(name, []).append((node.lineno, alias.name, other))
+            bound.setdefault(node.name, []).append((node.lineno, 0, ()))
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = tuple(alias.name.split("."))
+                bound.setdefault(alias.asname or parts[0], []).append(
+                    (node.lineno, 0, parts if alias.asname else parts[:1])
+                )
+                if not alias.asname:  # runs `a.b` too, and binds `a` only
+                    bound.setdefault("", []).append((node.lineno, 0, parts))
+        elif isinstance(node, ast.ImportFrom):
+            head = tuple(node.module.split(".")) if node.module else ()
+            for alias in node.names:
+                bound.setdefault(alias.asname or alias.name, []).append(
+                    (node.lineno, node.level, (*head, alias.name))
+                )
     return bound
 
 
 def _runs(index: Index, file: str) -> list[tuple[int, str]]:
-    found = (item for items in _bindings(index, file).values() for item in items)
-    return [(line, other) for line, _, other in found if other]
+    """The files each import in `file` runs, `__init__.py` files included."""
+    if file not in index.runs:
+        found = {
+            (line, _module_file(index, level, list(target[:size]), file))
+            for items in _bindings(index, file).values()
+            for line, level, target in items
+            for size in range(1, len(target) + 1)
+        }
+        index.runs[file] = [
+            (line, to) for line, to in found if to and not _holds(to, file)
+        ]
+    return index.runs[file]
 
 
-def _taken(index: Index, cls: Class, name: str) -> tuple[str, str | None]:
-    """The name, and the file it is in, that `cls` finds imported as `name`."""
-    bound = _bindings(index, cls.file)
-    found = bound.get(name, []) + [
-        (line, name, source)
-        for line, _, source in bound.get("*", [])
-        if source and name in _bindings(index, source)
-    ]
-    above = [item for item in found if cls.outer or item[0] < cls.node.lineno]
-    _, there, source = max(above, key=lambda item: item[0], default=(0, "", None))
-    return there, source
+def _holds(package: str, file: str) -> bool:
+    """Whether `package` is an `__init__.py` that starts before `file` does."""
+    folder, _, name = package.rpartition("/")
+    return name == "__init__.py" and file.startswith(folder and f"{folder}/")
 
 
-def order_decides(index: Index, cls: Class, base: ast.expr, parent: Class) -> bool:
-    """Whether an import can run `cls` between two bindings of its base."""
-    there, source = _taken(index, cls, dotted_name(base, plain=True))
-    if not source or parent.file == cls.file:
-        return False
-    if (source, there) not in index.between:
-        lines = [line for line, _, _ in _bindings(index, source).get(there, [])]
-        runs = _runs(index, source) if lines else []
-        pending = [to for line, to in runs if lines[0] < line < lines[-1]]
-        found = index.between[source, there] = set()
+def _run_between(index: Index, source: str, name: str) -> set[str]:
+    """The files that can run between two bindings of `name` in `source`."""
+    if (source, name) not in index.between:
+        bound = _bindings(index, source)
+        lines = [line for line, _, _ in bound.get(name, [])]
+        if lines and "*" in bound:
+            others = _starred(index, name, source, At()).values()
+            if any(not cls or cls.file != source for cls in others):
+                lines += [line for line, _, _ in bound["*"]]
+        runs = _runs(index, source) if len(lines) > 1 else []
+        pending = [to for line, to in runs if min(lines) < line < max(lines)]
+        found = index.between[source, name] = set()
         while pending:
             file = pending.pop()
-            if file != source and file not in found:  # `source` is still loading
+            # `source` and the packages it is in are still loading
+            if file != source and file not in found and not _holds(file, source):
                 found.add(file)
                 pending += [to for _, to in _runs(index, file)]
-    return cls.file in index.between[source, there]
+    return index.between[source, name]
+
+
+def order_decides(index: Index, reference: str, file: str, meant: Class) -> bool:
+    """Whether an import can run a file that `reference`, read in `file`, comes
+    through between two bindings of the name that file takes.
+    """
+    name = meant.node.name
+    # A class `file` declares and reads by its own name; through an import it can differ.
+    if (meant.file, reference) == (file, name) and (
+        meant.outer or any(not to for _, _, to in _bindings(index, file).get(name, []))
+    ):
+        return False
+    stars = index.stars = index.stars or _build_stars(index)
+    start = (file, tuple(reference.split(".")))
+    pending, seen = [start], {start}
+    for reader, parts in pending:  # grows while it is read
+        bound = _bindings(index, reader)
+        taken = [(level, [*to, *parts[1:]]) for _, level, to in bound.get(parts[0], [])]
+        # Most names have one binding: their `import *` need not be walked.
+        if "*" in bound and any(
+            parts[0] in index.imports[binder] or _run_between(index, binder, parts[0])
+            for binder in stars.binders.get(parts[0], ())
+        ):
+            taken += [(level, [*to[:-1], *parts]) for _, level, to in bound["*"]]
+        for level, full in taken:
+            # No size below the module the import names: a step never grows, so this ends.
+            for size in range(len(full) - 1, len(full) - len(parts) - 1, -1):
+                source = _module_file(index, level, full[:size], reader)
+                if source:
+                    break
+            else:
+                continue
+            if reader in _run_between(index, source, full[size]):
+                return True
+            step = (source, tuple(full[size:]))
+            if step != (meant.file, (name,)) and step not in seen:
+                seen.add(step)
+                pending.append(step)
+    return False
 
 
 def _follow(

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from llm_preflight.commands.common import format_contract_check
 from llm_preflight.compare import compare_results
 from llm_preflight.config import (
     load_config,
@@ -1158,3 +1159,21 @@ def test_failed_fixture_reason_redacts_key_shaped_text(padding):
     reason = _failed({"exact": "a"}, "x" * padding + " " + key)["reason"]
 
     assert "sk-" not in reason
+
+
+def test_contract_check_labels_each_prompt_fixture():
+    fixtures = [
+        {"name": "kept", "expected": "pass", "actual": "pass"},
+        {"name": "broken", "expected": "fail", "actual": "pass"},
+    ]
+    report = {
+        "ok": False,
+        "fixtures": [],
+        "tools": [],
+        "prompt_fixtures": [{"prompt": "triage", "fixtures": fixtures}],
+    }
+
+    lines = format_contract_check(report).splitlines()
+
+    assert lines[1].startswith("- ok: prompt triage fixture kept ")
+    assert lines[2].startswith("- fail: prompt triage fixture broken ")

@@ -1785,3 +1785,13 @@ def test_replay_refuses_a_key_beside_provider_sections(
     assert code == 2
     assert "request.provider_options.top_p' is written beside" in error
     assert sent == []
+
+
+def test_a_rate_exactly_at_its_minimum_loads(tmp_path):
+    config = _base()
+    smallest = -int(sys.float_info.max)
+    config["models"][0]["input_cost_per_million"] = smallest
+
+    loaded = load_config(_write(tmp_path, config))
+
+    assert loaded["models"][0]["input_cost_per_million"] == smallest

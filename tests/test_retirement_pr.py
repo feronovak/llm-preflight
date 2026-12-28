@@ -2124,3 +2124,21 @@ def test_plain_and_dated_id_on_two_lines_are_listed_as_before(
     assert [(s["line"], s["reason"]) for s in result["skipped"]] == [
         (2, "alias_unmapped")
     ]
+
+
+@pytest.mark.parametrize(
+    ("flags", "message"),
+    [
+        (["--approve-comment", "c.txt", *APPROVER[:2]], "requires --approver and"),
+        (["--approve-comment", "c.txt", *APPROVER[2:]], "requires --approver and"),
+        (APPROVER[:2], "require --approve-comment"),
+        (APPROVER[2:], "require --approve-comment"),
+    ],
+)
+def test_an_approval_needs_its_approver_and_url_together(
+    rows, spend, repo, monkeypatch, capsys, flags, message
+):
+    code, _, err = _run(monkeypatch, capsys, repo, *flags)
+
+    assert code == 2 and message in err
+    assert spend["benchmark"] == 0

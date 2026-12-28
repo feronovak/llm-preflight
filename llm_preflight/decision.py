@@ -159,6 +159,29 @@ def selection_record(selection: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+# An option of a selection and the ones it excludes, as record keys.
+SelectionRule = tuple[str, tuple[str, ...]]
+SELECTION_RULES: tuple[SelectionRule, ...] = (
+    ("migrationCheck", ("tests", "prompt")),
+    ("tests", ("prompt",)),
+)
+
+
+def selection_conflict(selection: Mapping[str, Any]) -> SelectionRule | None:
+    """The first rule a record-form selection breaks; None when it breaks none."""
+    for option, excluded in SELECTION_RULES:
+        if selection.get(option) and any(selection.get(key) for key in excluded):
+            return option, excluded
+    return None
+
+
+def exclusion_text(rule: SelectionRule, names: Mapping[str, str]) -> str:
+    """The error for a broken rule, with each option spelled as `names` has it."""
+    option, excluded = rule
+    others = " or ".join(names[key] for key in excluded)
+    return f"{names[option]} cannot be combined with {others}"
+
+
 def _dry_run_flags(result: Result) -> list[str] | None:
     """The flags that select what `result` ran; None when a name in them is masked."""
     selection = result.get("selection")

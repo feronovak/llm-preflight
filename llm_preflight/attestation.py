@@ -1953,8 +1953,7 @@ def _valid_selection(value: Any) -> bool:
         for name in (value["prompt"], value["tests"], value["environment"])
     ):
         return False
-    exclusive = (value["migrationCheck"], value["prompt"], value["tests"])
-    return sum(bool(item) for item in exclusive) <= 1
+    return decisions.selection_conflict(value) is None
 
 
 def _is_state(value: Any) -> TypeGuard[str]:

@@ -4316,30 +4316,83 @@ def test_known_openrouter_cost_always_sends_default(monkeypatch, provider_option
     assert not known or body["service_tier"] == "default"
 
 
-@pytest.mark.parametrize(
-    "model",
-    [
-        {"provider": "openrouter", "model": "vendor/model@preset/x"},
-        {"provider": "openrouter", "model": "@preset/x"},
-        {"provider": "openrouter", "model": "vendor/model@PreSet/x"},
-        {"base_url": "https://eu.openrouter.ai/api/v1", "model": "@preset/x"},
-    ],
-)
-@pytest.mark.parametrize(
-    "priced,provider_options",
-    [
-        (None, {}),
-        (None, {"service_tier": "default"}),
-        ("standard", {}),
-        ("priority", {"service_tier": "priority"}),
-        ("flex", {"provider": {"only": ["vendor/flex"]}}),
-    ],
-)
-def test_openrouter_preset_has_no_known_price(model, priced, provider_options):
-    model = {**model, "pricing_metadata": {"service_tier": priced}}
-    options = {"provider_options": provider_options}
+_PRESET_REFUSAL = "names an OpenRouter preset, which can set another model"
 
-    assert unpriced_tier_settings(model, options) == ["the @preset/ model ID"]
+
+@pytest.mark.parametrize(
+    "model_id",
+    ["vendor/model@preset/x", "@preset/x", "vendor/model@PreSet/x", "@preset/x:nitro"],
+)
+@pytest.mark.parametrize(
+    "route",
+    [
+        {"provider": "openrouter"},
+        {"provider": "openrouter", "adapter": "openai_responses"},
+        {
+            "provider": "openai_compatible",
+            "base_url": "https://eu.openrouter.ai/api/v1",
+        },
+    ],
+)
+@pytest.mark.parametrize("surface", ["wire", "budget", "doctor"])
+def test_openrouter_preset_model_id_is_refused(monkeypatch, model_id, route, surface):
+    from llm_preflight.doctor import doctor_report
+    from llm_preflight.plan import check_budget
+
+    model = {**route, "model": model_id}
+    request = {"max_output_tokens": 16}
+    config = {"prompt": "ok", "models": [model], "request": request}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    message = (
+        f"model ID {model_id!r} {_PRESET_REFUSAL} or a system prompt; "
+        "use the ID without @preset/ and put the settings in the config"
+    )
+
+    if surface == "doctor":
+        report = doctor_report(config)
+        assert report["ok"] is False
+        assert any(message in check["message"] for check in report["checks"])
+        return
+    with pytest.raises(ValueError, match=re.escape(message)):
+        if surface == "budget":
+            check_budget(config)
+        else:
+            create_client(model, 10).body("ok", request)
+
+
+@pytest.mark.parametrize("extra", [["--dry-run"], []])
+def test_preset_model_id_stops_the_run_before_any_request(
+    tmp_path, monkeypatch, capsys, extra
+):
+    from llm_preflight.cli import main
+
+    models = [
+        {"provider": "openai", "model": "gpt-4.1"},
+        {"provider": "openrouter", "model": "vendor/model@preset/x"},
+    ]
+    config = tmp_path / "bench.json"
+    config.write_text(json.dumps({"prompt": "ok", "models": models}))
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    sent = []
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda *args, **kwargs: sent.append(args)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda *args, **kwargs: sent.append(args),
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["llm-preflight", str(config), "--no-env-file", *extra]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+
+    assert exit_info.value.code == 2
+    assert _PRESET_REFUSAL in capsys.readouterr().err
+    assert sent == []
 
 
 @pytest.mark.parametrize(
@@ -4356,6 +4409,7 @@ def test_openrouter_preset_has_no_known_price(model, priced, provider_options):
     ],
 )
 def test_other_model_ids_and_routes_keep_their_price(model):
+    validate_native_request_options(model, {"max_output_tokens": 16})
     assert unpriced_tier_settings(model, {}) == []
 
 

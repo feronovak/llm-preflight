@@ -113,6 +113,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: `attest` no longer writes a record over the 1 MiB (1,048,576 bytes) that `verify`, `gate` and `attest --force` read. Before, it wrote the record and exited 0, and all three then refused it; now it exits 2, names the size and the limit, writes nothing and leaves an existing `--output` unchanged. The Action with `attest: "true"` fails at that step and uploads no record. An oversized record from an earlier version is still refused by `--force`; delete it by hand. See [CLI reference](docs/reference/cli.md).
 - The terminal report now prints `CONTRACT DIAGNOSTICS` as its own section before `EXECUTIVE SUMMARY`. Before, it came between that heading and the summary lines.
 - `draft-contract` and the MCP `draft_contract` tool now draft the stricter limit for an integer field that has both `ge` and `gt`, or both `le` and `lt`, in one `Field(...)` or across several. Before, `Field(ge=10, gt=0)` drafted `minimum: 1` and `Field(le=5, lt=100)` drafted `maximum: 99`. A saved contract is not changed: draft it again. See [draft a contract](docs/guides/draft-contract.md#what-it-maps).
 - `draft-contract` and the MCP `draft_contract` tool no longer draft an Enum's `_ignore_` text, the names it lists, `_order_` or another `_sunder_` or `__dunder__` name such as `__version__` as allowed values. A saved contract is not changed: draft it again. See [draft a contract](docs/guides/draft-contract.md#what-it-maps).

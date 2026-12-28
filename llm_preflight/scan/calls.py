@@ -10,14 +10,14 @@ from typing import Any
 from ..model_data import provider_for
 from . import python
 from .python import (
+    SourceFile,
+    assignment_targets,
     called_shapes,
     dotted_name,
     imported_names,
     imports_module,
     is_none,
     literal_text,
-    parse_python,
-    relevant_nodes,
 )
 
 ABSENT = object()
@@ -210,7 +210,8 @@ class Call:
         entries = None if block.changed else _entries(block.node)
         if entries is None or "type" not in entries[0]:
             return False
-        return _scalar(self.scope.resolve(entries[0]["type"]).node) == "text"
+        kind = _scalar(self.scope.resolve(entries[0]["type"]).node)
+        return bool(kind == "text")
 
 
 def _is_text(node: ast.expr) -> bool:
@@ -788,9 +789,7 @@ class _Response:
             self._alias(parent.target, content)
             self._use(parent, content)
         elif isinstance(parent, ast.Assign | ast.AnnAssign):
-            targets = parent.targets if isinstance(parent, ast.Assign) else None
-            # Only an `AnnAssign` gets to `parent.target`.
-            for target in targets or [parent.target]:  # type: ignore[union-attr]
+            for target in assignment_targets(parent):
                 self._alias(target, content)
         elif isinstance(parent, ast.withitem):
             if parent.optional_vars:
@@ -868,11 +867,15 @@ def _sdk_shape(node: ast.Call) -> dict[str, Any] | None:
     return next((s for s in called_shapes(node) if "provider" in s), None)
 
 
-def python_calls(text: str, outside: Outside = NOTHING_OUTSIDE) -> list[Call] | None:
+def python_calls(
+    source: str | SourceFile, outside: Outside = NOTHING_OUTSIDE
+) -> list[Call] | None:
     """The calls of a Python file to an SDK whose rules can be checked.
 
     None when a file that may hold one does not parse.
     """
+    source = SourceFile.of(source)
+    text = source.text
     callables = [
         shape["callable"].split(".")
         for shape in python.SDK_SHAPES
@@ -880,13 +883,13 @@ def python_calls(text: str, outside: Outside = NOTHING_OUTSIDE) -> list[Call] | 
     ]
     if not any(words[-1] in text for words in callables):
         return []
-    tree = parse_python(text)
+    tree = source.tree
     if tree is None:
         return None
     # A call is written with every word of its callable: else nothing to walk for.
     if not any(all(word in text for word in words) for words in callables):
         return []
-    nodes = relevant_nodes(tree)
+    nodes = source.nodes
     imported = imported_names(nodes)
     found = [
         (node, shape)
@@ -900,19 +903,18 @@ def python_calls(text: str, outside: Outside = NOTHING_OUTSIDE) -> list[Call] | 
     return sorted(calls, key=lambda call: call.line)
 
 
-def imported_providers(text: str, seen: set[str]) -> set[str]:
+def imported_providers(source: SourceFile, seen: set[str]) -> set[str]:
     """The providers whose SDK a Python file imports, but for those already `seen`."""
     sdks = {
         (shape["module"], provider)
         for shape in python.SDK_SHAPES
         if (provider := shape.get("provider"))
         and provider not in seen
-        and shape["module"] in text
+        and shape["module"] in source.text
     }
-    tree = parse_python(text) if sdks else None
-    if tree is None:
+    if not sdks or source.tree is None:
         return set()
-    imported = imported_names(relevant_nodes(tree))
+    imported = imported_names(source.nodes)
     return {provider for module, provider in sdks if imports_module(imported, module)}
 
 
@@ -947,7 +949,7 @@ _OTHER_SDKS = frozenset({"body", "from_", "thread_id", "to"})
 
 
 def read_calls(
-    text: str, path: str, outside: Outside = NOTHING_OUTSIDE
+    source: SourceFile, path: str, outside: Outside = NOTHING_OUTSIDE
 ) -> list[Call] | None:
     """The calls of one Python file to judge; None when it does not parse.
 
@@ -956,13 +958,13 @@ def read_calls(
     that cannot be read. A call with unreadable arguments that meets none of
     these is marked `needs_evidence` (see `with_evidence`).
     """
-    calls = python_calls(text)
+    calls = python_calls(source)
     if calls is None:
         return None
     again = calls
     if outside != NOTHING_OUTSIDE:
         # Paired by position: the file alone decides which calls count.
-        reread = python_calls(text, outside) or calls
+        reread = python_calls(source, outside) or calls
         again = [replace(new, first=old) for old, new in zip(calls, reread)]
     found = []
     for old, new in zip(calls, again):

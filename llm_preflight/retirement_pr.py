@@ -43,6 +43,7 @@ from .retirements import is_old_row
 from .scan.audit import VERTEX_DATE, audit_source, scan_source
 from .scan.files import display_path
 from .scan.formats import naming_spans, scan_positions
+from .scan.python import SourceFile
 
 SCHEMA_VERSION = 1
 BRANCH = "llm-preflight/retirement-fix"
@@ -214,7 +215,8 @@ def _id_spans(
     """
     positions = []
     suffixed: dict[tuple[int, str], set[str]] = {}
-    for position in scan_positions(text, suffix):
+    source = SourceFile(text)
+    for position in scan_positions(source, suffix):
         if position.kind != "reference":
             continue
         if text[position.end : position.end + 1] == "@":
@@ -224,7 +226,7 @@ def _id_spans(
             )
         elif text[position.start : position.end] == position.value:
             positions.append(position)
-    names = naming_spans(text, suffix, [(p.start, p.end) for p in positions])
+    names = naming_spans(source, suffix, [(p.start, p.end) for p in positions])
     used: dict[tuple[int, str], list[tuple[int, int]]] = {}
     named: set[tuple[int, str]] = set()
     for position in positions:

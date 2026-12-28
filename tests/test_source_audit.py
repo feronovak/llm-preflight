@@ -968,6 +968,7 @@ def test_a_scan_runs_no_garbage_collection(tmp_path):
         collections.append(phase)
 
     threshold = gc.get_threshold()
+    gc.collect()  # what is pending from before the scan is not its doing
     gc.callbacks.append(seen)
     gc.set_threshold(200)
     try:

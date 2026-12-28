@@ -1,7 +1,12 @@
 import pytest
 
 from llm_preflight.commands.common import result_exit_code
-from llm_preflight.decision import build_decision, model_failed, result_failed
+from llm_preflight.decision import (
+    build_decision,
+    model_failed,
+    model_has_api_error,
+    result_failed,
+)
 from llm_preflight.pricing import pricing_coverage_report
 
 
@@ -129,3 +134,10 @@ def test_limited_last_tier_without_own_price_is_inconclusive():
     )
 
     assert build_decision(result)["state"] == "inconclusive"
+
+
+@pytest.mark.parametrize(("failed", "errored"), [(0, False), (1, True)])
+def test_a_failed_request_in_any_profile_is_an_api_error(failed, errored):
+    model = {"profiles": [{"summary": {"failed": 0}}, {"summary": {"failed": failed}}]}
+
+    assert bool(model_has_api_error(model)) is errored

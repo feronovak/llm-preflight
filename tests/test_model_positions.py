@@ -3794,6 +3794,51 @@ def test_only_the_used_id_beside_a_single_quoted_comparison_is_swapped():
 
 
 @pytest.mark.parametrize(
+    ("call", "found"),
+    [
+        ('m = settings.get("model", "zeta-7b")', [(2, None)]),
+        ('m = settings.get("model")', []),
+        # Only a lookup's first argument says what its default is.
+        ('m = field("model", default="zeta-7b")', []),
+    ],
+)
+def test_the_default_of_a_model_lookup_is_read_only_when_there_is_one(
+    tmp_path, call, found
+):
+    assert _models(_found(tmp_path, "app.py", f"import os\n{call}\n")) == found
+
+
+def test_an_sdk_model_call_without_its_argument_does_not_stop_the_reader(tmp_path):
+    source = (
+        "import google.generativeai as genai\n"
+        "a = genai.GenerativeModel()\n"
+        'b = genai.GenerativeModel("gemini-2.5-flash")\n'
+    )
+
+    assert _models(_found(tmp_path, "app.py", source)) == [(3, "gemini-2.5-flash")]
+
+
+@pytest.mark.parametrize(
+    ("text", "lines"),
+    [
+        # The next line, indented deeper, makes one value of both.
+        ("gpt-4.1\n - a\n", []),
+        (" [a,\n-\n - gpt-4.1\n", []),
+        ("model: {{\n {{ x }}model: gpt-4.1\n gpt-4.1\n", [2]),
+        # A `}}:` inside a block scalar is its text, and so is what follows.
+        ("  {{\nk: >\n    -}}:\n  gpt-4.1\n", []),
+        # A key that only ends a template does not stop the reader.
+        ("{{\n}}:\nmodel: gpt-4.1\n", [3]),
+    ],
+)
+def test_yaml_text_that_holds_no_model_of_its_own_reports_none(tmp_path, text, lines):
+    report = _found(tmp_path, "values.yaml", text)
+
+    found = [item for item in report["references"] if item["model"] == "gpt-4.1"]
+    assert [item["line"] for item in found] == lines
+
+
+@pytest.mark.parametrize(
     "lone",
     [["&m"], ["!!str"], ["&m !!str"], ["&m # c"], ["&m", "!!str"]],
     ids=["anchor", "tag", "both", "comment", "two-lines"],

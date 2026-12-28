@@ -5663,3 +5663,11 @@ def test_run_preflight_is_inconclusive_without_an_ergo_write_rate(
     assert content["decision"]["state"] == "inconclusive"
     coverage = content["models"][0]["summary"]["cost_coverage"]
     assert coverage["missing_price_requests"] == 1
+
+
+def test_an_unknown_method_is_answered_with_method_not_found(tmp_path):
+    response = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/unknown"}, tmp_path
+    )
+
+    assert response["error"] == {"code": -32601, "message": "method not found"}

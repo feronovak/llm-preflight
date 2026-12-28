@@ -29,6 +29,12 @@ def legacy_cost_evidence(result: dict[str, Any]) -> bool:
     return result.get("schema_version") == 1 and "cost_coverage" not in result
 
 
+def result_model_name(model: dict[str, Any]) -> str:
+    """The name a result gives a model: its `name` as text, else its model ID."""
+    name = model.get("name")
+    return str(model.get("model") if name is None else redact_secrets(name))
+
+
 def build_decision(result: dict[str, Any]) -> dict[str, Any]:
     """Return the v1 decision contract without changing the enclosing schema."""
     warnings = _blocking_warnings(result)

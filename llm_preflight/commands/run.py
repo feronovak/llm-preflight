@@ -42,7 +42,6 @@ from ..contracts import (
     contract_fixtures_declared,
 )
 from ..decision import selection_flags
-from ..migrate import models_data_flag
 from ..pricing import (
     annotate_coverage,
     pricing_check_passes,
@@ -55,6 +54,7 @@ from ..redaction import (
 from ..retirements import (
     ci_decision,
     held_note,
+    models_data_flag,
     oldest_row_age,
 )
 from . import common

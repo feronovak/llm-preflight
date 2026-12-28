@@ -164,6 +164,16 @@ def test_audit_source_loads_no_network_module(tmp_path):
     assert not loaded & NETWORK_MODULES
 
 
+def test_comparing_saved_results_does_not_load_the_runner():
+    code = "import sys, llm_preflight.compare; print(*sys.modules)"
+    completed = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    loaded = set(completed.stdout.split())
+
+    assert "llm_preflight.runner" not in loaded
+
+
 def test_commands_package_is_shipped():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     include = re.search(r"packages\.find\]\ninclude = \[(.*)\]", pyproject)[1]

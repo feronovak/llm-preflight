@@ -135,6 +135,7 @@ class _PlanExtras(TypedDict, total=False):
     pricing_ledger: Any
     pricing_fingerprint: str
     models_data: str | None
+    unknown_cost_reason: str
 
 
 class Plan(_PlanExtras):

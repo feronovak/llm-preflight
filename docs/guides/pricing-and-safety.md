@@ -111,7 +111,8 @@ tools, so this figure does not come from them:
   read 2026-12-26). We found no figure for the others, so one can add more.
 
 Some settings leave both figures unknown, and a run with
-`max_estimated_cost_usd` is then refused. Gemini 4 models, `gemini-helium`
+`max_estimated_cost_usd` is then refused. A dry run names the setting with or
+without that limit. Gemini 4 models, `gemini-helium`
 included, are the exception for two of them: they refuse an output limit of zero
 or less, or above 65,536, and `cachedContent` before any request, with or
 without a cost limit.
@@ -129,10 +130,14 @@ without a cost limit.
   counts whenever it is not `null`. The others count as not set when empty or
   `false`. The results of such a run report no cost either, because the fee is
   not known, so the run is `inconclusive`. Two cases keep their result cost,
-  though the maximum stays unknown: Anthropic's `bash_*` and `text_editor_*`
-  tools on `provider: anthropic`, which you run, and OpenRouter `plugins` whose
-  every entry has `enabled: false`;
+  though the maximum stays unknown: Anthropic's client tools on
+  `provider: anthropic`, which you run (`bash_*`, `text_editor_*`,
+  `memory_20250818`, `computer_20250124`, `computer_20251124`,
+  `computer_toolset_20260801`, `browser_toolset_20260801` and `wait_20261101`),
+  and OpenRouter `plugins` whose every entry has `enabled: false`;
 - `request.input_images`;
+- `inference_geo` in `request.provider_options` on a bundled or overlay
+  `anthropic` price, with a value other than `us` or `global`;
 - a model on `provider: xai` that reasons. xAI bills reasoning tokens at the
   output rate, and its documented output limits cover visible output only
   ([`max_completion_tokens`](https://docs.grok.com/developers/rest-api-reference/inference/chat-completions),

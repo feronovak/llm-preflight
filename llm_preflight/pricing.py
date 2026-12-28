@@ -435,6 +435,11 @@ def _inference_geo_multiplier(
     return ANTHROPIC_US_INFERENCE_MULTIPLIER if geo == "us" else None
 
 
+def inference_geo_unpriced(geo: str, model: dict[str, Any]) -> bool:
+    """Whether the price has no multiplier for this `inference_geo`."""
+    return _inference_geo_multiplier({"inference_geo": geo}, model) is None
+
+
 def sample_cost_evidence(
     sample: dict[str, Any], model: dict[str, Any]
 ) -> tuple[float | None, bool, bool]:

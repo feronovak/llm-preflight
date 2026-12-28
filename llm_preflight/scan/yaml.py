@@ -774,10 +774,19 @@ def _listed_hits(
     block: list[Hit] = []
     # The pattern can match nothing, so `match` never returns None.
     mark = _YAML_DECORATION.match(alone).end()  # type: ignore[union-attr]
-    if (item or next_line) and _BLOCK_MARK.fullmatch(alone, mark):
-        column = indent if item else key_indent
-        if column >= key_indent and item_indent in (None, column):
-            block += _block_value(doc.text, offset + len(state.raw), column, key)
+    column = indent if item else key_indent
+    if (
+        (item or next_line)
+        and column >= key_indent
+        and item_indent in (None, column)
+        and (0 < mark == len(alone) or _BLOCK_MARK.fullmatch(alone, mark))
+    ):
+        line_end = offset + len(state.raw)
+        # Below an anchor or tag alone, the block mark is on a later line.
+        lone = mark == len(alone)
+        end = _mark_below(doc.text, line_end, column) if lone else line_end
+        if end is not None:
+            block += _block_value(doc.text, end, column, key)
             state.hits.extend(block)
     if item and indent >= key_indent:
         if item_indent in (None, indent):
@@ -906,6 +915,24 @@ def _note_due(doc: _Document, state: _State, depth_after: int) -> None:
     ):
         _, state.item_below, limit = _due_columns(doc, offset, offset + len(code))
         state.below = min(state.below, limit)  # a deeper key above is no longer it
+
+
+def _mark_below(text: str, end: int, column: int) -> int | None:
+    """Where the line of a lone block mark ends, below an anchor or tag alone.
+
+    Only comments and more anchors and tags may stand between the two.
+    """
+    for line in _CONTENT_LINE.finditer(text, end):
+        code = _without_comment(line[2]).rstrip()
+        if not code:
+            continue
+        # The pattern can match nothing, so `match` never returns None.
+        mark = _YAML_DECORATION.match(code).end()  # type: ignore[union-attr]
+        if len(line[1]) <= column:
+            return None
+        if mark < len(code):
+            return line.end() if _BLOCK_MARK.fullmatch(code, mark) else None
+    return None
 
 
 def _block_value(text: str, end: int, column: int, key: str) -> Iterator[Hit]:

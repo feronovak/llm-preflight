@@ -2044,6 +2044,11 @@ def _plan_cost(plan: Plan) -> str:
         plan["maximum_estimated_cost_usd"],
     )
     if estimated is None:
+        reason = plan.get("unknown_cost_reason")
+        limits = plan.get("budget_limits") or {}
+        # Under a cost limit the `Limit breach:` line already gives the reason.
+        if reason and limits.get("max_estimated_cost_usd") is None:
+            return f"unavailable; {reason}"
         return "unavailable"
     upper = "" if maximum is None else f"; up to ${maximum:.6f}"
     return f"${estimated:.6f} nominal{upper}"

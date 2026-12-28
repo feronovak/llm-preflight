@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from . import clock, constants, retirements
 from . import plan as planning
@@ -56,6 +56,9 @@ from .retirements import (
     worst_decision,
 )
 from .scan.audit import scan_source
+
+if TYPE_CHECKING:
+    from .shapes import Plan
 
 SCHEMA_VERSION = 1
 _AFFECTED = {"retired", "retiring", "stale"}
@@ -349,8 +352,8 @@ def _write_checked(
     output: Path,
     candidate: dict[str, Any],
     replace: bool,
-    plan_for: Callable[[Path], dict[str, Any]] | None,
-) -> dict[str, Any] | None:
+    plan_for: Callable[[Path], Plan] | None,
+) -> Plan | None:
     """Write beside `output`, plan from that file, and only then publish it."""
     handle, name = tempfile.mkstemp(
         dir=output.parent, prefix=".migrate-", suffix=".json"
@@ -451,7 +454,7 @@ def _rewrite_command(config_path: Path, output: Path) -> str:
     )
 
 
-def _approval(receipt_path: Path, plan: dict[str, Any]) -> dict[str, Any]:
+def _approval(receipt_path: Path, plan: Plan) -> dict[str, Any]:
     """Receipt state against the plan; an unreadable receipt is reported."""
     try:
         receipt = load_approval_receipt(receipt_path)
@@ -560,7 +563,8 @@ def _calls_to_change(
         if item["model"]
         # The config being migrated names its models without calling them.
         and (root / item["path"]).resolve() != config.resolve()
-        and (name := model_key(item["provider"], item["model"], today)[1]) in names
+        and (name := model_key(cast("str", item["provider"]), item["model"], today)[1])
+        in names
     ]
     note = unplaced_note(
         audit,
@@ -579,7 +583,7 @@ class _Request:
     today: date
     output: Path | None
     replace: bool
-    plan_for: Callable[[Path], dict[str, Any]] | None
+    plan_for: Callable[[Path], Plan] | None
     run: bool
     receipt: Path | None
     smoke_for: Callable[[Path], dict[str, Any]] | None
@@ -599,7 +603,7 @@ class _Findings:
     warnings: list[str]
     next_steps: list[str]
     candidate_config: dict[str, Any] | None = None
-    plan: dict[str, Any] | None = None
+    plan: Plan | None = None
     approval: dict[str, Any] = field(default_factory=lambda: {"state": "missing"})
     smoke: dict[str, Any] | None = None
 
@@ -645,7 +649,7 @@ def _write_replacements(
     safe: dict[str, Any],
     rows: dict[tuple[str, str], dict[str, Any]],
     entries: list[dict[str, Any]],
-) -> dict[str, Any] | None:
+) -> Plan | None:
     """Write the candidate; a refusal of its plan names the replacements."""
     try:
         return _write_checked(output, safe, request.replace, request.plan_for)
@@ -745,7 +749,7 @@ def build_report(
     *,
     output: Path | None = None,
     replace: bool = False,
-    plan_for: Callable[[Path], dict[str, Any]] | None = None,
+    plan_for: Callable[[Path], Plan] | None = None,
     run: bool = False,
     receipt: Path | None = None,
     smoke_for: Callable[[Path], dict[str, Any]] | None = None,
@@ -877,7 +881,7 @@ def _unbounded_label(config: dict[str, Any], today: date) -> str:
     return "unbounded (a model has no price)"
 
 
-def _plan_line(plan: dict[str, Any], config: dict[str, Any], today: date) -> str:
+def _plan_line(plan: Plan, config: dict[str, Any], today: date) -> str:
     maximum = plan["maximum_estimated_cost_usd"]
     estimated = plan["estimated_cost_usd"]
     return (

@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Final, cast
 
 from .. import clock, reporting
 from ..redaction import redact_except_locales
 from ..scan.audit import scan_source
+
+if TYPE_CHECKING:
+    from ..shapes import AuditReport
 
 
 def run(args: argparse.Namespace) -> None:
@@ -43,19 +46,20 @@ def run(args: argparse.Namespace) -> None:
         raise SystemExit(judged.code)
 
 
-def _with_paths_masked(audit: dict[str, Any]) -> dict[str, Any]:
+def _with_paths_masked(audit: AuditReport) -> AuditReport:
     """The audit as printed."""
-    lists = ("references", "findings", "unresolved", "call_sites")
+    lists: Final = ("references", "findings", "unresolved", "call_sites")
     # A file has many references: masking is slow, so each path is masked once.
-    masked = {
+    paths = {
         path: redact_except_locales(path)
         for path in {item["path"] for name in lists for item in audit[name]}
     }
-    return {
+    masked = {
         **audit,
         "root": redact_except_locales(audit["root"]),
         **{
-            name: [{**item, "path": masked[item["path"]]} for item in audit[name]]
+            name: [{**item, "path": paths[item["path"]]} for item in audit[name]]
             for name in lists
         },
     }
+    return cast("AuditReport", masked)

@@ -12,7 +12,7 @@ import sys
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from .. import catalog as model_catalog
 from .. import clock, constants, doctor, env, redaction, reporting, runner
@@ -59,6 +59,9 @@ from ..retirements import (
     oldest_row_age,
 )
 from . import common
+
+if TYPE_CHECKING:
+    from ..shapes import Plan, Result
 
 
 def _models_from_cli(value: str) -> list[dict[str, Any]]:
@@ -237,7 +240,7 @@ def _catalog_output(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
 class Outcome(NamedTuple):
     """A finished benchmark, still to be printed."""
 
-    result: dict[str, Any]
+    result: Result
     path: Path | None
 
 
@@ -248,7 +251,7 @@ class Loaded(NamedTuple):
     # The env file to read once the overlay has been applied.
     env_path: Path | None = None
     # `--replay` only: the saved result, its source config and the saved limits.
-    replayed: dict[str, Any] | None = None
+    replayed: Result | None = None
     source: dict[str, Any] | None = None
     saved_limits: dict[str, Any] | None = None
 
@@ -513,10 +516,10 @@ def _selected(
 
 
 def _with_receipt(
-    args: argparse.Namespace, plan: dict[str, Any], today: date
+    args: argparse.Namespace, plan: Plan, today: date
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """The dry-run JSON, with an approval receipt written or verified."""
-    payload: dict[str, Any] = planning.dry_run_output(plan, today)
+    payload = cast("dict[str, Any]", planning.dry_run_output(plan, today))
     verification = None
     if args.approval_receipt and not plan["budget_limits"]["violations"]:
         receipt = create_approval_receipt(
@@ -657,7 +660,7 @@ def execute(
 def report(
     args: argparse.Namespace,
     outcome: Outcome,
-    baseline_result: dict[str, Any] | None,
+    baseline_result: Result | None,
 ) -> None:
     """Print a finished run, and exit with its verdict."""
     result, path = outcome

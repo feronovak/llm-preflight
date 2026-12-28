@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..model_data import provider_for
 from . import python
@@ -19,6 +19,9 @@ from .python import (
     is_none,
     literal_text,
 )
+
+if TYPE_CHECKING:
+    from ..shapes import AuditReference
 
 ABSENT = object()
 UNKNOWN = object()
@@ -994,7 +997,7 @@ def _may_count(call: Call) -> bool:
 
 
 def with_evidence(
-    calls: list[Call], references: list[dict[str, Any]], imported: set[str]
+    calls: list[Call], references: list[AuditReference], imported: set[str]
 ) -> list[Call]:
     """The calls, without those marked `needs_evidence` for a provider that no
     scanned file imports or names a model of.

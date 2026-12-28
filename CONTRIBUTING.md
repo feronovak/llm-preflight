@@ -73,15 +73,13 @@ make check-dist
 
 `ruff` runs its default rules plus complexity, simplification, bug-risk and
 performance rules, and `mypy` runs in strict mode. New code has to pass them.
-Code that does not pass yet is listed in `pyproject.toml`, and those lists only
-shrink:
+Lint findings that are still open are listed in `pyproject.toml`, and that list
+only shrinks:
 
 - `[tool.ruff.lint.per-file-ignores]` names each file and the codes it still
   breaks. `tests/test_lint_baseline.py` holds the number of findings per code and
   fails when the number changes, or when an entry is no longer needed. After a
   fix, lower the number and remove the entry. Do not raise a number.
-- The `[[tool.mypy.overrides]]` list names the modules that are not strict yet.
-  Remove a module once `mypy llm_preflight` passes without its line.
 
 A permanent exception is an inline `noqa` with its reason in a comment.
 

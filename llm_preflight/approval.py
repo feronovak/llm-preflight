@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import clock
 from . import plan as planning
@@ -14,11 +15,14 @@ from .private_files import write_private_text
 from .redaction import without_credentials
 from .retirements import without_models_data
 
+if TYPE_CHECKING:
+    from .shapes import Plan
+
 V1_KIND = "llm-preflight-approval-receipt"
 
 
 def create_approval_receipt(
-    plan: dict[str, Any], *, note: str, expires_at: str, now: datetime | None = None
+    plan: Plan, *, note: str, expires_at: str, now: datetime | None = None
 ) -> dict[str, Any]:
     """Record a human-reviewed plan without granting execution authority."""
     if not isinstance(note, str) or not note.strip():
@@ -44,7 +48,7 @@ def create_approval_receipt(
 
 
 def verify_approval_receipt(
-    receipt: Any, plan: dict[str, Any], *, now: datetime | None = None
+    receipt: Any, plan: Plan, *, now: datetime | None = None
 ) -> dict[str, Any]:
     """Check receipt integrity against the current plan and wall-clock expiry."""
     if (
@@ -126,16 +130,16 @@ def _fingerprint(value: Any) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
-def plan_sha256(plan: dict[str, Any]) -> str:
+def plan_sha256(plan: Plan) -> str:
     """The plan hash a receipt records and checks."""
     return _fingerprint(_hashed_plan(without_credentials(plan)))
 
 
-def _without(value: dict[str, Any], *names: str) -> dict[str, Any]:
+def _without(value: Mapping[str, Any], *names: str) -> dict[str, Any]:
     return {key: item for key, item in value.items() if key not in names}
 
 
-def _hashed_plan(plan: dict[str, Any]) -> dict[str, Any]:
+def _hashed_plan(plan: Plan) -> dict[str, Any]:
     """A copy of the plan without what a date-only data refresh changes.
 
     Only the fields named here are removed, so a new plan field is bound by

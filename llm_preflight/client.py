@@ -421,6 +421,10 @@ def _dearer_write_family(model: dict[str, Any]) -> str | None:
         author, _, name = name.lstrip("~").partition("/")
     elif author == "bedrock" and "anthropic" in re.split(r"[./:]", name):
         author = "anthropic"
+    elif author == "bedrock" and "openai." in name:
+        # Splitting on "." would break a version such as 5.6.
+        author = "openai"
+        name = name.rpartition("openai.")[2].replace("daybreak-blue-", "")
     if author == "openai":
         return author if _writes_unasked(name) else None
     return author if author in _DEARER_WRITE_AUTHORS else None

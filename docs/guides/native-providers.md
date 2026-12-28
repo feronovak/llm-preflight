@@ -217,6 +217,12 @@ route, which must be `https` and end `/openai/v1`, for example
   until you supply your own rates. `MAI-Code-2` and `MAI-Code-2-Flash` are not
   on Microsoft's pages and have no row. A `foundry:gpt-*` model does not
   reuse OpenAI prices, retirement rows or GPT-6 checks.
+- Microsoft's
+  [prompt caching page](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching)
+  says cache writes can incur charges from GPT-5.6 (read 2026-12-28). For such a
+  deployment, include `cache_write_input_cost_per_million` in your own price, or
+  set `prompt_cache_options.mode` to `"explicit"`, which Microsoft documents for
+  Standard pay-as-you-go.
 - A bundled Foundry price applies only on an Azure host
   (`https://<name>.services.ai.azure.com/.../openai/v1` or
   `https://<name>.openai.azure.com/openai/v1`) and only when `deployment_type`
@@ -272,6 +278,18 @@ and no model listing, so the model ID is entered explicitly.
   with no `cache_write_input_cost_per_million` has an unknown cost, and a run with
   a cost limit is refused. Unconfirmed: no sentence about Ergo itself states the
   charge, and AWS documents no way to turn the caching off.
+- OpenAI GPT-5.6 and later (`openai.` IDs, with any profile prefix) also write
+  without being asked: AWS's
+  [prompt caching page](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)
+  says `implicit` caching is their default and bills written tokens at 1.25 times
+  the uncached input rate (read 2026-12-28). So an overlay row with no
+  `cache_write_input_cost_per_million` has an unknown cost, and a run with a cost
+  limit is refused. To keep a known cost, state the rate, or set
+  `request.provider_options.prompt_cache_options.mode` to `"explicit"` with no
+  breakpoint. Unconfirmed: the caching page lists GPT-5.6 Sol, Terra and Luna as
+  taking breakpoints on Chat Completions, while their model cards, and the
+  GPT-6.1 Terra card, call explicit caching "Responses API only". No live
+  request has checked whether the setting is honoured there.
 - Bedrock has its own retirement rows (see [retirements](retirements.md)). The
   verdict reads the Region of `base_url`; a Region the AWS page does not list is
   `unknown`.

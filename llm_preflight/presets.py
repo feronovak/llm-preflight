@@ -95,12 +95,36 @@ def _apply_defaults(
     A preset writes provider sections, and then only ``all`` and the provider's
     section are sent. So options written directly move to ``all`` and into every
     section a preset can fill. That keeps them ahead of the preset, also of one
-    a prompt names later.
+    a prompt names later. Where ``all`` already holds a setting a preset fills,
+    the preset starts from it.
     """
     if defaults and not provider_options.keys() & PROVIDER_OPTION_SECTIONS:
         _move_to_sections(provider_options, defaults)
+    _copy_from_all(provider_options, defaults)
     for path, value in defaults:
         _setdefault_nested(provider_options, path, value)
+
+
+def _copy_from_all(
+    provider_options: dict[str, Any], defaults: list[tuple[tuple[str, ...], Any]]
+) -> None:
+    """Copy what ``all`` holds into each section a preset fills and that lacks it.
+
+    A section's key replaces the same key under ``all`` when sent, so a preset
+    value written there alone would hide the owner's.
+    """
+    common = provider_options.get("all")
+    if not isinstance(common, dict):
+        return
+    hidden = []
+    for (section, *keys), value in defaults:
+        own = provider_options.get(section, {})
+        if keys[0] in common and isinstance(own, dict) and keys[0] not in own:
+            # An error here names the option under ``all``, before any copy.
+            _setdefault_nested({"all": copy.deepcopy(common)}, ("all", *keys), value)
+            hidden.append((section, keys[0]))
+    for section, key in hidden:
+        provider_options.setdefault(section, {})[key] = copy.deepcopy(common[key])
 
 
 def _move_to_sections(

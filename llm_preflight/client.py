@@ -303,6 +303,17 @@ _HOSTED_KEYS = (
     "data_sources",
 )
 _GEMINI_FUNCTION_KEYS = frozenset({"functionDeclarations", "function_declarations"})
+# Anthropic's other client tools. A new version stays unexcused until listed.
+_ANTHROPIC_CLIENT_TOOL_TYPES = frozenset(
+    {
+        "memory_20250818",
+        "computer_20250124",
+        "computer_20251124",
+        "computer_toolset_20260801",
+        "browser_toolset_20260801",
+        "wait_20261101",
+    }
+)
 
 
 def _is_client_tool(tool: Any) -> bool:
@@ -384,12 +395,17 @@ def hosted_tool_settings(model: dict[str, Any], options: dict[str, Any]) -> list
 def _caller_runs_every_tool(tools: Any) -> bool:
     """Whether each tool is run by an Anthropic caller, at token cost only."""
     return isinstance(tools, list) and all(
-        _is_client_tool(tool)
-        or (
-            isinstance(tool, dict)
-            and str(tool.get("type")).startswith(("bash_", "text_editor_"))
-        )
-        for tool in tools
+        _is_client_tool(tool) or _is_anthropic_client_tool(tool) for tool in tools
+    )
+
+
+def _is_anthropic_client_tool(tool: Any) -> bool:
+    """Whether the tool's type names one that Anthropic leaves to the caller."""
+    if not isinstance(tool, dict):
+        return False
+    kind = str(tool.get("type"))
+    return kind in _ANTHROPIC_CLIENT_TOOL_TYPES or kind.startswith(
+        ("bash_", "text_editor_")
     )
 
 

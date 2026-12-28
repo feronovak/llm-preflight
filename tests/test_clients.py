@@ -4667,3 +4667,162 @@ def test_malformed_x_details_does_not_fail_the_reply(monkeypatch, x_details, wri
 
     assert sample.get("cache_write_input_tokens") == written
     assert (_qwen_cost(client, sample) is None) is (written != 2000)
+
+
+def _reply(monkeypatch, provider, usage, *, adapter=None, chunks=(), finish="stop"):
+    """The sample of one mocked reply; `chunks` are usage objects sent before it."""
+
+    def chat_line(sent, reason):
+        event = {
+            "choices": [{"delta": {"content": "ok"}, "finish_reason": reason}],
+            "usage": sent,
+        }
+        return f"data: {json.dumps(event)}\n".encode()
+
+    if adapter:
+        body = json.dumps(
+            {"status": "completed", "output_text": "ok", "usage": usage}
+        ).encode()
+    else:
+        lines = [chat_line(sent, None) for sent in chunks]
+        body = b"".join([*lines, chat_line(usage, finish)])
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda request, timeout: io.BytesIO(body),
+    )
+    monkeypatch.setenv("PREFLIGHT_TEST_KEY", "test")
+    model = {
+        **PROVIDER_DEFAULTS.get(provider, {}),
+        "provider": provider,
+        "model": "grok-4.7",
+        "api_key_env": "PREFLIGHT_TEST_KEY",  # pragma: allowlist secret
+        **({"adapter": adapter} if adapter else {}),
+    }
+    model.setdefault("base_url", "https://llm.example.test/v1")
+    client = create_client(model, 10)
+    return client.run("hello", {"retry": {"max_attempts": 1}})
+
+
+def _xai_usage(adapter, prompt, output, reasoning=None, total=None, cached=0):
+    names = (
+        ("input_tokens", "output_tokens", "input_tokens_details")
+        if adapter
+        else ("prompt_tokens", "completion_tokens", "prompt_tokens_details")
+    )
+    usage = {
+        names[0]: prompt,
+        names[1]: output,
+        names[2]: {"cached_tokens": cached},
+    }
+    if reasoning is not None:
+        usage[names[1] + "_details"] = {"reasoning_tokens": reasoning}
+    if total is not None:
+        usage["total_tokens"] = total
+    return usage
+
+
+_XAI_ADAPTERS = [None, "openai_responses"]
+
+
+@pytest.mark.parametrize("adapter", _XAI_ADAPTERS)
+@pytest.mark.parametrize(
+    "reasoning,total,cached,cost",
+    [(110, 151, 0, 0.000778), (110, 151, 8, 0.000766), (94, 135, 6, 0.000673)],
+)
+def test_xai_reasoning_outside_completion_tokens_is_priced(
+    monkeypatch, snapshot_review_day, adapter, reasoning, total, cached, cost
+):
+    from llm_preflight.pricing import apply_public_pricing, estimate_sample_cost
+
+    usage = _xai_usage(adapter, 32, 9, reasoning, total, cached)
+
+    sample = _reply(monkeypatch, "xai", usage, adapter=adapter)
+
+    assert sample["ok"] is True
+    assert sample["output_tokens"] == 9 + reasoning
+    priced = apply_public_pricing({"provider": "xai", "model": "grok-4.7"})
+    assert estimate_sample_cost(sample, priced) == pytest.approx(cost, abs=5e-7)
+
+
+@pytest.mark.parametrize("adapter", _XAI_ADAPTERS)
+def test_xai_reasoning_already_in_the_output_is_not_added_twice(monkeypatch, adapter):
+    usage = _xai_usage(adapter, 1270, 377, 316, 1647)
+
+    sample = _reply(monkeypatch, "xai", usage, adapter=adapter)
+
+    assert sample["output_tokens"] == 377
+
+
+@pytest.mark.parametrize("adapter", _XAI_ADAPTERS)
+@pytest.mark.parametrize(
+    "reasoning,total",
+    [
+        (110, 150),
+        (110, None),
+        ("110", 151),
+        (None, 151),
+        (0, 151),
+        (110, "151"),
+    ],
+)
+def test_xai_usage_that_does_not_add_up_has_unknown_cost(
+    monkeypatch, adapter, reasoning, total
+):
+    usage = _xai_usage(adapter, 32, 9, reasoning, total)
+
+    sample = _reply(monkeypatch, "xai", usage, adapter=adapter)
+
+    assert sample["ok"] is True
+    assert sample["output_tokens"] is None
+
+
+def test_xai_disagreeing_final_chunk_replaces_an_earlier_count(monkeypatch):
+    earlier = _xai_usage(None, 32, 9, total=41)
+
+    sample = _reply(
+        monkeypatch, "xai", _xai_usage(None, 32, 9, 110, 999), chunks=[earlier]
+    )
+
+    assert sample["output_tokens"] is None
+
+
+def test_xai_stopped_reply_with_disagreeing_usage_has_no_output_count(monkeypatch):
+    usage = _xai_usage(None, 32, 9, 110, 999)
+
+    sample = _reply(monkeypatch, "xai", usage, finish="length")
+
+    assert sample["ok"] is False
+    assert sample["output_tokens"] is None
+
+
+@pytest.mark.parametrize("adapter", _XAI_ADAPTERS)
+@pytest.mark.parametrize("reasoning", [None, 0])
+def test_xai_usage_without_total_or_reasoning_is_unchanged(
+    monkeypatch, adapter, reasoning
+):
+    usage = _xai_usage(adapter, 32, 9, reasoning)
+
+    sample = _reply(monkeypatch, "xai", usage, adapter=adapter)
+
+    assert sample["output_tokens"] == 9
+
+
+@pytest.mark.parametrize(
+    "provider,adapter",
+    [
+        ("openai", None),
+        ("openai", "openai_responses"),
+        ("openrouter", None),
+        ("deepseek", None),
+        ("qwen", None),
+        ("openai_compatible", None),
+    ],
+)
+def test_other_providers_ignore_reasoning_outside_the_output(
+    monkeypatch, provider, adapter
+):
+    usage = _xai_usage(adapter, 32, 9, 110, 151)
+
+    sample = _reply(monkeypatch, provider, usage, adapter=adapter)
+
+    assert sample["output_tokens"] == 9

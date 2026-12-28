@@ -97,17 +97,25 @@ times in one scope, only the last 20 declarations are read.
 
 When files import each other, which class a name means can depend on which file
 is imported first. This is checked for a base class and for the type of a field.
-The name is listed under `not_inferred` when a file it comes through takes it
-from a `module` that declares or imports it more than once, and between those
-lines `module` imports something that can run that file. It does not matter
-whether the name is written `Base` or `a.Base`, comes through `import *`, or is
-passed on by other files. Imports inside a top-level `if`, `try` or other block
-count, except under `if TYPE_CHECKING:`, and so do the `__init__.py` files that an
-import runs. The check can list a name that Python always takes from one place.
+Except in the cases below, the name is listed under `not_inferred` when a file
+it comes through takes it from a `module` that declares or imports it more than
+once, and between those lines `module` imports something that can run that file.
+It does not matter whether the name is written `Base` or `a.Base`, comes through
+`import *`, or is passed on by other files. Imports inside a top-level `if`, `try`
+or other block count, except under `if TYPE_CHECKING:`, and so do the
+`__init__.py` files that an import runs. The check can list a name that Python
+always takes from one place.
 
-Two cases are not followed, and the last declaration can be drafted there: an
-import inside a function or a class body, and a class that is found from the call
-that parses a reply, not from a base or a field.
+These cases are not followed, and a class that Python would not use can be
+drafted there with nothing listed:
+
+- an import inside a function or a class body;
+- a class that is found from the call that parses a reply, not from a base or a
+  field;
+- a name that a file declares as a class and then imports again below: the
+  declared class is drafted, also when no files import each other;
+- a nested class reached through a base class, such as `Outer.Inner` where
+  `Outer` takes `Inner` from a base it imports.
 
 ## What it maps
 

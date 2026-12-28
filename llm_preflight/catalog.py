@@ -346,9 +346,7 @@ def _gemini(source: dict[str, Any]) -> list[dict[str, Any]]:
 _TIME_CONDITIONS = frozenset({"utc_start", "utc_end", "utc_days"})
 
 
-_DAYS = frozenset(
-    ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-)
+_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _HOUR_MINUTES = 60
 _DAY_MINUTES = 24 * _HOUR_MINUTES
 _WEEK_MINUTES = 7 * _DAY_MINUTES
@@ -365,9 +363,12 @@ def _minute_of_day(clock: Any) -> int | None:
     return hour * _HOUR_MINUTES + minute if minute < _HOUR_MINUTES else None
 
 
-def _weekly_minutes(entry: dict[str, Any]) -> int | None:
-    """Minutes a week that an hour-of-day entry covers; None when unreadable."""
-    days = entry.get("utc_days", sorted(_DAYS))
+def _minutes_of_week(entry: dict[str, Any]) -> set[int] | None:
+    """The minutes of the week an hour-of-day entry covers; None when unreadable.
+
+    Minute 0 is Monday 00:00 UTC.
+    """
+    days = entry.get("utc_days", list(_DAYS))
     if (
         not isinstance(days, list)
         or not all(isinstance(day, str) and day in _DAYS for day in days)
@@ -378,16 +379,33 @@ def _weekly_minutes(entry: dict[str, Any]) -> int | None:
     end = _minute_of_day(entry.get("utc_end", 0))
     if start is None or end is None:
         return None
-    # An end at or before the start is on the next day.
-    return len(set(days)) * ((end - start) % _DAY_MINUTES or _DAY_MINUTES)
+    # An end at or before the start is on the next day, Sunday's on Monday.
+    length = (end - start) % _DAY_MINUTES or _DAY_MINUTES
+    firsts = (_DAYS.index(day) * _DAY_MINUTES + start for day in days)
+    return {
+        minute % _WEEK_MINUTES
+        for first in firsts
+        for minute in range(first, first + length)
+    }
+
+
+def _cover_the_week_once(entries: list[dict[str, Any]]) -> bool:
+    """Whether readable entries cover every minute of the week exactly once."""
+    covered: set[int] = set()
+    for entry in entries:
+        minutes = _minutes_of_week(entry)
+        if minutes is None or not covered.isdisjoint(minutes):
+            return False
+        covered |= minutes
+    return len(covered) == _WEEK_MINUTES
 
 
 def _at_dearest_hour(pricing: dict[str, Any]) -> tuple[dict[str, Any], bool] | None:
     """`pricing` at the dearest listed rates, and whether it lists any hour.
 
     The base prices are those of the hour the listing is read. None when the
-    hour entries cannot prove the dearest rate: they must cover the week and
-    each state the same prices.
+    hour entries cannot prove the dearest rate: they must cover every minute of
+    the week exactly once and each state the same prices.
     """
     overrides = pricing.get("overrides")
     hours = [
@@ -399,8 +417,7 @@ def _at_dearest_hour(pricing: dict[str, Any]) -> tuple[dict[str, Any], bool] | N
     ]
     if not hours:
         return pricing, False
-    minutes = [_weekly_minutes(entry) for entry in hours]
-    if None in minutes or sum(cast(list[int], minutes)) != _WEEK_MINUTES:
+    if not _cover_the_week_once(hours):
         return None
     dearest = dict(pricing)
     for key in _HOURLY_PRICES:

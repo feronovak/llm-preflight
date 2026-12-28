@@ -1575,6 +1575,37 @@ def test_openrouter_unreadable_hour_price_is_unknown(overrides, monkeypatch):
     assert "pricing_tiers" not in model
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        [
+            _window(0, 1300, _BASE_PRICES),
+            _window(1200, 1800, _BASE_PRICES),
+            _window(1900, 0, _DEARER),
+        ],
+        [
+            _window(2200, 200, _BASE_PRICES),
+            _window(100, 1000, _BASE_PRICES),
+            _window(1100, 2200, _DEARER),
+        ],
+        [
+            _window(2200, 200, _BASE_PRICES, ["sunday"]),
+            _window(200, 2200, _DEARER, ["sunday"]),
+            {"utc_days": ["monday"], **_BASE_PRICES},
+            {"utc_days": [*_WEEKDAYS[1:], "saturday"], **_DEARER},
+        ],
+    ],
+    ids=["within-a-day", "over-midnight", "over-the-week-end"],
+)
+def test_openrouter_overlap_with_an_equal_gap_is_unknown(overrides, monkeypatch):
+    # The entries' minutes total one week, yet some minutes have no price.
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, "overrides": overrides})
+
+    assert "input_cost_per_million" not in model
+    assert "output_cost_per_million" not in model
+    assert "pricing_tiers" not in model
+
+
 def test_openrouter_request_fee_in_one_hour_is_unknown(monkeypatch):
     free = {**_BASE_PRICES, "request": "0"}
     listing = _hourly(

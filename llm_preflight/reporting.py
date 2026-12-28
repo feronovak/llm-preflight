@@ -23,7 +23,6 @@ from .call_sites import (
 )
 from .decision import build_decision, legacy_cost_evidence, summary_entries
 from .providers import (
-    has_openrouter_preset,
     has_openrouter_suffix,
     on_openrouter,
 )
@@ -781,17 +780,6 @@ def _excluded_lines(metrics: list[dict[str, Any]]) -> list[str]:
     return [f"- Excluded from recommendations: {details}."] if details else []
 
 
-def _preset_reason(other_models_too: bool) -> str:
-    reason = (
-        "no price is known for a model ID with `@preset/`, whose preset can "
-        "name a tier endpoint; no configured price lifts this, so use a model ID "
-        "without `@preset/`"
-    )
-    if other_models_too:
-        reason += ", and check the tier settings of the other models"
-    return reason
-
-
 def _cost_coverage_keys(model: dict[str, Any]) -> set[str]:
     return {
         key
@@ -807,7 +795,6 @@ def _unavailable_reason(result: dict[str, Any]) -> str:
     tier_unpriced = [
         model for model, model_keys in keyed if "unpriced_tier_requests" in model_keys
     ]
-    presets = sum(map(has_openrouter_preset, tier_unpriced))
     coverage = result.get("cost_coverage", {})
     rows: tuple[tuple[object, str], ...] = (
         (legacy_cost_evidence(result), "legacy cost completeness is unverified"),
@@ -819,7 +806,6 @@ def _unavailable_reason(result: dict[str, Any]) -> str:
             coverage.get("unobserved_retry_requests", 0),
             "unobserved retry usage prevents complete cost evidence",
         ),
-        (presets, _preset_reason(presets < len(tier_unpriced))),
         (
             any(has_openrouter_suffix(model, "nitro") for model in tier_unpriced),
             (

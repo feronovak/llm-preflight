@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from datetime import date
 
     from . import model_data
+    from .shapes import AuditReference, AuditReport, Plan, Result
 
 PROTOCOL_VERSION = "2026-07-28"
 STANDARD_PROTOCOL_VERSION = "2025-06-18"
@@ -487,13 +489,13 @@ _AUDIT_SEVERITY = (
 )
 
 
-def _severity(item: dict[str, Any]) -> int:
+def _severity(item: AuditReference) -> int:
     status = item["retirement"]["status"]
     order = _AUDIT_SEVERITY
     return order.index(status) if status in order else len(order)
 
 
-def _most_severe(items: list[dict[str, Any]], everything: bool) -> list[dict[str, Any]]:
+def _most_severe(items: list[AuditReference], everything: bool) -> list[AuditReference]:
     """`items` as they are when they fit the limit; else the most severe ones."""
     if everything or len(items) <= mcp_schema.AUDIT_RESULT_LIMIT:
         return items
@@ -510,7 +512,7 @@ def _worst_calls(sites: list[dict[str, Any]], everything: bool) -> list[dict[str
     return worst[: mcp_schema.AUDIT_RESULT_LIMIT]
 
 
-def _bounded_audit(audit: dict[str, Any], *, everything: bool) -> dict[str, Any]:
+def _bounded_audit(audit: AuditReport, *, everything: bool) -> dict[str, Any]:
     """The audit with its totals and, unless `everything`, the most severe
     references and findings up to the limit (file and line order within a status)."""
     references, findings = audit["references"], audit["findings"]
@@ -562,7 +564,7 @@ def _cap_migrate_calls(report: dict[str, Any]) -> None:
 
 
 def _tool_result(
-    value: dict[str, Any],
+    value: Mapping[str, Any],
     *,
     error: bool = False,
     standard: bool = False,
@@ -590,14 +592,14 @@ def _tool_result(
     return result
 
 
-def _run_line(result: dict[str, Any]) -> str:
+def _run_line(result: Result) -> str:
     # Never raises: an error here would lose the result of a paid run.
     decision = result.get("decision") or {}
     reason = decision.get("reason", "see structuredContent")
     return f"Decision: {decision.get('state', 'unknown')} — {reason}"
 
 
-def _plan_line(plan: dict[str, Any]) -> str:
+def _plan_line(plan: Plan) -> str:
     cost = plan["maximum_estimated_cost_usd"]
     line = (
         f"Plan: at most {plan['possible_requests']} requests, maximum estimated "

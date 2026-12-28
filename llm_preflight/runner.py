@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from datetime import date
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from . import clock, reporting
 from . import decision as decisions
@@ -67,6 +67,9 @@ from .profiles import (
 from .providers import require_supported_providers
 from .redaction import mask_base_urls, redact_secrets, without_private_fields
 
+if TYPE_CHECKING:
+    from .shapes import ModelSummary, PricingEvidence, Result, RunFacts, Totals
+
 
 @contextmanager
 def benchmark_run_lock(output_dir: Path, *, create: bool = True) -> Iterator[None]:
@@ -109,7 +112,7 @@ STOP_GRACE_SECONDS = 5.0
 class RunStopped(KeyboardInterrupt):
     """A signal stopped a paid run. `result` holds what finished; never a pass."""
 
-    def __init__(self, signum: int, result: dict[str, Any], path: Path | None):
+    def __init__(self, signum: int, result: Result, path: Path | None):
         super().__init__(signum)
         self.signum = signum
         self.result = result
@@ -121,7 +124,7 @@ class SaveFailed(Exception):
 
     def __init__(
         self,
-        result: dict[str, Any],
+        result: Result,
         partial: Path | None,
         error: Exception,
         signum: int | None,
@@ -516,7 +519,7 @@ def _run_prompt(run: _ModelRun, setup: _Setup) -> list[dict[str, Any]]:
 
 def _profile_summary(
     samples: list[dict[str, Any]], model: dict[str, Any]
-) -> dict[str, Any]:
+) -> ModelSummary:
     summary = summarize(samples, model)
     summary["quality_score"] = (
         sum(sample["quality_score"] for sample in samples) / len(samples)
@@ -889,7 +892,7 @@ def run_benchmark(
     progress: Callable[[dict[str, Any]], None] | None = None,
     selection: Mapping[str, Any] | None = None,
     control: RunControl | None = None,
-) -> dict[str, Any]:
+) -> Result:
     """Run the benchmark and return its result.
 
     `selection` names the run flags that shaped `config`: `prompt`, `tests`,
@@ -938,7 +941,7 @@ def _settings(setup: _Setup) -> dict[str, Any]:
 
 def _totals(
     models_result: list[dict[str, Any]], cancelled: dict[str, Any] | None
-) -> dict[str, Any]:
+) -> Totals:
     """The result's token, cost and coverage totals, warmups included."""
     every_summary = [
         model[summary]
@@ -999,7 +1002,7 @@ def _totals(
     }
 
 
-def _pricing_evidence(setup: _Setup, outcome: _Outcome, today: date) -> dict[str, Any]:
+def _pricing_evidence(setup: _Setup, outcome: _Outcome, today: date) -> PricingEvidence:
     """The prices the run used, what they cover and what the fingerprints name."""
     resolution = outcome.pricing_resolution
     models = resolution["models"]
@@ -1051,13 +1054,13 @@ def _build_result(
     selection: Mapping[str, Any] | None,
     identity: dict[str, str] | None,
     control: RunControl,
-) -> dict[str, Any]:
+) -> Result:
     """The redacted result of a finished or stopped run: totals, evidence and decision."""
     config = setup.config
     prompt = setup.prompt
     settings = _settings(setup)
     cancelled = control.cancelled()
-    result = {
+    facts: RunFacts = {
         "schema_version": 1,
         "run_id": control.run_id,
         "timestamp": clock.now_utc().isoformat(),
@@ -1091,6 +1094,7 @@ def _build_result(
         "source_config": _source_config(config, settings),
         **_totals(outcome.models_result, cancelled),
     }
+    result = cast("Result", facts)  # the optional keys and the verdict follow
     if cancelled:
         result["cancelled"] = cancelled
     if config.get("_source_config_path"):
@@ -1102,7 +1106,7 @@ def _build_result(
     return redact_result(result)
 
 
-def redact_result(result: dict[str, Any]) -> dict[str, Any]:
+def redact_result(result: Result) -> Result:
     """`result` with secret-like values and base URLs masked, except its run identity.
 
     A well-formed `ci` holds names and numbers that github_actions checks
@@ -1111,8 +1115,8 @@ def redact_result(result: dict[str, Any]) -> dict[str, Any]:
     """
     redacted: dict[str, Any] = mask_base_urls(redact_secrets(result))
     if valid_ci_identity(result.get("ci")):
-        redacted["ci"] = dict(result["ci"])
-    return redacted
+        redacted["ci"] = dict(cast("dict[str, str]", result["ci"]))
+    return cast("Result", redacted)
 
 
 # The longest config name in a result file name. With the timestamp, run ID and
@@ -1130,7 +1134,7 @@ def _file_stem(timestamp: str, benchmark: str, run_id: str) -> str:
     return stem if redact_secrets(stem) == stem else f"{stamp}-{run_id[:8]}"
 
 
-def save_result(result: dict[str, Any], output_dir: Path) -> Path:
+def save_result(result: Result, output_dir: Path) -> Path:
     result = redact_result(result)
     output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     output_dir.chmod(0o700)
@@ -1171,7 +1175,7 @@ def paid_run(
     selection: Mapping[str, Any] | None = None,
     resolved: tuple[list[dict[str, Any]], list[dict[str, str]]] | None = None,
     today: date | None = None,
-) -> tuple[dict[str, Any], Path | None]:
+) -> tuple[Result, Path | None]:
     """The one way to a paid run: check the budget, lock, run and save.
 
     Each finished request is appended

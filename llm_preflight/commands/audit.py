@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Final, cast
 
 from .. import clock, reporting
 from ..redaction import redact_except_locales
 from ..scan.audit import scan_source
+
+if TYPE_CHECKING:
+    from ..shapes import AuditReport
 
 
 def run(args: argparse.Namespace) -> None:
@@ -43,10 +46,10 @@ def run(args: argparse.Namespace) -> None:
         raise SystemExit(judged.code)
 
 
-def _with_paths_masked(audit: dict[str, Any]) -> dict[str, Any]:
+def _with_paths_masked(audit: AuditReport) -> AuditReport:
     """The audit as printed."""
-    lists = ("references", "findings", "unresolved", "call_sites")
-    return {
+    lists: Final = ("references", "findings", "unresolved", "call_sites")
+    masked = {
         **audit,
         "root": redact_except_locales(audit["root"]),
         **{
@@ -57,3 +60,4 @@ def _with_paths_masked(audit: dict[str, Any]) -> dict[str, Any]:
             for name in lists
         },
     }
+    return cast("AuditReport", masked)

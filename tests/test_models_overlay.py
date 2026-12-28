@@ -1212,17 +1212,115 @@ def test_init_keeps_the_default_limit_when_no_limit_fits(project, monkeypatch, c
     assert "exceeds max_estimated_cost_usd" in err
 
 
-def test_init_starter_for_an_unrated_write_is_refused_with_the_reason(
-    project, monkeypatch, capsys
+def _starter(root):
+    return json.loads((root / "benchmark.json").read_text())
+
+
+@pytest.mark.parametrize(
+    "provider, model, extra",
+    [
+        ("openai", "gpt-6.1-sol", {}),
+        ("openai", "gpt-7", {}),
+        ("openrouter", "openai/gpt-6.1-sol", {}),
+        ("openai", "gpt-6.1-sol", {"cache_write_input_cost_per_million": None}),
+    ],
+    ids=["gpt-6.1", "gpt-7", "openrouter", "null-rate"],
+)
+def test_init_starter_turns_off_an_unrated_write(
+    project, monkeypatch, capsys, provider, model, extra
 ):
-    _overlay(project, prices={"openai": {"gpt-6.1-sol": _price()}})
+    _overlay(project, prices={provider: {model: _price(**extra)}})
+
+    code, _out, err = _init(monkeypatch, capsys, provider, model)
+
+    assert code == 0, err
+    assert "Warning" not in err
+    starter = _starter(project)
+    assert starter["request"]["provider_options"] == {
+        provider: {"prompt_cache_options": {"mode": "explicit"}}
+    }
+    assert starter["max_estimated_cost_usd"] == 0.05
+    assert starter["max_requests"] == 3
+    for flags in ((), ("--smoke",)):
+        plan = _plan(monkeypatch, capsys, project / "benchmark.json", *flags)
+        assert 0 < plan["maximum_estimated_cost_usd"] <= 0.05
+
+
+def test_init_fits_the_limit_after_turning_off_the_write(project, monkeypatch, capsys):
+    _overlay(project, prices={"openai": {"gpt-6.1-sol": _price(60.0, 300.0)}})
 
     code, _out, err = _init(monkeypatch, capsys, "openai", "gpt-6.1-sol")
 
     assert code == 0, err
+    assert _starter(project)["request"]["max_output_tokens"] < 128
+    plan = _plan(monkeypatch, capsys, project / "benchmark.json")
+    assert plan["maximum_estimated_cost_usd"] <= 0.05
+
+
+@pytest.mark.parametrize("model", ["gpt-5.6-cyber", "gpt-6.2-cyber"])
+def test_init_says_why_a_responses_starter_is_refused(
+    project, monkeypatch, capsys, model
+):
+    _overlay(project, prices={"openai": {model: _price()}})
+
+    code, _out, err = _init(monkeypatch, capsys, "openai", model)
+
+    assert code == 0, err
+    assert "provider_options" not in _starter(project)["request"]
+    assert f"Warning: the cost limit in this starter refuses it: openai:{model}" in err
+    assert "cache_write_input_cost_per_million" in err
+    assert DEFAULT in err
+    assert "--force" in err
     code, _out, err = _run(monkeypatch, capsys, "benchmark.json", "--dry-run")
     assert code == 2
-    assert 'prompt_cache_options.mode is "explicit"' in err
+    assert "a cache write the model makes" in err
+
+
+@pytest.mark.parametrize("model", ["gpt-5.6-cyber", "gpt-6.2-cyber"])
+def test_init_follows_its_own_advice(project, monkeypatch, capsys, model):
+    _overlay(project, prices={"openai": {model: _price()}})
+    _init(monkeypatch, capsys, "openai", model)
+    row = _price(cache_write_input_cost_per_million=8.75)
+    _overlay(project, prices={"openai": {model: row}})
+
+    code, _out, err = _run(
+        monkeypatch,
+        capsys,
+        *("init", "--template", "provider", "--provider", "openai"),
+        *("--model", model, "--api-key-env", "EXAMPLE_KEY", "--force"),
+    )
+
+    assert code == 0, err
+    assert "Warning" not in err
+    _plan(monkeypatch, capsys, project / "benchmark.json")
+
+
+@pytest.mark.parametrize(
+    "provider, model, row",
+    [
+        ("openai", "gpt-6.1-sol", _price(cache_write_input_cost_per_million=8.75)),
+        ("openai", "gpt-5.5", _price()),
+        ("anthropic", "claude-sonnet-5", _price()),
+        ("qwen", "qwen4-max", _price()),
+        ("openai", "gpt-unpriced", None),
+    ],
+    ids=["rated", "gpt-5.5", "anthropic", "qwen", "unpriced"],
+)
+def test_init_leaves_other_starters_alone(
+    project, monkeypatch, capsys, provider, model, row
+):
+    if row is not None:
+        _overlay(project, prices={provider: {model: row}})
+
+    code, _out, err = _init(monkeypatch, capsys, provider, model)
+
+    assert code == 0, err
+    assert "refuses it" not in err
+    request = _starter(project)["request"]
+    assert request == {
+        "temperature": 0,
+        "max_output_tokens": request["max_output_tokens"],
+    }
 
 
 def test_init_says_when_a_stale_overlay_row_covers_a_retirement(

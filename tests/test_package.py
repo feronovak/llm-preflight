@@ -559,6 +559,13 @@ def test_source_distribution_manifest_keeps_only_public_release_material():
     assert "legacy-pypi-shim" not in manifest
 
 
+def test_starter_workflow_baseline_step_accepts_an_inconclusive_comparison():
+    workflow = Path("examples/github-actions/preflight.yml").read_text()
+    step = workflow.split("- name: Compare a baseline")[1].split("- name:")[0]
+
+    assert 'test "$status" -eq 0 || test "$status" -eq 3\n' in step
+
+
 def test_first_run_starters_and_github_workflow_are_safe_and_documented():
     mock = json.loads(Path("examples/starter/mock-benchmark.json").read_text())
     assert mock["models"][0]["provider"] == "mock"

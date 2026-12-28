@@ -462,3 +462,140 @@ def test_mcp_diff_is_not_ok_when_the_current_result_failed(
     response = _mcp(tmp_path, "diff_baseline", baseline=baseline, current=current)
 
     assert response["result"]["structuredContent"]["ok"] is False
+
+
+def _saved_result(directory, name="result.json", summary=None, **top):
+    """A one-model result; `decision` and other top-level keys are as given."""
+    summary = {"success_rate": 1.0, "valid_output_rate": 1.0, **(summary or {})}
+    path = directory / name
+    path.write_text(json.dumps({"models": [{"name": "m", "summary": summary}], **top}))
+    return path
+
+
+_INCONCLUSIVE = {"state": "inconclusive"}
+_UNPROVEN = "the current result's own decision is inconclusive"
+
+
+@pytest.mark.parametrize("flags", [(), ("--json",)], ids=["text", "json"])
+def test_diff_ci_exits_3_when_the_current_result_is_inconclusive(
+    tmp_path, monkeypatch, capsys, flags
+):
+    baseline = _saved_result(tmp_path, "baseline.json")
+    current = _saved_result(tmp_path, "current.json", decision=_INCONCLUSIVE)
+    arguments = ("--diff", baseline, current, *flags)
+
+    code, out, _ = _cli(monkeypatch, capsys, *arguments, "--ci")
+
+    assert code == 3
+    assert _UNPROVEN in out
+    assert _cli(monkeypatch, capsys, *arguments)[0] == 0
+
+
+@pytest.mark.parametrize(
+    "top",
+    [
+        {"summary": {"success_rate": 0.0}, "decision": _INCONCLUSIVE},
+        {"cancelled": True, "decision": _INCONCLUSIVE},
+    ],
+    ids=["regressed", "cancelled"],
+)
+def test_diff_ci_exits_1_when_an_inconclusive_result_also_regressed(
+    tmp_path, monkeypatch, capsys, top
+):
+    baseline = _saved_result(tmp_path, "baseline.json")
+    current = _saved_result(tmp_path, "current.json", **top)
+
+    assert _cli(monkeypatch, capsys, "--diff", baseline, current, "--ci")[0] == 1
+
+
+@pytest.mark.parametrize(
+    "decision",
+    ["pass", None, {}, {"state": "maybe"}, {"state": ["pass"]}],
+    ids=["string", "null", "empty", "unknown-state", "list-state"],
+)
+def test_compare_results_treats_an_unreadable_decision_as_inconclusive(
+    tmp_path, monkeypatch, capsys, decision
+):
+    baseline = _saved_result(tmp_path, "baseline.json")
+    current = _saved_result(tmp_path, "current.json", decision=decision)
+
+    code, out, _ = _cli(
+        monkeypatch, capsys, "--diff", baseline, current, "--ci", "--json"
+    )
+
+    report = json.loads(out)
+    assert code == 3
+    assert report["ok"] is False
+    assert _UNPROVEN in report["warnings"]
+
+
+def test_mcp_diff_is_not_ok_when_the_current_result_is_inconclusive(tmp_path):
+    _saved_result(tmp_path, "baseline.json")
+    _saved_result(tmp_path, "current.json", decision=_INCONCLUSIVE)
+
+    response = _mcp(
+        tmp_path, "diff_baseline", baseline="baseline.json", current="current.json"
+    )
+
+    report = response["result"]["structuredContent"]
+    assert report["ok"] is False
+    assert _UNPROVEN in report["warnings"]
+
+
+@pytest.mark.parametrize("bad", ["baseline", "current"])
+def test_diff_ci_exits_2_on_a_nan_rate(tmp_path, monkeypatch, capsys, bad):
+    paths = [
+        _saved_result(
+            tmp_path,
+            f"{side}.json",
+            summary={"success_rate": float("nan")} if side == bad else None,
+        )
+        for side in ("baseline", "current")
+    ]
+
+    code, _, err = _cli(monkeypatch, capsys, "--diff", *paths, "--ci")
+    response = _mcp(
+        tmp_path, "diff_baseline", baseline="baseline.json", current="current.json"
+    )
+
+    assert code == 2
+    assert "not a finite number" in err
+    assert response["result"]["isError"] is True
+
+
+@pytest.mark.usefixtures("own_results")
+def test_baseline_ci_keeps_exit_3_for_an_inconclusive_run(
+    tmp_path, monkeypatch, capsys
+):
+    config = _config(tmp_path, validation={"exact": "ok"})
+    _cli(monkeypatch, capsys, config, "--output-dir", tmp_path / "out")
+    baseline = next((tmp_path / "out").glob("*.json"))
+    run = (config, "--baseline", baseline, "--ci", "--no-save")
+
+    code, out, _ = _cli(monkeypatch, capsys, *run)
+    json_code, json_out, _ = _cli(monkeypatch, capsys, *run, "--json")
+
+    assert code == json_code == 3
+    assert "Decision: inconclusive (exit 3)" in out
+    assert json.loads(json_out)["baseline_diff"]["ok"] is False
+
+
+@pytest.mark.usefixtures("own_results")
+def test_baseline_with_a_nan_rate_exits_2_before_any_request(
+    tmp_path, monkeypatch, capsys
+):
+    calls = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.run_benchmark", lambda *a, **k: calls.append(1)
+    )
+    baseline = _saved_result(
+        tmp_path, "baseline.json", summary={"success_rate": float("nan")}
+    )
+
+    code, _, err = _cli(
+        monkeypatch, capsys, _config(tmp_path), "--baseline", baseline, "--ci"
+    )
+
+    assert code == 2
+    assert "not a finite number" in err
+    assert calls == []

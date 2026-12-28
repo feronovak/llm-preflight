@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from .positions import (
@@ -41,6 +41,7 @@ _YAML_KEY = re.compile(
 _SPACES = re.compile(r"\s*")
 _FLOW_END = re.compile(r"[,}\]]")
 _YAML_DECORATION = re.compile(r"(?:[&!][^\s\[\]{},]*[ \t]*)*")
+_DECORATION_MARKS = ("&", "!")  # what an anchor or a tag starts with
 # An anchor or tag with a value after it.
 _DECORATION = r"(?:[&!][^\s\[\]{},]*\s+)"
 _DECORATED = re.compile(rf"^{_DECORATION}+(?![|>\s])")
@@ -383,6 +384,8 @@ class _State:
     code: str = ""  # without its comment
     # It only closes a comment from an earlier line, so it ends no list and no pair.
     closes: bool = False
+    # Collected here: passing each up through every phase would slow the scan.
+    hits: list[Hit] = field(default_factory=list)
 
 
 def _cut_comment(line: str, shape: str) -> tuple[str, str]:
@@ -558,7 +561,8 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                     _apply_quick(state, quick)
                     continue
         state.offset, state.raw, state.shape = offset, line, shape
-        yield from _read_line(doc, state)
+        _read_line(doc, state)
+    return iter(state.hits)
 
 
 def _read_key_end(
@@ -590,7 +594,7 @@ def _apply_quick(state: _State, quick: _Left) -> None:
         state.env = None
 
 
-def _read_line(doc: _Document, state: _State) -> Iterator[Hit]:
+def _read_line(doc: _Document, state: _State) -> None:
     """Read the line the state holds in full."""
     reads = _enter_line(doc, state)
     if not reads:
@@ -615,12 +619,12 @@ def _read_line(doc: _Document, state: _State) -> Iterator[Hit]:
         state.env = None
     # A list item, or a value below its key; few lines can hold one.
     if begins and alone and (state.depth or alone[0] in "&![" or alone in doc.known):
-        yield from _unkeyed_hits(doc, state, item, due)
+        _unkeyed_hits(doc, state, item, due)
     if state.listing:
-        yield from _listed_hits(doc, state, item, alone, next_line)
+        _listed_hits(doc, state, item, alone, next_line)
     for read in reads:
         if ":" in read:  # a key
-            yield from _keyed_hits(doc, state, read)
+            _keyed_hits(doc, state, read)
     if state.value_due or state.shape != state.raw:
         _note_due(doc, state, depth_after)
     state.depth = depth_after
@@ -702,7 +706,7 @@ def _follow_structure(doc: _Document, state: _State) -> int:
 
 def _unkeyed_hits(
     doc: _Document, state: _State, item: re.Match[str] | None, due: bool
-) -> Iterator[Hit]:
+) -> None:
     """The known IDs the line holds as a list item, or as a value below its key."""
     code = state.code
     alone = item["item"] if item else code[state.indent :]
@@ -715,7 +719,7 @@ def _unkeyed_hits(
         beyond_item = state.item_below
         if item and not state.depth:  # the column of the last `-`
             beyond, beyond_item = code.rfind("-", 0, item.start("item")), 0
-        yield from _bare_hits(doc, at, value, beyond, beyond_item)
+        state.hits.extend(_bare_hits(doc, at, value, beyond, beyond_item))
 
 
 def _listed_hits(
@@ -724,7 +728,7 @@ def _listed_hits(
     item: re.Match[str] | None,
     alone: str,
     next_line: bool,
-) -> Iterator[Hit]:
+) -> None:
     """What a line below a model key without a value holds for that key."""
     assert state.listing  # nosec B101  # the caller asked
     key, key_indent, item_indent = state.listing
@@ -732,7 +736,8 @@ def _listed_hits(
     if (item or next_line) and _BLOCK_MARK.fullmatch(alone):
         column = indent if item else key_indent
         if column >= key_indent and item_indent in (None, column):
-            yield from _block_value(doc.text, offset + len(state.raw), column, key)
+            block = _block_value(doc.text, offset + len(state.raw), column, key)
+            state.hits.extend(block)
     if item and indent >= key_indent:
         if item_indent in (None, indent):
             state.listing = (key, key_indent, indent)
@@ -740,7 +745,7 @@ def _listed_hits(
                 rest = _DECORATED.sub("", item["item"])
                 start = offset + item.end("item") - len(rest)
                 dash = code.rfind("-", 0, item.start("item"))
-                yield from _yaml_value(doc.text, start, rest, key, dash)
+                state.hits.extend(_yaml_value(doc.text, start, rest, key, dash))
     elif (
         next_line
         and (state.depth or indent > key_indent)
@@ -750,16 +755,17 @@ def _listed_hits(
         start = _YAML_DECORATION.match(code, indent).end()  # type: ignore[union-attr]
         value = _plain_value(code, start, in_flow=state.depth > 0)
         beyond = None if state.depth else key_indent
-        yield from _yaml_value(doc.text, offset + start, value, key, beyond)
+        found = _yaml_value(doc.text, offset + start, value, key, beyond)
+        state.hits.extend(found)
     elif not state.closes and indent <= key_indent:
         state.listing = None
     elif not item and item_indent is None and names_model(key):
         state.child = indent if state.child is None else state.child
         if indent == state.child and (entry := _YAML_ENTRY.fullmatch(code)):
-            yield from _entry_hits(doc.text, offset, entry)
+            state.hits.extend(_entry_hits(doc.text, offset, entry))
 
 
-def _keyed_hits(doc: _Document, state: _State, read: str) -> Iterator[Hit]:
+def _keyed_hits(doc: _Document, state: _State, read: str) -> None:
     """The values of the keys of one line."""
     quote_mark = _QUOTE.search(read)
     quoted: list[tuple[int, int]] | None = None
@@ -773,14 +779,14 @@ def _keyed_hits(doc: _Document, state: _State, read: str) -> Iterator[Hit]:
             inside = bisect_left(opens, column) - 1
             if inside >= 0 and column < quoted[inside][1]:
                 continue
-        yield from _key_hits(doc, state, read, match)
+        _key_hits(doc, state, read, match, column)
 
 
 def _key_hits(
-    doc: _Document, state: _State, read: str, match: re.Match[str]
-) -> Iterator[Hit]:
+    doc: _Document, state: _State, read: str, match: re.Match[str], column: int
+) -> None:
     """The value of one key, noting what the key leaves for later lines."""
-    offset, column = state.offset, match.start("key")
+    offset = state.offset
     key = match["key"].strip("\"'\ufeff")
     # Both patterns can match nothing, so `match` never returns None;
     # the type stubs cannot say so.
@@ -796,27 +802,27 @@ def _key_hits(
         state.block = column
         if is_model_key(key) and _BLOCK_MARK.fullmatch(read, start):
             state.below, state.item_below = column, 0  # the text is below
-            yield from _block_value(doc.text, offset + len(state.raw), column, key)
+            block = _block_value(doc.text, offset + len(state.raw), column, key)
+            state.hits.extend(block)
         return
     model_key = is_model_key(key)
     if model_key and start == len(read):
         state.listing, state.child, state.awaiting = (key, column, None), None, True
         return
     if model_key:
-        opening = match.group().lstrip().startswith(("{", ","))
+        in_flow = state.depth > 0 or match.group().lstrip().startswith(("{", ","))
     else:
         if key == "name":
             _note_name(state, read, start, column)
         if not doc.known or read.startswith(("{", '"', "'", "$"), start):
             return
-        opening = read[match.start()] in "{,"
-    in_flow = state.depth > 0 or opening
+        in_flow = state.depth > 0 or read[match.start()] in "{,"
     value = _plain_value(read, start, in_flow)
     beyond = _ONE_LINE if state.quote else None if in_flow else column
     if model_key:
-        yield from _yaml_value(doc.text, offset + start, value, key, beyond)
+        state.hits.extend(_yaml_value(doc.text, offset + start, value, key, beyond))
     elif value in doc.known or value[:1] == "[":
-        yield from _bare_hits(doc, offset + start, value, beyond)
+        state.hits.extend(_bare_hits(doc, offset + start, value, beyond))
 
 
 def _note_name(state: _State, read: str, start: int, column: int) -> None:
@@ -860,12 +866,6 @@ def _block_value(text: str, end: int, column: int, key: str) -> Iterator[Hit]:
         yield from _yaml_value(text, first.start(2), first[2].rstrip(), key, _ONE_LINE)
 
 
-def _drop_decorations(words: list[str]) -> None:
-    """Drop the anchors and tags that end `words`."""
-    while words and words[-1].startswith(("&", "!")):
-        words.pop()
-
-
 def _opens_block(code: str) -> bool:
     """Whether the line ends where a block string opens."""
     if "|" not in code and ">" not in code:
@@ -873,7 +873,8 @@ def _opens_block(code: str) -> bool:
     words = code.split()
     if not words or not _BLOCK_MARK.fullmatch(words.pop()):
         return False
-    _drop_decorations(words)
+    while words and words[-1].startswith(_DECORATION_MARKS):
+        words.pop()
     return not words or words[-1].endswith((":", "?", "-"))
 
 
@@ -958,7 +959,8 @@ def _starts_node(gap: str, node: bool, first: bool, in_flow: bool, keyed: bool) 
     if not gap or gap.isspace():
         return node
     words = gap.split()
-    _drop_decorations(words)
+    while words and words[-1].startswith(_DECORATION_MARKS):
+        words.pop()
     if not words:
         return node
     markers = ("?",) if in_flow else ("-", "---", "?")

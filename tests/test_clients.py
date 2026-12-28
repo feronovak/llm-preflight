@@ -4357,3 +4357,185 @@ def test_openrouter_preset_has_no_known_price(model, priced, provider_options):
 )
 def test_other_model_ids_and_routes_keep_their_price(model):
     assert unpriced_tier_settings(model, {}) == []
+
+
+def _qwen_reply(monkeypatch, usage, adapter="openai_chat", options=None, **model):
+    """One `qwen3.8-max` sample whose reply reports `usage`, and its client."""
+    if adapter == "openai_chat":
+        choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+        event = {"choices": [choice], "usage": usage}
+        body = f"data: {json.dumps(event)}\n\n".encode()
+    else:
+        reply = {"status": "completed", "output_text": "ok", "usage": usage}
+        body = json.dumps(reply).encode()
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda *_a, **_k: io.BytesIO(body),
+    )
+    route = {"provider": "qwen", "model": "qwen3.8-max"}
+    if adapter == "openai_responses":
+        route["adapter"] = adapter
+    client = create_client({**route, **model}, 10)
+    sample = client.run("hi", {"retry": {"max_attempts": 1}, **(options or {})})
+    assert sample["ok"] is True, sample["error"]
+    return client, sample
+
+
+def _qwen_cost(client, sample):
+    from llm_preflight.pricing import apply_public_pricing, estimate_sample_cost
+
+    return estimate_sample_cost(sample, apply_public_pricing(client.model))
+
+
+def _qwen_usage(adapter, details=None, **extra):
+    if adapter == "openai_chat":
+        counts = {"prompt_tokens": 3000, "completion_tokens": 20}
+        key = "prompt_tokens_details"
+    else:
+        counts = {"input_tokens": 3000, "output_tokens": 20}
+        key = "input_tokens_details"
+    return {**counts, **({key: details} if details is not None else {}), **extra}
+
+
+_MARK = {"cache_control": {"type": "ephemeral"}}
+_SESSION_HEADER = {"headers": {"x-dashscope-session-cache": "enable"}}
+_MARKED_PROMPT = [{"type": "text", "text": "s", **_MARK}]
+_BREAKPOINT_PROMPT = [
+    {"type": "text", "text": "s", "prompt_cache_breakpoint": {"mode": "explicit"}}
+]
+
+
+@pytest.mark.parametrize("details", [None, {"cache_write_tokens": None}])
+@pytest.mark.parametrize(
+    ("adapter", "options", "model"),
+    [
+        ("openai_chat", {"provider_options": {"extra": _MARK}}, {}),
+        ("openai_chat", {"system_prompt": _MARKED_PROMPT}, {}),
+        ("openai_chat", {"system_prompt": _BREAKPOINT_PROMPT}, {}),
+        (
+            "openai_chat",
+            {"provider_options": {"prompt_cache_options": {"mode": "implicit"}}},
+            {},
+        ),
+        ("openai_responses", {"provider_options": {"prompt_cache_options": {}}}, {}),
+        ("openai_responses", {}, _SESSION_HEADER),
+    ],
+)
+def test_qwen_reply_without_a_write_count_has_no_cost_when_a_write_was_asked(
+    monkeypatch, adapter, options, model, details
+):
+    client, sample = _qwen_reply(
+        monkeypatch, _qwen_usage(adapter, details), adapter, options, **model
+    )
+
+    assert sample["unreported_cache_write"] is True
+    assert _qwen_cost(client, sample) is None
+
+
+@pytest.mark.parametrize(
+    ("adapter", "options", "model"),
+    [
+        ("openai_chat", {}, {}),
+        ("openai_chat", {"provider_options": {"tools": [_MARK]}}, {}),
+        (
+            "openai_chat",
+            {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}},
+            {},
+        ),
+        ("openai_chat", {}, _SESSION_HEADER),
+        ("openai_responses", {}, {}),
+    ],
+)
+def test_qwen_reply_without_a_write_count_keeps_its_cost_when_none_was_asked(
+    monkeypatch, adapter, options, model
+):
+    client, sample = _qwen_reply(
+        monkeypatch, _qwen_usage(adapter), adapter, options, **model
+    )
+
+    assert "unreported_cache_write" not in sample
+    assert _qwen_cost(client, sample) == pytest.approx(0.00612)
+
+
+@pytest.mark.parametrize(("written", "cost"), [(0, 0.00612), (2156, None)])
+def test_qwen_stated_write_count_is_priced_as_before(monkeypatch, written, cost):
+    usage = _qwen_usage("openai_chat", {"cache_creation_input_tokens": written})
+    options = {"provider_options": {"extra": _MARK}}
+
+    client, sample = _qwen_reply(monkeypatch, usage, "openai_chat", options)
+
+    assert "unreported_cache_write" not in sample
+    assert sample["cache_write_input_tokens"] == written
+    assert _qwen_cost(client, sample) == (cost and pytest.approx(cost))
+
+
+_OWN_RATES = {
+    "input_cost_per_million": 2.0,
+    "output_cost_per_million": 6.0,
+    "cache_write_input_cost_per_million": 2.5,
+}
+
+
+def _billing_detail(**details):
+    return {"x_details": [{"prompt_tokens_details": details}]}
+
+
+@pytest.mark.parametrize(
+    ("written", "rates", "cost"),
+    [(2156, _OWN_RATES, 0.007198), (2156, {}, None), (0, {}, 0.00612)],
+)
+def test_session_cache_writes_are_read_from_x_details(
+    monkeypatch, written, rates, cost
+):
+    usage = _qwen_usage(
+        "openai_responses", **_billing_detail(cache_creation_input_tokens=written)
+    )
+
+    client, sample = _qwen_reply(
+        monkeypatch, usage, "openai_responses", **_SESSION_HEADER, **rates
+    )
+
+    assert sample["cache_write_input_tokens"] == written
+    assert _qwen_cost(client, sample) == (cost and pytest.approx(cost))
+
+
+@pytest.mark.parametrize(
+    "details", [{"cache_write_tokens": 2156}, {"cache_write_tokens": None}]
+)
+def test_writes_in_both_responses_fields_are_counted_once(monkeypatch, details):
+    usage = _qwen_usage(
+        "openai_responses",
+        details,
+        **_billing_detail(cache_write_tokens=2156, cache_creation_input_tokens=2156),
+    )
+
+    client, sample = _qwen_reply(monkeypatch, usage, "openai_responses", **_OWN_RATES)
+
+    assert sample["cache_write_input_tokens"] == 2156
+    assert _qwen_cost(client, sample) == pytest.approx(0.007198)
+
+
+_ENTRY = {"prompt_tokens_details": {"cache_creation_input_tokens": 1000}}
+
+
+@pytest.mark.parametrize(
+    ("x_details", "written"),
+    [
+        ("text", None),
+        ([None], None),
+        ({}, None),
+        ([{"prompt_tokens_details": "text"}], None),
+        ([_ENTRY, _ENTRY], 2000),
+        ([{"prompt_tokens_details": {"cache_write_tokens": "12"}}, _ENTRY], "12"),
+    ],
+)
+def test_malformed_x_details_does_not_fail_the_reply(monkeypatch, x_details, written):
+    usage = _qwen_usage("openai_responses", x_details=x_details)
+
+    client, sample = _qwen_reply(
+        monkeypatch, usage, "openai_responses", **_SESSION_HEADER, **_OWN_RATES
+    )
+
+    assert sample.get("cache_write_input_tokens") == written
+    assert (_qwen_cost(client, sample) is None) is (written != 2000)

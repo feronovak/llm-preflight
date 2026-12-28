@@ -5368,3 +5368,46 @@ def test_accepted_answer_is_refused_when_discovery_turns_empty(tmp_path, listed)
     assert reply["isError"] is True
     assert reply["structuredContent"]["error"] == _NO_MODELS
     assert not (tmp_path / "results").exists()
+
+
+def test_run_preflight_is_inconclusive_without_a_qwen_write_count(
+    monkeypatch, tmp_path
+):
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    usage = {"prompt_tokens": 3000, "completion_tokens": 20}
+    body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    model = {
+        "provider": "qwen",
+        "model": "qwen3.8-max",
+        "input_cost_per_million": 2.0,
+        "output_cost_per_million": 6.0,
+    }
+    options = {"prompt_cache_options": {"mode": "implicit"}}
+    config = {
+        "prompt": "hi",
+        "repetitions": 1,
+        "warmups": 0,
+        "request": {"provider_options": options},
+        "models": [model],
+    }
+    (tmp_path / "benchmark.json").write_text(json.dumps(config))
+
+    result = _tool_call(
+        tmp_path,
+        "run_preflight",
+        {"config": "benchmark.json", "confirm_paid_run": True},
+    )["result"]
+
+    assert result["isError"] is False, result["content"]
+    content = result["structuredContent"]
+    assert content["decision"]["state"] == "inconclusive"
+    coverage = content["models"][0]["summary"]["cost_coverage"]
+    assert coverage["unreported_cache_write_requests"] == 1

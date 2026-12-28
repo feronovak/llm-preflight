@@ -11,6 +11,7 @@ import ast
 import json
 import math
 import os
+import re
 import shlex
 from bisect import bisect_right
 from collections.abc import Callable, Iterable
@@ -69,6 +70,8 @@ MAX_RESPONSES = 20
 MAX_DEPTH = 200
 
 _READ_SUFFIXES = {".py", ".json"}
+# `_sunder_` and `__dunder__`, as `enum` tells them apart from members.
+_RESERVED_NAME = re.compile(r"_[^_](.*[^_])?_|__[^_](.*[^_])?__")
 _CALL_KEYWORDS = {"response_format", "response_model", "text_format", "output_type"}
 _PARSE_METHODS = {"model_validate_json", "parse_raw"}
 _FENCE_STRIPPERS = {
@@ -170,6 +173,7 @@ class _Mapped:
     schema: dict[str, Any] | None
     notes: list[str] = field(default_factory=list)
     opened: bool = False  # a validator takes the value first, in any shape
+    limits: dict[str, Any] = field(default_factory=dict)  # by ge, gt, le, lt
 
 
 @dataclass
@@ -531,12 +535,26 @@ def _bound(node: ast.expr | None) -> Any:
     return constant_value(node)
 
 
-def _apply_bounds(
-    schema: dict[str, Any], options: dict[str, ast.expr], notes: list[str]
+def _set_limit(
+    schema: dict[str, Any], limits: dict[str, Any], key: str, value: Any
 ) -> None:
+    """Draft the stricter of a side's two limits; a repeated one replaces itself."""
+    limits[key] = value
+    keys, target, stricter = (
+        (("ge", "gt"), "minimum", max)
+        if key in {"ge", "gt"}
+        else (("le", "lt"), "maximum", min)
+    )
+    schema[target] = stricter(limits[name] for name in keys if name in limits)
+
+
+def _apply_bounds(mapped: _Mapped, options: dict[str, ast.expr]) -> None:
+    schema, notes = mapped.schema, mapped.notes
+    if schema is None:
+        return
     kind = schema.get("type")
     handled: set[str] = set()
-    for key, target in (("ge", "minimum"), ("le", "maximum")):
+    for key in ("ge", "le"):
         bound = _bound(options.get(key))
         if key in options and is_finite_number(bound) and kind in {"integer", "number"}:
             round_ = (
@@ -544,14 +562,13 @@ def _apply_bounds(
                 if kind == "integer"
                 else None
             )
-            schema[target] = round_(bound) if round_ else bound
+            _set_limit(schema, mapped.limits, key, round_(bound) if round_ else bound)
             handled.add(key)
-    for key, target in (("gt", "minimum"), ("lt", "maximum")):
+    for key in ("gt", "lt"):
         bound = _bound(options.get(key))
         if key in options and is_finite_number(bound) and kind == "integer":
-            schema[target] = (
-                math.floor(bound) + 1 if key == "gt" else math.ceil(bound) - 1
-            )
+            inward = math.floor(bound) + 1 if key == "gt" else math.ceil(bound) - 1
+            _set_limit(schema, mapped.limits, key, inward)
             handled.add(key)
     for key, target in (("min_length", "minItems"), ("max_length", "maxItems")):
         bound = _bound(options.get(key))
@@ -590,8 +607,8 @@ def _annotation(
     node: ast.expr, ctx: _Context, where: _Where, options: dict[str, ast.expr]
 ) -> _Mapped:
     mapped = _map(node, ctx, where)
-    if mapped.schema is not None and options:
-        _apply_bounds(mapped.schema, options, mapped.notes)
+    if options:
+        _apply_bounds(mapped, options)
     return mapped
 
 
@@ -730,9 +747,9 @@ def _annotated(inner: list[ast.expr], ctx: _Context, where: _Where) -> _Mapped:
     mapped = _map(inner[0], ctx, where)
     for extra in inner[1:]:
         call = field_call(extra)
-        if call is not None and mapped.schema is not None:
-            _apply_bounds(mapped.schema, call_keywords(call), mapped.notes)
-        elif call is None:
+        if call is not None:
+            _apply_bounds(mapped, call_keywords(call))
+        else:
             construct = ast.unparse(extra)
             ctx.skip(
                 file,
@@ -782,13 +799,35 @@ def _class_schema(cls: Class, ctx: _Context, path: str) -> _Mapped:
         ctx.stack.pop()
 
 
+def _ignored_names(assigns: list[ast.Assign]) -> set[str]:
+    """The names listed in the string value of `_ignore_`."""
+    ignored: set[str] = set()
+    for item in assigns:
+        value = constant_value(item.value)
+        if isinstance(value, str) and any(
+            isinstance(t, ast.Name) and t.id == "_ignore_" for t in item.targets
+        ):
+            ignored.update(value.replace(",", " ").split())
+    return ignored
+
+
+def _is_enum_setting(item: ast.Assign, ignored: set[str]) -> bool:
+    """A constant that only names `Enum` never makes members of."""
+    return isinstance(item.value, ast.Constant) and all(
+        isinstance(t, ast.Name) and (t.id in ignored or _RESERVED_NAME.fullmatch(t.id))
+        for t in item.targets
+    )
+
+
 def _enum_class(cls: Class, ctx: _Context) -> _Mapped:
+    assigns = [item for item in cls.node.body if isinstance(item, ast.Assign)]
+    ignored = _ignored_names(assigns)
+    members = [item for item in assigns if not _is_enum_setting(item, ignored)]
     values = [
         constant_value(item.value)
-        for item in cls.node.body
-        if isinstance(item, ast.Assign) and isinstance(item.value, ast.Constant)
+        for item in members
+        if isinstance(item.value, ast.Constant)
     ]
-    members = [item for item in cls.node.body if isinstance(item, ast.Assign)]
     schema = _enum_schema(values) if len(values) == len(members) else None
     if schema is None:
         return _unmapped(

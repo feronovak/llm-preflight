@@ -1824,6 +1824,79 @@ def test_a_block_that_opens_on_its_own_line_is_read(tmp_path, text):
     assert _ids(tmp_path, "c.yaml", text) == ["codestral-2405"]
 
 
+@pytest.mark.parametrize("decoration", ["&m ", "!!str ", "&m !!str ", "&m  "])
+@pytest.mark.parametrize("mark", [">-", "|"])
+@pytest.mark.parametrize(
+    ("layout", "line"),
+    [
+        ("model:\n  {block}\n    codestral-2405\n", 3),
+        ("models:\n  - {block}\n    codestral-2405\n", 3),
+        ("models:\n  - - {block}\n      codestral-2405\n", 3),
+        (
+            "env:\n  - name: MODEL\n    value:\n      {block}\n        codestral-2405\n",
+            5,
+        ),
+    ],
+    ids=["next-line", "item", "nested-item", "name-value"],
+)
+def test_a_block_behind_an_anchor_or_tag_is_read(
+    tmp_path, decoration, mark, layout, line
+):
+    found = _found(tmp_path, "c.yaml", layout.format(block=decoration + mark))
+
+    assert _models(found) == [(line, "codestral-2405")]
+    assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model:\n  &m >-\n    claude-2.1\n",
+        "model:\n  - !!str |\n    claude-2.1\n",
+    ],
+)
+def test_a_retired_id_in_a_decorated_block_fails_ci(tmp_path, monkeypatch, text):
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_a_decorated_block_only_at_its_span(tmp_path):
+    done, failed, after = _apply(
+        tmp_path, "c.yaml", b"model:\r\n  &m >-\r\n    gpt-gone\r\nnote: gpt-gone-x\r\n"
+    )
+
+    assert [len(done), failed] == [1, []]
+    assert after == b"model:\r\n  &m >-\r\n    gpt-new\r\nnote: gpt-gone-x\r\n"
+
+
+def test_a_decorated_block_holding_a_pair_is_counted_once(tmp_path):
+    text = "models:\n  &m >-\n    a: zeta-9901\n"
+
+    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "skipped"),
+    [
+        ("model:\n  &m >-\n    codestral-2405\n    and more words\n", 0),
+        ("models:\n  - &m >-\n    codestral-2405\n    and more words\n", 1),
+    ],
+)
+def test_a_decorated_block_of_several_lines_is_not_read(tmp_path, text, skipped):
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == []
+    assert found["coverage"]["skipped"] == skipped
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -2516,10 +2589,13 @@ def test_lines_read_quickly_give_the_same_result(tmp_path, text, models):
     assert _ids(tmp_path, "c.yaml", text) == models
 
 
-def test_a_block_mark_after_two_spaces_is_still_counted(tmp_path):
+def test_a_block_mark_after_two_spaces_is_read(tmp_path):
     text = "models:\n  - &a  >-\n    codestral-2501\n"
 
-    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == 1
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert [model for _, model in _models(found)] == ["codestral-2501"]
+    assert found["coverage"]["skipped"] == 0
 
 
 def test_templates_closed_on_their_line_read_no_string_spans(tmp_path, monkeypatch):

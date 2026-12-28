@@ -443,3 +443,31 @@ def test_verdicts_are_not_copied_without_a_data_file():
     audit = {"references": [{"model": "gpt-4o", "retirement": verdict}]}
 
     assert _audit_verdicts(audit)[0] is verdict
+
+
+def test_report_html_on_an_ascii_stdout_uses_character_references(tmp_path):
+    payload = sample_result()
+    payload["pricing_coverage"] = {
+        "models": [
+            {
+                "provider": "mock",
+                "model": "m",
+                "status": "priced",
+                "source": "user override",
+                "as_of": "• é 😀",
+            }
+        ]
+    }
+    saved = tmp_path / "result.json"
+    saved.write_text(json.dumps(payload))
+
+    completed = subprocess.run(
+        [sys.executable, "-m", "llm_preflight", "report", str(saved)],
+        capture_output=True,
+        env={"PYTHONIOENCODING": "ascii"},
+        check=False,
+    )
+
+    assert completed.returncode == 0
+    assert completed.stdout.isascii()
+    assert b"&#8226; &#233; &#128512;" in completed.stdout

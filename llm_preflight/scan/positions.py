@@ -49,6 +49,7 @@ QUOTED_ID = re.compile(
     + DATE_SUFFIX
     + r"(?P=quote)"
 )
+_DATED_ID = re.compile(r"(?P<value>[A-Za-z0-9][A-Za-z0-9._:/-]*)@[0-9]{8}")
 # A key that ends in one of these describes a model; it does not name one.
 NOT_A_NAME = {
     "class",
@@ -182,6 +183,12 @@ def is_known_id(value: str, bundled: frozenset[str]) -> bool:
 def is_known_plain(value: str, bundled: frozenset[str]) -> bool:
     """A known ID that unquoted text can be: `O3` is also a compiler option."""
     return ("-" in value or "/" in value) and is_known_id(value, bundled)
+
+
+def before_date(value: str, bundled: frozenset[str]) -> str | None:
+    """The known ID of a whole `ID@` with eight digits, which `O3` alone is not."""
+    found = _DATED_ID.fullmatch(value)
+    return found["value"] if found and is_known_id(found["value"], bundled) else None
 
 
 def has_row(value: str, bundled: frozenset[str]) -> bool:

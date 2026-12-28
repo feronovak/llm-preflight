@@ -55,6 +55,9 @@ all three refuse unknown settings, wrong types and the values in this list:
   [wrong provider](#adapter-names-by-provider)
 - `request.retry.retry_on`, also in a prompt: an unknown word
 - `timeout_seconds`: zero, negative, not finite or above `9223372036`
+- `request.retry.initial_delay_seconds` and `jitter_seconds`, also in a prompt:
+  above `9000000000` when `max_delay_seconds` is above it too and the config
+  retries
 - `warmups`, `repetitions` and `suite_repetitions`: negative or above `10^12`
 - `max_output_tokens`, `max_tokens`, `max_attempts`, `max_requests` and a
   model's price: a whole number too large to compute with (about `1.8 × 10^308`)
@@ -130,7 +133,11 @@ and `retry_on`, a list of the failures to retry. It defaults to `rate_limit`,
 `timeout`, `transient_provider` and `network`, and also takes `provider_error`,
 `credentials`, `not_found` and `unsupported_parameter`; any other word is
 refused. `[]` retries nothing. A `max_attempts` too large to compute with is a
-config error.
+config error. No wait is longer than `9000000000` seconds (about 285 years),
+including one the multiplier grows past that. A first wait that would be longer
+is refused: `initial_delay_seconds` or `jitter_seconds` above that limit while
+`max_delay_seconds` is above it too. This does not apply when `max_attempts` is
+1 or less or `retry_on` is `[]`, because such a config never waits.
 
 ## `models` and `discovery`
 

@@ -341,7 +341,7 @@ def test_bedrock_example_passes_offline_checks(monkeypatch, capsys):
 
 
 def test_bedrock_ergo_run_without_a_write_count_costs_the_write_rate(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path, capsys, snapshot_review_day
 ):
     usage = {
         "choices": [],

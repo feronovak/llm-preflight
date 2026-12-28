@@ -630,6 +630,40 @@ def test_a_bare_unbundled_id_under_a_secret_key_is_not_reported(tmp_path, key, v
 
 
 @pytest.mark.parametrize(
+    ("name", "text", "found"),
+    [
+        ("c.yaml", "first_pass_model: {}\n", []),
+        ("c.yaml", "auth_models: [{}]\n", []),
+        ("c.yaml", "model: {{password: {}}}\n", [(1, None)]),
+        ("c.yaml", "model:\n  password: {}\n", [(2, None)]),
+        (".env.example", "MODEL_PASSWORD={}\n", []),
+    ],
+)
+def test_a_dated_id_a_secret_key_reads_by_position_is_unchanged(
+    tmp_path, name, text, found
+):
+    report = _found(tmp_path, name, text.format("claude-3-haiku@20240307"))
+
+    assert _models(report) == found
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("c.yaml", "password: {}\n"),
+        ("c.yaml", "name: MODEL_PASSWORD\nvalue: {}\n"),
+        (".env.example", "PASSWORD={}\n"),
+    ],
+)
+def test_a_dated_id_under_another_secret_key_is_reported_like_the_plain_one(
+    tmp_path, name, text
+):
+    report = _found(tmp_path, name, text.format("claude-3-haiku@20240307"))
+
+    assert [model for _, model in _models(report)] == ["claude-3-haiku"]
+
+
+@pytest.mark.parametrize(
     ("name", "text"),
     [
         ("c.yaml", 'MODEL_PASSWORD: "o1-Zx9qLw7"\n'),  # pragma: allowlist secret

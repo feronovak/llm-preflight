@@ -15,6 +15,7 @@ from .positions import (
     Hit,
     Position,
     ScriptReading,
+    before_date,
     bundled_ids,
     hit_kind,
     is_bundled,
@@ -72,11 +73,7 @@ def scan_positions(source: str | SourceFile, suffix: str) -> list[Position]:
     if suffix in _YAML_SUFFIXES:
         long = {hit.start for hit in hits if len(hit.value.splitlines()) > 1}
         family = [item for item in family if item[0] not in long]
-    family += [
-        (hit.start, hit.end, hit.value)
-        for hit in hits
-        if not hit.key and is_known_plain(hit.value, bundled)
-    ]
+    family += _plain_ids(text, hits, bundled)
     ends = {start: end for start, end, _ in family}
     kinds: dict[tuple[str, str, bool, bool], str | None] = {}
     # Nested values come last: one already reported is not counted again.
@@ -110,6 +107,23 @@ def scan_positions(source: str | SourceFile, suffix: str) -> list[Position]:
             line, start, end, value, "reference", by_position=False
         )
     return sorted(found.values(), key=lambda item: (item.start, item.end))
+
+
+def _plain_ids(
+    text: str, hits: list[Hit], bundled: frozenset[str]
+) -> Iterator[tuple[int, int, str]]:
+    """Known IDs that are a whole value: without a key, or dated under any key."""
+    withheld: set[int] | None = None  # where a key that marks a credential reads
+    for hit in hits:
+        model = "@" in hit.value and before_date(hit.value, bundled)
+        if model and text.startswith(hit.value, hit.start):
+            if withheld is None:
+                withheld = {h.start for h in hits if h.key and marks_secret(h.key)}
+            if hit.start not in withheld:
+                yield hit.start, hit.start + len(model), model
+                continue
+        if not hit.key and is_known_plain(hit.value, bundled):
+            yield hit.start, hit.end, hit.value
 
 
 def _family_strings(

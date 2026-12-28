@@ -27,7 +27,8 @@ block, and exits 2; a usage error, or a benchmark command's config error, adds a
 it is read as the `REF`; put the config first or write `--change-plan=REF`.
 
 When the terminal's encoding cannot print a character, it is written as a JSON
-escape (`\u2022`), so printed JSON still parses to the same values.
+escape (`\u2022`), so printed JSON still parses to the same values. HTML from
+`report` is the exception: it uses HTML character references.
 
 An unknown or wrong-typed setting in a config is an error of the same kind and
 names the setting; see [strict settings](configuration-schema.md#strict-settings).

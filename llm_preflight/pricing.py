@@ -273,6 +273,28 @@ def bills_gemini_writes(model: dict[str, Any], today: date | None = None) -> boo
     )
 
 
+def is_bedrock_ergo(model: dict[str, Any]) -> bool:
+    """Whether this is Amazon Ergo on Bedrock, which caches without being asked."""
+    return (
+        model.get("provider") == "bedrock"
+        and "amazon.ergo-" in str(model.get("model")).lower()
+    )
+
+
+def _may_hold_ergo_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
+    """True when a bundled or overlay Ergo reply leaves its uncached input unsplit.
+
+    Ergo writes to the cache unasked, so any of that input may be a write.
+    """
+    return (
+        is_bedrock_ergo(model)
+        and _price_source(model) in _SNAPSHOT_SOURCES
+        and sample.get("cache_write_input_tokens") is None
+        and valid_token_count(sample.get("input_tokens"))
+        and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
+    )
+
+
 def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     """True when Gemini writes are surcharged but the response never reports them.
 
@@ -454,6 +476,12 @@ def sample_cost_evidence(
         and _above_listed_size(model, int(input_tokens))
     ):
         write_price = max(cast(float, write_price), cast(float, input_price))
+    if _may_hold_ergo_writes(sample, model):
+        input_price = (
+            max(cast(float, input_price), cast(float, write_price))
+            if is_rate(input_price) and is_rate(write_price)
+            else None
+        )
     required_prices = [input_price, output_price]
     if cached_tokens and valid_token_count(cached_tokens):
         required_prices.append(cached_price)

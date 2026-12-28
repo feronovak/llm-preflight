@@ -40,6 +40,7 @@ from .pricing import (
     cache_writes_unread,
     estimate_sample_cost,
     hours_unread,
+    is_bedrock_ergo,
     owner_price_warnings,
     pricing_coverage_report,
     pricing_freshness_report,
@@ -477,9 +478,15 @@ def _unrated_write_advice(
     ]
     # Google reports no written count, so an added write rate would not help.
     gemini = [model for model in unrated if bills_gemini_writes(model, today)]
+    # Ergo needs its own advice: an owner price is used as written.
+    ergo = [model for model in unrated if is_bedrock_ergo(model)]
     # Where AWS documents no way to turn the caching off, only rates help.
-    fixed = [model for model in unrated if cannot_turn_writes_off(model)]
-    others = [model for model in unrated if model not in gemini + fixed]
+    fixed = [
+        model
+        for model in unrated
+        if cannot_turn_writes_off(model) and model not in ergo
+    ]
+    others = [model for model in unrated if model not in gemini + ergo + fixed]
     advice = ""
     for named, first in ((others, "keep the request from writing, or "), (fixed, "")):
         if named:
@@ -489,6 +496,14 @@ def _unrated_write_advice(
                 "output_cost_per_million and cache_write_input_cost_per_million for "
                 "the lifetime used, with pricing_tiers where the price has sizes)"
             )
+    if ergo:
+        advice += (
+            f" (the price of model {_model_names(ergo)} states no cache-write rate: "
+            "add cache_write_input_cost_per_million to its models data file row, or "
+            "set your own input_cost_per_million and "
+            "cache_write_input_cost_per_million both to the write rate, with "
+            "output_cost_per_million, and pricing_tiers where the price has sizes)"
+        )
     if gemini:
         advice += (
             f" (the price of model {_model_names(gemini)} states no cache-write rate "

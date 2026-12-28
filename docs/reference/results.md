@@ -262,7 +262,10 @@ input, also makes it unavailable. Reported writes need a known write price.
 Missing optional cache
 counts use the ordinary uncached rate, except a missing Qwen
 [write count](../guides/pricing-and-safety.md#pricing-confidence) after the
-request asked for a write, which can leave the cost unknown. Gemini requires a reported candidate
+request asked for a write, which can leave the cost unknown, and a missing
+Amazon Ergo [write count](../guides/native-providers.md#amazon-bedrock) on
+`bedrock`: with a bundled or overlay price, uncached input then costs the write
+rate, or the cost is unknown. Gemini requires a reported candidate
 count and adds a valid reported reasoning count; an omitted optional reasoning
 count adds nothing.
 

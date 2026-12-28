@@ -4383,6 +4383,9 @@ def test_hosted_tool_is_marked_by_every_client(monkeypatch):
 
 _BASH_TOOL = {"type": "bash_20250124", "name": "bash"}
 _EDITOR_TOOL = {"type": "text_editor_20250728", "name": "str_replace_based_edit_tool"}
+_MEMORY_TOOL = {"type": "memory_20250818", "name": "memory"}
+# A toolset entry has no name of its own.
+_COMPUTER_TOOLSET = {"type": "computer_toolset_20260801"}
 _OWN_TOOL = {"name": "f", "input_schema": {"type": "object"}}
 _ANTHROPIC_SEARCH = {"type": "web_search_20250305", "name": "web_search"}
 
@@ -4393,8 +4396,21 @@ _ANTHROPIC_SEARCH = {"type": "web_search_20250305", "name": "web_search"}
         ([_BASH_TOOL], False),
         ([_EDITOR_TOOL], False),
         ([_BASH_TOOL, _EDITOR_TOOL, _OWN_TOOL], False),
+        ([_MEMORY_TOOL], False),
+        ([{"type": "computer_20250124", "name": "computer"}], False),
+        ([{"type": "computer_20251124", "name": "computer"}], False),
+        ([_COMPUTER_TOOLSET], False),
+        ([{"type": "browser_toolset_20260801"}], False),
+        ([{"type": "wait_20261101", "name": "wait"}], False),
+        ([_MEMORY_TOOL, _COMPUTER_TOOLSET, _BASH_TOOL, _OWN_TOOL], False),
         ([_BASH_TOOL, _ANTHROPIC_SEARCH], True),
         ([{"type": "code_execution_20250825", "name": "code_execution"}], True),
+        ([_MEMORY_TOOL, _ANTHROPIC_SEARCH], True),
+        ([_COMPUTER_TOOLSET, {"type": "mcp_toolset", "mcp_server_name": "s"}], True),
+        ([{"type": "mcp_toolset", "mcp_server_name": "s"}], True),
+        # Only the listed versions are excused.
+        ([{"type": "computer_20990101", "name": "computer"}], True),
+        ([{"type": "memory_20990101", "name": "memory"}], True),
     ],
 )
 def test_anthropic_tools_the_caller_runs_are_not_marked(monkeypatch, tools, marked):
@@ -4409,12 +4425,13 @@ def test_anthropic_tools_the_caller_runs_are_not_marked(monkeypatch, tools, mark
     ]
 
 
-def test_anthropic_tool_names_on_another_provider_are_marked(monkeypatch):
+@pytest.mark.parametrize("tool", [_BASH_TOOL, _MEMORY_TOOL, _COMPUTER_TOOLSET])
+def test_anthropic_tool_names_on_another_provider_are_marked(monkeypatch, tool):
     _, sample = _client_sample(
         monkeypatch,
         {"provider": "openai_compatible", "model": "m"},
         _CHAT_REPLY,
-        {"tools": [_BASH_TOOL]},
+        {"tools": [tool]},
     )
 
     assert sample["unpriced_hosted_tool"] is True

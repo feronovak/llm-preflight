@@ -129,9 +129,11 @@ without a cost limit.
   counts whenever it is not `null`. The others count as not set when empty or
   `false`. The results of such a run report no cost either, because the fee is
   not known, so the run is `inconclusive`. Two cases keep their result cost,
-  though the maximum stays unknown: Anthropic's `bash_*` and `text_editor_*`
-  tools on `provider: anthropic`, which you run, and OpenRouter `plugins` whose
-  every entry has `enabled: false`;
+  though the maximum stays unknown: Anthropic's client tools on
+  `provider: anthropic`, which you run (`bash_*`, `text_editor_*`,
+  `memory_20250818`, `computer_20250124`, `computer_20251124`,
+  `computer_toolset_20260801`, `browser_toolset_20260801` and `wait_20261101`),
+  and OpenRouter `plugins` whose every entry has `enabled: false`;
 - `request.input_images`;
 - a model on `provider: xai` that reasons. xAI bills reasoning tokens at the
   output rate, and its documented output limits cover visible output only

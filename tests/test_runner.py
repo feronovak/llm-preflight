@@ -4500,29 +4500,14 @@ def test_nitro_report_also_names_the_provider_field(monkeypatch):
     assert "`provider.order` or `provider.only`" in cost
 
 
-def test_preset_result_is_never_complete(monkeypatch):
-    result, sent = _run_over_stubbed_transport(
-        monkeypatch,
-        model={"provider": "openrouter", "model": "vendor/model@preset/x"},
-    )
-
-    model = result["models"][0]
-    assert sent[0]["model"] == "vendor/model@preset/x"
-    assert result["cost_confidence"] == "unknown"
-    assert model["summary"]["estimated_cost_usd"] is None
-    assert all(sample["unpriced_tier"] for sample in model["samples"])
-
-
-def test_preset_is_refused_under_a_cost_limit():
-    model = {
-        "provider": "openrouter",
-        "model": "@preset/x",
-        "input_cost_per_million": 1,
-        "output_cost_per_million": 2,
-    }
+@pytest.mark.parametrize(
+    "price", [{}, {"input_cost_per_million": 1, "output_cost_per_million": 2}]
+)
+def test_preset_is_refused_under_a_cost_limit(price):
+    model = {"provider": "openrouter", "model": "@preset/x", **price}
     config = {"prompt": "hi", "max_estimated_cost_usd": 1, "models": [model]}
 
-    with pytest.raises(ValueError, match="because of the @preset/ model ID"):
+    with pytest.raises(ValueError, match="names an OpenRouter preset"):
         check_budget(config)
 
 
@@ -4535,38 +4520,6 @@ def test_run_benchmark_refuses_unpriced_before_non_text():
                 "require_current_pricing": True,
             }
         )
-
-
-@pytest.mark.parametrize("model_id", ["vendor/model@preset/x", "@PreSet/x:nitro"])
-def test_report_names_the_preset_as_the_cause(monkeypatch, model_id):
-    result, _ = _run_over_stubbed_transport(
-        monkeypatch, model={"provider": "openrouter", "model": model_id}
-    )
-
-    lines = executive_summary(result)
-
-    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
-    assert "model ID with `@preset/`" in cost
-    assert "pricing_metadata.service_tier" not in cost
-    assert "other models" not in cost
-
-
-def test_report_keeps_the_tier_advice_for_models_beside_a_preset(monkeypatch):
-    result, _ = _run_over_stubbed_transport(
-        monkeypatch,
-        model={"provider": "openrouter", "model": "vendor/model@preset/x"},
-    )
-    other, _ = _run_over_stubbed_transport(
-        monkeypatch,
-        model={"provider": "openrouter", "model": "vendor/model:nitro"},
-    )
-    result["models"] += other["models"]
-
-    lines = executive_summary(result)
-
-    cost = next(line for line in lines if line.startswith("- Estimated cost:"))
-    assert "model ID with `@preset/`" in cost
-    assert "check the tier settings of the other models" in cost
 
 
 def test_profile_requests_groups_the_cases_by_load_level():

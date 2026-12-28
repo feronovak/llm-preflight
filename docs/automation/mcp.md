@@ -297,9 +297,9 @@ For Claude Code, the same folder is a
 [Claude Code plugin](claude-code-plugin.md) that also runs the no-spend checks
 when a turn ends.
 
-On the standard protocol path, `tools/list` also declares a client-visible
-safety hint for every tool, a description for every input and a JSON output
-schema for its structured result. An output schema names the top-level fields
+On both protocol paths, `tools/list` returns a title and client-visible safety
+hints for every tool, a description for every input and a JSON output schema for
+its structured result. An output schema names the top-level fields
 and requires none: a tool error holds `error`, and after a failed save the
 result too. The
 [results reference](../reference/results.md) describes the nested fields of
@@ -309,8 +309,12 @@ result too. The
 `draft_contract` the [draft-contract guide](../guides/draft-contract.md).
 `audit_source`, `validate_config`, `dry_run_plan`, `diff_baseline`,
 `verify`, `gate`, `migrate_plan` and `draft_contract` are read-only and closed to the external world;
-`audit_source`, `verify`, `gate` and `draft_contract` are also marked idempotent. `run_preflight` is marked as external-world capable,
-because a confirmed live configuration can contact a provider.
+`audit_source`, `verify`, `gate` and `draft_contract` are also marked idempotent.
+`run_preflight` is marked as external-world capable, destructive and not
+idempotent: a confirmed live run spends money that cannot be undone, and a repeat
+spends it again. It does not overwrite or delete files. Hints describe a tool and
+not one call, so they apply to mock runs too. They do not replace
+`confirm_paid_run` or elicitation.
 
 ## Connect common coding agents
 

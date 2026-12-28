@@ -310,7 +310,7 @@ All notable changes to this project are documented here.
 - `temperature: NaN` is sent, `--env ""` is ignored, and an image set only in an environment is refused for lack of a config file.
 - The Markdown report prints `n/as` for a missing p95 latency.
 - `pricing-refresh --write` overwrites your own OpenRouter price when it has no `pricing_metadata`.
-- A model that cannot take `input_images` is refused only when its turn comes, after the models before it were sent and paid (also in 2.34.1).
+- The Anthropic and OpenAI Responses adapters refuse `input_images` only when their turn comes, after the models before them were sent and paid (also in 2.34.1).
 - Listed web search and reasoning prices of an OpenRouter model are not read, so its catalog price can be too low (also in 2.34.1).
 - On `qwen`, `enable_code_interpreter` leaves the maximum cost known, although a provider-run tool can add to it (also in 2.34.1).
 - On GPT-5.6 and later, a reply that reports no cache-write count has its input priced at the input rate, below the cache-write rate, and the cost still counts as complete (also in 2.34.1).

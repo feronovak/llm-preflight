@@ -1893,3 +1893,46 @@ def test_migrate_checks_a_used_underscore_alias(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match=r"unknown setting 'aliases\._a\.typo'"):
         migrate.load_json_object(_write(tmp_path, config))
+
+
+def _prompts(*names: str) -> dict[str, Any]:
+    config = _base()
+    del config["prompt"]
+    config["prompts"] = [{"name": name, "prompt": "hi"} for name in names]
+    return config
+
+
+@pytest.mark.parametrize(
+    ("config", "environment", "message"),
+    [
+        (_prompts("a", "a"), None, "custom prompt names must be unique"),
+        (
+            {
+                **_prompts("a"),
+                "environments": {"ci": {"prompts": _prompts("b", "b")["prompts"]}},
+            },
+            "ci",
+            "duplicate custom prompt names: b",
+        ),
+        (
+            _prompts("numeric-instruction-check"),
+            None,
+            (
+                "custom prompt names collide with built-in profiles: "
+                "numeric-instruction-check"
+            ),
+        ),
+        (
+            _prompts("support", "load"),
+            None,
+            "custom prompt names collide with built-in profiles: load, support",
+        ),
+    ],
+    ids=["file duplicate", "environment duplicate", "built-in name", "alias name"],
+)
+def test_refused_prompt_names_keep_their_text(
+    tmp_path: Path, config: dict[str, Any], environment: str | None, message: str
+) -> None:
+    with pytest.raises(ValueError) as caught:
+        load_prepared_config(_write(tmp_path, config), environment)
+    assert str(caught.value) == message

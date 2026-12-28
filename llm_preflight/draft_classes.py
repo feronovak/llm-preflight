@@ -737,7 +737,11 @@ def order_decides(index: Index, reference: str, file: str, meant: Class) -> bool
     """Whether an import can run a file that `reference`, read in `file`, comes
     through between two bindings of the name that file takes.
     """
-    if meant.file == file:
+    name = meant.node.name
+    # A class `file` declares and reads by its own name; through an import it can differ.
+    if (meant.file, reference) == (file, name) and (
+        meant.outer or any(not to for _, _, to in _bindings(index, file).get(name, []))
+    ):
         return False
     stars = index.stars = index.stars or _build_stars(index)
     start = (file, tuple(reference.split(".")))
@@ -761,7 +765,7 @@ def order_decides(index: Index, reference: str, file: str, meant: Class) -> bool
             if reader in _run_between(index, source, full[size]):
                 return True
             step = (source, tuple(full[size:]))
-            if source != meant.file and step not in seen:
+            if step != (meant.file, (name,)) and step not in seen:
                 seen.add(step)
                 pending.append(step)
     return False

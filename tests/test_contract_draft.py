@@ -3786,6 +3786,83 @@ def test_a_base_whose_file_has_finished_is_the_last_one(tmp_path, files, target)
     assert report["not_inferred"] == []
 
 
+@pytest.mark.parametrize(
+    ("line", "name"),
+    [("import a", "a.Base"), ("from a import Base as Old", "Old")],
+)
+def test_a_name_that_comes_back_to_its_own_file_is_not_inferred(tmp_path, line, name):
+    files = {
+        "a.py": "from b import Base\n",
+        "b.py": _twice(line) + _MID.replace("Base", name),
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [(name, _ORDER)]
+
+
+def test_a_field_typed_by_a_name_that_comes_back_is_not_inferred(tmp_path):
+    files = {
+        "a.py": "from b import Base\n",
+        "b.py": _twice("import a")
+        + "class Mid(BaseModel):\n    z: int\n    f: a.Base\n",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("a.Base", _ORDER)]
+
+
+def test_a_name_passed_back_through_the_declaring_file_is_not_inferred(tmp_path):
+    files = {
+        "a.py": _twice("from c import Other"),
+        "b.py": "from a import Other\n\n" + _MID.replace("Base", "Other"),
+        "c.py": "from a import Base as Other\n",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Other", _ORDER)]
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        # passed on by another file, with no cycle
+        {"a.py": "from c import Base\n", "c.py": _twice("import json")},
+        # passed out and back, declared once
+        {
+            "a.py": "from b import Base\n",
+            "b.py": _HEADER
+            + _MODEL.format("y")
+            + "from a import Base as Old\n\n"
+            + _MID.replace("Base", "Old"),
+        },
+        # the file's own declaration, after an import of the same name
+        {
+            "a.py": _twice("import b"),
+            "b.py": "from a import Base\n\n" + _HEADER + _MODEL.format("y") + _MID,
+        },
+        # a class declared inside a function, beside an import of the same name
+        {
+            "a.py": _twice("import b"),
+            "b.py": "from a import Base\n\ndef make():\n"
+            + textwrap.indent(_HEADER + _MODEL.format("y") + _MID, "    "),
+        },
+    ],
+)
+def test_an_ordinary_re_export_is_still_inferred(tmp_path, files):
+    _files(tmp_path, {"b.py": f"from a import Base\n\n{_MID}", **files})
+
+    report = build_report(tmp_path, "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["y", "z"]
+    assert report["not_inferred"] == []
+
+
 def test_a_chain_of_classes_in_a_star_import_ring_is_read_quickly(tmp_path):
     files = {"a.py": _twice("import m0")}
     for n in range(800):

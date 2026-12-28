@@ -463,6 +463,8 @@ cache-write rate, on any `google/gemini-` model with a catalog price (where a
 `30m` in `cache_control` is longer too), or whose bundled or overlay row states one.
 A request that writes to the cache at any lifetime also has an unknown cost where
 a bundled or overlay price states no cache-write rate and the write costs more
-than input: Anthropic, Qwen, OpenRouter `google/gemini-`, and OpenAI GPT-5.6 and
-later, which writes unless the request turns writes off. See
+than input: Anthropic, Qwen, OpenRouter `google/gemini-`, OpenAI GPT-5.6 and
+later, which writes unless the request turns writes off, and, without being
+asked, Amazon Ergo on `bedrock` and native `gemini` Gemini 4 models from
+2027-01-12. See
 [pricing and safety](../guides/pricing-and-safety.md#pricing-confidence).

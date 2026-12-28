@@ -13,6 +13,7 @@ from . import catalog as model_catalog
 from . import clock, model_data
 from .catalog import resolve_models
 from .client import (
+    is_bedrock_ergo,
     is_output_limit,
     longer_cache_settings,
     needs_mistral_top_p,
@@ -35,6 +36,7 @@ from .eligibility import text_smoke_warnings
 from .presets import preset_warnings
 from .pricing import (
     annotate_coverage,
+    bills_gemini_writes,
     cache_writes_unread,
     estimate_sample_cost,
     hours_unread,
@@ -457,23 +459,49 @@ def unknown_cost_reason(
             'pricing_metadata.source to "user override" with '
             "cache_write_input_cost_per_million for the lifetime used)"
         )
-    unrated = sorted(
-        {
-            repr(model["model"])
-            for model in models
-            for _, options in work
-            if unpriced_cache_write_settings(model, options)
-        }
-    )
-    if unrated:
-        reason += (
-            f" (the price of model {', '.join(unrated)} states no cache-write rate: "
-            "keep the request from writing, or give the model its own "
-            "input_cost_per_million, "
-            "output_cost_per_million and cache_write_input_cost_per_million for the "
-            "lifetime used, with pricing_tiers where the price has sizes)"
+    return reason + _unrated_write_advice(models, work, today)
+
+
+def _unrated_write_advice(
+    models: list[dict[str, Any]],
+    work: list[tuple[str, dict[str, Any]]],
+    today: date | None,
+) -> str:
+    """How to price the models whose price states no rate for a write they make."""
+    unrated = [
+        model
+        for model in models
+        if any(
+            unpriced_cache_write_settings(model, options, today) for _, options in work
         )
-    return reason
+    ]
+    # Google reports no written count, so an added write rate would not help.
+    gemini = [model for model in unrated if bills_gemini_writes(model, today)]
+    # AWS documents no way to turn Ergo's caching off, so only rates help there.
+    ergo = [model for model in unrated if is_bedrock_ergo(model)]
+    others = [model for model in unrated if model not in gemini + ergo]
+    advice = ""
+    for named, first in ((others, "keep the request from writing, or "), (ergo, "")):
+        if named:
+            advice += (
+                f" (the price of model {_model_names(named)} states no cache-write "
+                f"rate: {first}give the model its own input_cost_per_million, "
+                "output_cost_per_million and cache_write_input_cost_per_million for "
+                "the lifetime used, with pricing_tiers where the price has sizes)"
+            )
+    if gemini:
+        advice += (
+            f" (the price of model {_model_names(gemini)} states no cache-write rate "
+            "and Google reports no written count: set your own "
+            "input_cost_per_million at the write rate, with output_cost_per_million "
+            "and no cache_write_input_cost_per_million, in pricing_tiers too where "
+            "the price has sizes)"
+        )
+    return advice
+
+
+def _model_names(models: list[dict[str, Any]]) -> str:
+    return ", ".join(sorted({repr(model["model"]) for model in models}))
 
 
 def _unread_prompt_size_reason(

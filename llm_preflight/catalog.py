@@ -379,13 +379,12 @@ def _minutes_of_week(entry: dict[str, Any]) -> set[int] | None:
     end = _minute_of_day(entry.get("utc_end", 0))
     if start is None or end is None:
         return None
-    # An end at or before the start is on the next day, Sunday's on Monday.
+    # The days apply at the request instant, so a window that passes midnight
+    # covers the end and the start of each listed day.
     length = (end - start) % _DAY_MINUTES or _DAY_MINUTES
-    firsts = (_DAYS.index(day) * _DAY_MINUTES + start for day in days)
+    of_day = [minute % _DAY_MINUTES for minute in range(start, start + length)]
     return {
-        minute % _WEEK_MINUTES
-        for first in firsts
-        for minute in range(first, first + length)
+        _DAYS.index(day) * _DAY_MINUTES + minute for day in days for minute in of_day
     }
 
 

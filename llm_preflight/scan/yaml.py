@@ -973,14 +973,36 @@ def _key_column(code: str) -> int | None:
 _LIST_MARKERS = re.compile(r"(?:[ \t]*[-?](?=\s|$))*")
 
 
+# The markers before a block mark or its key, the `:` of an explicit value
+# included, also after a template (as letters) that leads the line.
+_BLOCK_OWNER = re.compile(
+    r"[ \t]*(?:x+(?=[ \t]*[-?:](?:\s|$))[ \t]*)?(?P<markers>(?:[-?:](?=\s|$)[ \t]*)*)"
+)
+
+
+def _block_indent(code: str) -> int:
+    """What the text of the block that this line opens is indented beyond."""
+    # The pattern can match nothing, so `match` never returns None.
+    owner = _BLOCK_OWNER.match(code)
+    indent = len(code) - len(code.lstrip())
+    before = owner["markers"]  # type: ignore[index]
+    if not code.startswith(("|", ">", "&", "!"), owner.end()):  # type: ignore[union-attr]
+        return indent + len(before)  # the column of the key
+    if before:
+        return indent + len(before.rstrip()) - 1  # the column of the last marker
+    return max(indent - 1, 0)  # a mark alone: its key is on an earlier line
+
+
 def _scalar_indent(code: str, block: bool) -> int | None:
     """What the further lines of the scalar on this line are indented beyond."""
+    if block:
+        return _block_indent(code)
     column = _key_column(code)
     if column is not None:
         return column
     content = code.lstrip(" \t-?")
     # A quoted or bracketed value ends on its line, and so does no scalar at all.
-    if not block and content.startswith(('"', "'", "[", "{", "%", "<")):
+    if content.startswith(('"', "'", "[", "{", "%", "<")):
         return None
     # The pattern can match nothing, so `match` never returns None.
     if markers := _LIST_MARKERS.match(code)[0]:  # type: ignore[index]

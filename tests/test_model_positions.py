@@ -4021,3 +4021,46 @@ def test_single_lines_in_a_block_are_still_read(tmp_path, text, line):
 )
 def test_a_block_after_a_block_with_a_mark_in_its_text_is_read(tmp_path, text, line):
     assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+# A block mark after an explicit `:` or a template, then what stands beside it.
+_BESIDE_A_MARK = {
+    "explicit-value": "a:\n  ? foo\n  : |\n    text\n  model: >-\n    codestral-2405\n",
+    "explicit-item": "- ? foo\n  : |\n    text\n  model: >-\n    codestral-2405\n",
+    "list-sibling": "a:\n  ? foo\n  : |\n    text\n  models:\n    - >-\n      codestral-2405\n",
+    "explicit-list": "? foo\n: - |\n    text\n  - model: >-\n      codestral-2405\n",
+    "explicit-mapping": (
+        "? foo\n: notes: |\n    text\n  model: >-\n    codestral-2405\n"
+    ),
+    "templated-item": (
+        "x:\n  {{ if a }}- |\n    text\n  {{ end }}\n  - model: >-\n"
+        "      codestral-2405\n"
+    ),
+    "templated-nested-item": (
+        "x:\n  {{ if a }}- - |\n        text\n  {{ end }}\n    - model: >-\n"
+        "        codestral-2405\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("text", _BESIDE_A_MARK.values(), ids=list(_BESIDE_A_MARK))
+def test_a_block_beside_a_block_after_a_marker_is_read(tmp_path, text):
+    line = len(text.splitlines())
+
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+@pytest.mark.parametrize("name", ["explicit-value", "templated-item"])
+def test_a_retired_id_beside_a_block_after_a_marker_fails_ci(
+    tmp_path, monkeypatch, name
+):
+    text = _BESIDE_A_MARK[name].replace("codestral-2405", "claude-2.1")
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1

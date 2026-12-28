@@ -394,7 +394,9 @@ class _State:
     rest: str | None = None  # what to follow of it, when a string reaches into it
     indent: int = 0
     code: str = ""  # without its comment
-    in_text: bool = False  # it is text of a block that is open: no mark opens one
+    # The column that the text of the open block is beyond, where it is certain.
+    text_beyond: int | None = None
+    in_text: bool = False  # it is that text: no mark in it opens a block
     # It only closes a comment from an earlier line, so it ends no list and no pair.
     closes: bool = False
     # Collected here: passing each up through every phase would slow the scan.
@@ -656,8 +658,7 @@ def _read_line(doc: _Document, state: _State) -> None:
         or (not state.block_scalar and _key_column(code) is not None)
     ):
         state.scalar = None
-    # Before the structure is followed, which opens the block of this line.
-    state.in_text = state.block_scalar and state.scalar is not None
+    _note_block_text(state)
     # Whether the line may hold a plain value without a key.
     begins = doc.known and state.scalar is None and rest is None and not state.quote
     due = state.value_due
@@ -680,6 +681,22 @@ def _read_line(doc: _Document, state: _State) -> None:
     if state.value_due or state.shape != line:
         _note_due(doc, state, depth_after)
     state.depth = depth_after
+
+
+def _note_block_text(state: _State) -> None:
+    """Say whether the line is text of a block, and note one that it opens.
+
+    A doubtful line leaves it unsaid: a mark below it is then read, which may
+    report block text but hides no model.
+    """
+    ended = state.scalar is None or not state.block_scalar
+    if ended or (state.text_beyond is not None and state.indent <= state.text_beyond):
+        state.text_beyond = None
+    state.in_text = state.text_beyond is not None
+    # Not in a string or a flow, and not templated: a template may hide the column.
+    plain = state.rest is None and not (state.quote or state.depth)
+    if not state.in_text and plain and state.shape == state.raw:
+        state.text_beyond = _text_column(state.code)
 
 
 def _string_end(state: _State) -> tuple[str, str]:
@@ -964,6 +981,33 @@ def _opens_block(code: str) -> bool:
     return not words or words[-1].endswith((":", "?", "-"))
 
 
+# A line that opens a block and leaves no doubt about its column: list markers
+# and the `:` of an explicit value, then a key or not, then the block mark.
+_DECORATIONS = r"(?:[&!][^\s\[\]{},]*[ \t]+)*"
+_BLOCK_OPENING = re.compile(
+    r"(?P<document>---[ \t]+)?(?P<lead>[ \t]*(?:[-?:][ \t]+)*)"
+    rf"(?P<key>{_DECORATIONS}(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*'"
+    # A plain key ends at its first colon before a blank.
+    r"|(?![-?:](?:\s|$))[^\s\"'\[\]{}&!|>][^:]*(?::(?!\s)[^:]*)*)[ \t]*:[ \t]+)?"
+    rf"{_DECORATIONS}[|>][-+0-9]*"
+)
+
+
+def _text_column(code: str) -> int | None:
+    """What the text of the block that this line opens is beyond; None in doubt."""
+    if not (_opens_block(code) and (opening := _BLOCK_OPENING.fullmatch(code))):
+        return None
+    if opening["document"]:
+        return 0
+    lead = opening["lead"]
+    if opening["key"]:
+        return len(lead)  # where the key, or its anchor or tag, starts
+    if before := lead.rstrip():
+        return len(before) - 1  # the column of the last marker
+    # A mark alone, or behind only anchors and tags: its key is on an earlier line.
+    return max(len(lead) - 1, 0)
+
+
 def _key_column(code: str) -> int | None:
     """Where the key of a line starts, past its list markers."""
     content = code.lstrip(" \t-?")
@@ -973,36 +1017,14 @@ def _key_column(code: str) -> int | None:
 _LIST_MARKERS = re.compile(r"(?:[ \t]*[-?](?=\s|$))*")
 
 
-# What leads a block mark or its key: list markers, the `:` of an explicit value
-# included, and templates (as letters), in any order.
-_BLOCK_OWNER = re.compile(r"(?:[ \t]*(?:x{4,}|[-?:](?=\s|$)))*[ \t]*")
-_TEMPLATE_LETTERS = re.compile(r"x{4,}")
-
-
-def _block_indent(code: str) -> int:
-    """What the text of the block that this line opens is indented beyond."""
-    # The pattern can match nothing, so `match` never returns None.
-    owner = _BLOCK_OWNER.match(code)[0]  # type: ignore[index]
-    # A template leaves no text, so it moves no column.
-    before = _TEMPLATE_LETTERS.sub("", owner)
-    if _KEY_LINE.match(_DECORATED.sub("", code[len(owner) :])):
-        return len(before)  # where the key, or its anchor or tag, starts
-    if before.strip():
-        return len(before.rstrip()) - 1  # the column of the last marker
-    # A mark alone, or behind only anchors and tags: its key is on an earlier line.
-    return max(len(code) - len(code.lstrip()) - 1, 0)
-
-
 def _scalar_indent(code: str, block: bool) -> int | None:
     """What the further lines of the scalar on this line are indented beyond."""
-    if block:
-        return _block_indent(code)
     column = _key_column(code)
     if column is not None:
         return column
     content = code.lstrip(" \t-?")
     # A quoted or bracketed value ends on its line, and so does no scalar at all.
-    if content.startswith(('"', "'", "[", "{", "%", "<")):
+    if not block and content.startswith(('"', "'", "[", "{", "%", "<")):
         return None
     # The pattern can match nothing, so `match` never returns None.
     if markers := _LIST_MARKERS.match(code)[0]:  # type: ignore[index]

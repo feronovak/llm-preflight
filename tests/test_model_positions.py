@@ -4119,3 +4119,35 @@ def test_a_retired_id_beside_a_block_at_a_decorated_key_fails_ci(
 def test_a_plain_value_that_ends_like_a_block_mark_opens_no_key(tmp_path):
     # One plain value in YAML: `foo - | codestral-2405`.
     assert _ids(tmp_path, "c.yaml", "- foo - |\n  codestral-2405\n") == []
+
+
+# A block whose column the reader cannot tell, then the real block beside it.
+_BESIDE_AN_UNSURE_COLUMN = {
+    "two-line-template-key": (
+        "data:\n  {{ .Values.noteKey |\n     lower }}: |\n    text\n"
+        "  model: >-\n    codestral-2405\n"
+    ),
+    "two-line-comment-item": (
+        "data:\n  {{/* a\n  b */}}- |\n    text\n  - model: >-\n      codestral-2405\n"
+    ),
+    "two-line-comment-key": (
+        "data:\n  {# a\n  b #}notes: |\n    text\n  model: >-\n    codestral-2405\n"
+    ),
+    "templated-key-over-two-lines": (
+        "a:\n  {{ k\n  }}: |\n    text\n  model: >-\n    codestral-2405\n"
+    ),
+    "flow-list-key": "a:\n  [b, c]: |\n    text\n  model: >-\n    codestral-2405\n",
+    "flow-mapping-key": "a:\n  {b: c}: |\n    text\n  model: >-\n    codestral-2405\n",
+    "nested-below-a-sibling": (
+        "a:\n  ? foo\n  : |\n    text\n  other:\n    model: >-\n      codestral-2405\n"
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "text", _BESIDE_AN_UNSURE_COLUMN.values(), ids=list(_BESIDE_AN_UNSURE_COLUMN)
+)
+def test_a_block_beside_a_block_of_an_unsure_column_is_read(tmp_path, text):
+    line = len(text.splitlines())
+
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]

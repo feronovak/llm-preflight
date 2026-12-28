@@ -96,7 +96,7 @@ A model is found by where it is, not only by its name:
   as `gpt-` or `claude-`), when it is a whole quoted string, a whole unquoted
   YAML value (under a key, as a list item, on the line after its key, or in
   `[...]` or `{...}`, not in a `>` or `|` block) or a whole value of an env
-  template. An unquoted one needs a hyphen or a route there, so that `O3` in
+  template. An unquoted one needs a hyphen, a route or an `@` date there, so that `O3` in
   `opt: [O1, O2, O3]` is not read as a model. It may have a route in front, such
   as `openai/`, `openrouter/…/`, `azure/`, `azure_ai/`, `bedrock/` or
   `vertex_ai/`. A bundled ID gets its row's verdict there too, except behind
@@ -252,9 +252,11 @@ both strings.
 
 An ID of a known family with a date suffix, such as `claude-3-haiku@20240307`,
 is reported as `claude-3-haiku` with that verdict, and `retirement-pr` does not
-edit it. This covers a quoted value and an unquoted YAML value after a `model:`
-or `model_id:` key. Unquoted under another key, such as `default_model`, the
-whole value counts as one `unknown` ID, shown by file and line without its name.
+edit it. This covers a quoted value, an unquoted YAML value after a `model:`
+or `model_id:` key, and an unquoted `@` and eight digits that end a whole YAML
+value or env template value under any key, or an item of an env list. A value
+that a key marking a secret reads by position, such as `MODEL_PASSWORD`, stays
+as it was.
 The snapshot holds no Vertex AI rows. The verdict is the one of the ID before
 `@`, except when that ID is retired or retiring and `@` is followed by eight digits: Vertex AI
 sets its own dates, so the result is then `alias_unmapped` and `inconclusive`

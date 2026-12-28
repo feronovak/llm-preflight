@@ -3490,16 +3490,88 @@ def test_load_config_rejects_numeric_models(tmp_path, models):
         load_config(_write_config(tmp_path, config))
 
 
-@pytest.mark.parametrize("presets", [5, None, False, [5], [["a"]]])
+@pytest.mark.parametrize("presets", [5, None, False])
 def test_load_config_rejects_malformed_presets(tmp_path, presets):
     config = {"prompt": "hi", "models": MODELS, "presets": presets}
-    with pytest.raises(ValueError, match="'presets' must be a list of strings"):
+    got = "null" if presets is None else type(presets).__name__
+    with pytest.raises(ValueError) as error:
         load_config(_write_config(tmp_path, config))
+    assert str(error.value) == f"'presets' must be a list of strings, got {got}"
+
+
+@pytest.mark.parametrize(
+    ("entry", "got"),
+    [
+        (7, "int"),
+        (None, "null"),
+        (True, "bool"),
+        (["hidden-value"], "list"),
+        ({"k": "hidden-value"}, "dict"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("path", "extra"),
+    [
+        ("presets[1]", lambda names: {"presets": names}),
+        (
+            "prompts[1].presets[1]",
+            lambda names: {
+                "prompts": [
+                    {"name": "a", "prompt": "x"},
+                    {"name": "b", "prompt": "y", "presets": names},
+                ]
+            },
+        ),
+        (
+            "discovery[0].require_parameters[1]",
+            lambda names: {
+                "discovery": [{"provider": "mock", "require_parameters": names}]
+            },
+        ),
+        (
+            "environments.ci.presets[1]",
+            lambda names: {"environments": {"ci": {"presets": names}}},
+        ),
+    ],
+)
+def test_load_config_names_a_list_entry_that_is_not_text(
+    tmp_path, path, extra, entry, got
+):
+    config = {"models": MODELS, **extra(["json", entry])}
+    if "prompts" not in config:
+        config["prompt"] = "hi"
+    with pytest.raises(ValueError) as error:
+        load_config(_write_config(tmp_path, config))
+    assert str(error.value) == f"'{path}' must be a string, got {got}"
+    assert "hidden-value" not in str(error.value)
+
+
+@pytest.mark.parametrize(("value", "got"), [("tools", "str"), (5, "int")])
+def test_load_config_refuses_require_parameters_that_is_not_a_list(
+    tmp_path, value, got
+):
+    config = {
+        "prompt": "hi",
+        "models": MODELS,
+        "discovery": [{"provider": "mock", "require_parameters": value}],
+    }
+    with pytest.raises(ValueError) as error:
+        load_config(_write_config(tmp_path, config))
+    assert str(error.value) == (
+        f"'discovery[0].require_parameters' must be a list of strings, got {got}"
+    )
 
 
 @pytest.mark.parametrize(
     "extra",
-    [{"profiles": ""}, {"profiles": []}, {"presets": []}],
+    [
+        {"profiles": ""},
+        {"profiles": []},
+        {"presets": []},
+        {"presets": ["json"]},
+        {"discovery": [{"provider": "mock", "require_parameters": []}]},
+        {"discovery": [{"provider": "mock", "require_parameters": ["tools"]}]},
+    ],
 )
 def test_load_config_keeps_values_that_loaded_before(tmp_path, extra):
     config = {"prompt": "hi", "models": MODELS, **extra}
@@ -4384,6 +4456,9 @@ def test_hosted_tool_is_marked_by_every_client(monkeypatch):
 
 _BASH_TOOL = {"type": "bash_20250124", "name": "bash"}
 _EDITOR_TOOL = {"type": "text_editor_20250728", "name": "str_replace_based_edit_tool"}
+_MEMORY_TOOL = {"type": "memory_20250818", "name": "memory"}
+# A toolset entry has no name of its own.
+_COMPUTER_TOOLSET = {"type": "computer_toolset_20260801"}
 _OWN_TOOL = {"name": "f", "input_schema": {"type": "object"}}
 _ANTHROPIC_SEARCH = {"type": "web_search_20250305", "name": "web_search"}
 
@@ -4394,8 +4469,21 @@ _ANTHROPIC_SEARCH = {"type": "web_search_20250305", "name": "web_search"}
         ([_BASH_TOOL], False),
         ([_EDITOR_TOOL], False),
         ([_BASH_TOOL, _EDITOR_TOOL, _OWN_TOOL], False),
+        ([_MEMORY_TOOL], False),
+        ([{"type": "computer_20250124", "name": "computer"}], False),
+        ([{"type": "computer_20251124", "name": "computer"}], False),
+        ([_COMPUTER_TOOLSET], False),
+        ([{"type": "browser_toolset_20260801"}], False),
+        ([{"type": "wait_20261101", "name": "wait"}], False),
+        ([_MEMORY_TOOL, _COMPUTER_TOOLSET, _BASH_TOOL, _OWN_TOOL], False),
         ([_BASH_TOOL, _ANTHROPIC_SEARCH], True),
         ([{"type": "code_execution_20250825", "name": "code_execution"}], True),
+        ([_MEMORY_TOOL, _ANTHROPIC_SEARCH], True),
+        ([_COMPUTER_TOOLSET, {"type": "mcp_toolset", "mcp_server_name": "s"}], True),
+        ([{"type": "mcp_toolset", "mcp_server_name": "s"}], True),
+        # Only the listed versions are excused.
+        ([{"type": "computer_20990101", "name": "computer"}], True),
+        ([{"type": "memory_20990101", "name": "memory"}], True),
     ],
 )
 def test_anthropic_tools_the_caller_runs_are_not_marked(monkeypatch, tools, marked):
@@ -4410,12 +4498,13 @@ def test_anthropic_tools_the_caller_runs_are_not_marked(monkeypatch, tools, mark
     ]
 
 
-def test_anthropic_tool_names_on_another_provider_are_marked(monkeypatch):
+@pytest.mark.parametrize("tool", [_BASH_TOOL, _MEMORY_TOOL, _COMPUTER_TOOLSET])
+def test_anthropic_tool_names_on_another_provider_are_marked(monkeypatch, tool):
     _, sample = _client_sample(
         monkeypatch,
         {"provider": "openai_compatible", "model": "m"},
         _CHAT_REPLY,
-        {"tools": [_BASH_TOOL]},
+        {"tools": [tool]},
     )
 
     assert sample["unpriced_hosted_tool"] is True

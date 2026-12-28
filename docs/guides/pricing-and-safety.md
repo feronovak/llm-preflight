@@ -358,7 +358,9 @@ price keeps it known. For such an OpenAI GPT-5.6 or later row, `init` writes
 prompt caching. The starter for `gpt-5.6-cyber` or `gpt-6.2-cyber` uses
 `openai_responses` and cannot take the setting: `init` still writes it and warns
 on stderr that its cost limit refuses it. Add the write rate to the row and run
-`init` again with `--force`.
+`init` again with `--force`. From 2027-01-12 `init` also warns for a Gemini 4
+overlay row with no write rate: there, give the model in the starter its own
+input rate at the write rate and its output rate, with no write rate.
 
 Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`

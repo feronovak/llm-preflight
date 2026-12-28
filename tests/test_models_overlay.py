@@ -11,6 +11,7 @@ from llm_preflight import cli, clock, mcp, model_data, pricing, retirements
 from llm_preflight import compare as comparison
 from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
+from llm_preflight.commands import init as init_command
 from llm_preflight.commands import run as run_command
 from llm_preflight.decision import build_decision
 
@@ -2186,3 +2187,39 @@ def test_plan_uses_the_date_it_was_given_for_gemini_writes(project, day, known):
     assert (reason is None) is known
     if reason:
         assert "input_cost_per_million at the write rate" in reason
+
+
+def test_init_gives_gemini_4_advice_that_keeps_its_starter_priced(
+    project, monkeypatch, capsys
+):
+    _on(monkeypatch, _GEMINI_WRITES)
+    _overlay(project, prices={"gemini": {"gemini-4-carbon": _price()}})
+
+    code, _out, err = _init(monkeypatch, capsys, "gemini", "gemini-4-carbon")
+
+    assert code == 0, err
+    assert "refuses it: gemini:gemini-4-carbon" in err
+    assert "input_cost_per_million at the write rate" in err
+    assert "no cache_write_input_cost_per_million" in err
+    assert "Add cache_write_input_cost_per_million" not in err
+    starter = _starter(project)
+    starter["models"][0].update(
+        input_cost_per_million=8.75, output_cost_per_million=9.0
+    )
+    (project / "benchmark.json").write_text(json.dumps(starter))
+    plan = _plan(monkeypatch, capsys, project / "benchmark.json")
+    assert plan["maximum_estimated_cost_usd"] is not None
+
+
+def test_init_judges_unrated_writes_on_the_date_it_was_given(project, monkeypatch):
+    path = _overlay(project, prices={"gemini": {"gemini-4-carbon": _price()}})
+    config = {
+        "prompt": "Reply with ok.",
+        "models": [_model("gemini-4-carbon", "gemini")],
+        "request": {},
+    }
+    _on(monkeypatch, _BEFORE_GEMINI_WRITES)
+
+    with model_data.applied(model_data.find_overlay(path)):
+        assert init_command._unrated_writes(config, _GEMINI_WRITES)
+        assert not init_command._unrated_writes(config, _BEFORE_GEMINI_WRITES)

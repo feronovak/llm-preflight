@@ -268,10 +268,16 @@ and no model listing, so the model ID is entered explicitly.
   caching — Yes", and AWS's
   [prompt caching page](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)
   says no cache controls are required and that written tokens are billed at the
-  cache-write rate (both read 2026-12-28). So a models data file (overlay) row
-  with no `cache_write_input_cost_per_million` has an unknown cost, and a run with
-  a cost limit is refused. Unconfirmed: no sentence about Ergo itself states the
-  charge, and AWS documents no way to turn the caching off.
+  cache-write rate (both read 2026-12-28). So when a reply reports no write
+  count, a bundled or overlay price charges its uncached input at the write rate,
+  or at the input rate where that is higher; the figure can then be too high.
+  Cached tokens keep the read rate, a reported count (0 included) is used as it
+  is, and your own price is used as you wrote it. A models data file (overlay) row
+  with no `cache_write_input_cost_per_million` has an unknown cost: a run with a
+  cost limit is refused, and without one a reply with uncached input and no write
+  count ends the run `inconclusive`. Unconfirmed: no sentence about Ergo itself
+  states the charge, and AWS names no write-count field, minimum size or off switch
+  for Ergo on Chat Completions.
 - Bedrock has its own retirement rows (see [retirements](retirements.md)). The
   verdict reads the Region of `base_url`; a Region the AWS page does not list is
   `unknown`.

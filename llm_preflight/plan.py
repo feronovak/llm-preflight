@@ -13,7 +13,6 @@ from . import catalog as model_catalog
 from . import clock, model_data
 from .catalog import resolve_models
 from .client import (
-    is_bedrock_ergo,
     is_output_limit,
     longer_cache_settings,
     needs_mistral_top_p,
@@ -40,6 +39,7 @@ from .pricing import (
     cache_writes_unread,
     estimate_sample_cost,
     hours_unread,
+    is_bedrock_ergo,
     owner_price_warnings,
     pricing_coverage_report,
     pricing_freshness_report,

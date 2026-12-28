@@ -2225,3 +2225,79 @@ def test_init_judges_unrated_writes_on_the_date_it_was_given(project, monkeypatc
     with model_data.applied(model_data.find_overlay(path)):
         assert init_command._unrated_writes(config, _GEMINI_WRITES)
         assert not init_command._unrated_writes(config, _BEFORE_GEMINI_WRITES)
+
+
+def _overlay_reply_cost(project, model_id, row, **usage):
+    path = _overlay(project, prices={"bedrock": {model_id: row}})
+    with model_data.applied(model_data.find_overlay(path)):
+        model = pricing.apply_public_pricing(
+            _model(model_id, "bedrock", base_url=_RUNTIME)
+        )
+        sample = {"input_tokens": 1000, "output_tokens": 0, **usage}
+        return pricing.sample_cost_evidence(sample, model)
+
+
+@pytest.mark.parametrize(
+    ("extra", "usage", "cost"),
+    [
+        ({"cache_write_input_cost_per_million": 8.75}, {}, 0.00875),
+        ({}, {}, None),
+        ({"cache_write_input_cost_per_million": None}, {}, None),
+        ({}, {"cached_input_tokens": 1000}, 0.007),
+        ({"cache_write_input_cost_per_million": 5.0}, {}, 0.007),
+        (
+            {
+                "pricing_tiers": [
+                    {
+                        "up_to_input_tokens": 2000,
+                        "input_cost_per_million": 7.0,
+                        "output_cost_per_million": 9.0,
+                        "cache_write_input_cost_per_million": 9.5,
+                    },
+                    {"input_cost_per_million": 7.0, "output_cost_per_million": 9.0},
+                ]
+            },
+            {},
+            0.0095,
+        ),
+    ],
+    ids=["rate", "no rate", "null rate", "fully cached", "cheap rate", "tier rate"],
+)
+def test_overlay_ergo_reply_without_a_write_count(project, extra, usage, cost):
+    priced, missing_usage, missing_price = _overlay_reply_cost(
+        project, "eu.amazon.ergo-1.0", _price(**extra), **usage
+    )
+
+    assert missing_usage is False
+    assert missing_price is (cost is None)
+    assert priced == (None if cost is None else pytest.approx(cost))
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        _model("eu.amazon.ergo-1.0", "bedrock", base_url=_RUNTIME, **_OWNER),
+        _model(
+            "eu.amazon.ergo-1.0",
+            "bedrock",
+            base_url=_RUNTIME,
+            cache_write_input_cost_per_million=20.0,
+            **_OWNER,
+        ),
+    ],
+    ids=["no write rate", "write rate"],
+)
+def test_owner_ergo_price_ignores_an_unreported_write_count(entry):
+    sample = {"input_tokens": 1000, "output_tokens": 0}
+
+    cost = pricing.estimate_sample_cost(sample, pricing.apply_public_pricing(entry))
+
+    assert cost == pytest.approx(0.007)
+
+
+def test_overlay_nova_reply_ignores_an_unreported_write_count(project):
+    row = _price(cache_write_input_cost_per_million=8.75)
+
+    priced, _, _ = _overlay_reply_cost(project, "amazon.nova-pro-v1:0", row)
+
+    assert priced == pytest.approx(0.007)

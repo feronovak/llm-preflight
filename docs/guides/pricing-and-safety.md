@@ -350,7 +350,10 @@ below). From 2027-01-12 a reply for such an overlay row with uncached input and 
 write count also has an unknown cost.
 
 For Amazon Ergo, give the model its own rates as below: AWS documents no way to
-turn its caching off.
+turn its caching off. An Ergo reply with no write count has its uncached input
+priced at the write rate on a bundled or overlay price; without a stated write
+rate its cost is unknown (see
+[Amazon Bedrock](native-providers.md#amazon-bedrock)).
 
 For the other models, to keep a known cost, keep the request from writing, or
 give the model its own

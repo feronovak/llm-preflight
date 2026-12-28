@@ -338,3 +338,35 @@ def test_bedrock_example_passes_offline_checks(monkeypatch, capsys):
     status, plan = _example(monkeypatch, capsys, "--dry-run")
     assert status == 0
     assert plan["possible_requests"] == 1
+
+
+def test_bedrock_ergo_run_without_a_write_count_costs_the_write_rate(
+    monkeypatch, tmp_path, capsys
+):
+    usage = {
+        "choices": [],
+        "usage": {
+            "prompt_tokens": 2000,
+            "completion_tokens": 100,
+            "prompt_tokens_details": {"cached_tokens": 0},
+        },
+    }
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda *_a, **_k: _Stream([*GOOD, usage])
+    )
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "benchmark.json"
+    path.write_text(
+        json.dumps(_config(max_estimated_cost_usd=1, repetitions=1, warmups=0))
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", str(path), "--json", "--no-save", "--no-env-file"],
+    )
+
+    cli.main()
+
+    result = json.loads(capsys.readouterr().out)
+    assert result["cost_confidence"] == "complete"
+    assert result["total_estimated_cost_usd"] == pytest.approx(0.0028)

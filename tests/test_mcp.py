@@ -4449,11 +4449,11 @@ def test_tools_list_stays_small(tmp_path):
     [
         (
             {},
-            "6ae81d565a66cdad40c1b7c260f04c38379d44b62cdb502c052a4fa3e0bbf731",  # pragma: allowlist secret
+            "106da45b3e1f0f4f11f52f37695d025832cf77ac00606cf2d8edb404942ca6ac",  # pragma: allowlist secret
         ),
         (
             {"_meta": META},
-            "4adc1ec420972f85cbaa150cf393fdd83989bedfb2bd06630479f141428645f7",  # pragma: allowlist secret
+            "b0550569143ba9a02b21858ff8340e4ae8a5f3ceb336551b30dccfbb841d685d",  # pragma: allowlist secret
         ),
     ],
     ids=["standard", "modern"],
@@ -5663,3 +5663,29 @@ def test_run_preflight_is_inconclusive_without_an_ergo_write_rate(
     assert content["decision"]["state"] == "inconclusive"
     coverage = content["models"][0]["summary"]["cost_coverage"]
     assert coverage["missing_price_requests"] == 1
+
+
+def test_mcp_dry_run_carries_the_unknown_cost_reason(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "request": {"provider_options": {"service_tier": "flex"}},
+                "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+            }
+        )
+    )
+    params = {"name": "dry_run_plan", "arguments": {"config": "benchmark.json"}}
+
+    content = mcp._response(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params},
+        tmp_path,
+    )["result"]["structuredContent"]
+    tools = mcp._response({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, tmp_path)
+
+    (tool,) = [t for t in tools["result"]["tools"] if t["name"] == "dry_run_plan"]
+    assert content["ok"] is True
+    assert content["unknown_cost_reason"] == (
+        "the cost is unknown because of request.provider_options.service_tier"
+    )
+    assert "unknown_cost_reason" in tool["outputSchema"]["properties"]

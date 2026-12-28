@@ -84,7 +84,16 @@ incomplete pricing under `require_current_pricing`, possible requests above
 above the cap. With a violation, `--dry-run` prints the plan, then exits 2 with
 the first one's message, and writes no approval receipt; the MCP
 `dry_run_plan` tool returns the plan with `ok: false`. `budget_limits` is part of the plan an approval
-receipt hashes. The plan's `pricing_warnings` list also carries `owner_price_ignored`, one entry per model whose owner price field the bundled official snapshot replaced (the same warning appears in `--doctor`); a saved run result's `pricing_warnings` does not.
+receipt hashes.
+
+`unknown_cost_reason` is a string that names what leaves the cost unknown, such
+as a setting (`request.provider_options.service_tier`) or a saved price that
+does not say what cache writes cost. It is present only when
+`maximum_estimated_cost_usd` is `null` and a cause is known, with or without a
+cost limit; when only a price is missing the key is absent. An approval receipt
+does not hash it, because the settings and prices behind it are already hashed.
+
+The plan's `pricing_warnings` list also carries `owner_price_ignored`, one entry per model whose owner price field the bundled official snapshot replaced (the same warning appears in `--doctor`); a saved run result's `pricing_warnings` does not.
 
 Each `models[].base_url` in this JSON prints
 only scheme and host[:port]. A path, query, userinfo or `;` parameter prints as

@@ -20,6 +20,7 @@ from llm_preflight.client import (
 from llm_preflight.config import load_config
 from llm_preflight.plan import (
     check_budget,
+    dry_run_plan,
     estimate_budget,
     estimate_prompt_tokens,
 )
@@ -1971,3 +1972,38 @@ def test_saved_price_that_is_not_time_priced_stays_known(extra):
 
     assert estimate_budget(config)["maximum_estimated_cost_usd"] is not None
     assert estimate_sample_cost({"input_tokens": 1, "output_tokens": 0}, saved) == 1
+
+
+def _refusal_and_reason(config, profile=None):
+    plan = dry_run_plan(config, profile)
+    return plan["budget_limits"]["violations"], plan.get("unknown_cost_reason")
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        _config({"provider_options": {"service_tier": "flex"}}),
+        _config({"max_output_tokens": None}),
+        _config({}, model="vendor/model:online", provider="openrouter"),
+        _config({}, model="openai/long", pricing_metadata={"source": "live catalog"}),
+    ],
+    ids=["flex", "null-limit", "online", "saved-price-without-write-rate"],
+)
+def test_dry_run_reason_matches_the_refusal(config):
+    violations, reason = _refusal_and_reason(config)
+
+    assert reason is not None
+    assert violations == [f"{reason}; cannot enforce max_estimated_cost_usd"]
+
+
+def test_dry_run_reason_covers_a_setting_in_the_selected_profile():
+    config = _config({})
+    del config["prompt"]
+    config["prompts"] = [{"name": "flex", "prompt": "hi"}]
+    config["profiles"] = ["flex"]
+    config["prompts"][0]["request"] = {"provider_options": {"service_tier": "flex"}}
+
+    _, reason = _refusal_and_reason(config)
+
+    assert reason is not None
+    assert "request.provider_options.service_tier" in reason

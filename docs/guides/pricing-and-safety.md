@@ -111,7 +111,8 @@ tools, so this figure does not come from them:
   read 2026-12-26). We found no figure for the others, so one can add more.
 
 Some settings leave both figures unknown, and a run with
-`max_estimated_cost_usd` is then refused. Gemini 4 models, `gemini-helium`
+`max_estimated_cost_usd` is then refused. A dry run names the setting with or
+without that limit. Gemini 4 models, `gemini-helium`
 included, are the exception for two of them: they refuse an output limit of zero
 or less, or above 65,536, and `cachedContent` before any request, with or
 without a cost limit.

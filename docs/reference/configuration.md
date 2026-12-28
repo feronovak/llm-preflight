@@ -87,9 +87,10 @@ are refused before any request: `model`, `messages`, `prompt` and `fallbacks`
 `anthropic`, `models` (fallback models) and `preset` (which can set a model or
 system prompt) on `openrouter` or a `base_url` on `openrouter.ai` or one of its
 subdomains, and `contents`, `systemInstruction` and
-`system_instruction` on `gemini`. Set the model in
-`models`, the prompt in `prompt` or your tests, and the system prompt in
-`request.system_prompt`.
+`system_instruction` on `gemini`. On those OpenRouter routes a model ID with
+`@preset/`, in any letter case, is refused too, because it names the same kind of
+preset. Set the model in `models`, the prompt in `prompt` or your tests, and the
+system prompt in `request.system_prompt`.
 
 A request asks for one completion. `n` and `best_of` in `provider_options`, and
 `generationConfig.candidateCount` on `gemini`, are refused before any request
@@ -330,7 +331,8 @@ llm-preflight benchmark.json --tests exact-routing-check,csv-review
 
 Both `--prompt` and `--tests` replace configured `profiles`. `--prompt` sends only
 the named prompt, judged by its own `validation` and `validation_fixtures`, else
-the top-level ones, and each model gets `repetitions` requests.
+the top-level ones, and each model gets `repetitions` requests. `warmups` requests
+are sent in addition to those, so a default run sends 6 per model.
 
 For long content, use `prompt_file` relative to the config file. It must remain
 inside that directory; paths that resolve outside it are rejected. Use `prompt` or `prompt_file`,
@@ -452,8 +454,7 @@ for named endpoints also needs `provider.only` or `allow_fallbacks: false`. The
 On an OpenRouter model, a request that asks for no tier is sent with
 `service_tier: "default"`, a `service_tier` other than `default` leaves the cost
 unknown, and so does a tier endpoint such as `fireworks/fast` in
-`provider.order` or `provider.only`. A model ID with `@preset/` has an unknown
-cost whatever its price says. See [OpenRouter
+`provider.order` or `provider.only`. See [OpenRouter
 tiers](../guides/pricing-and-safety.md#openrouter-tiers) and [pricing and
 safety](../guides/pricing-and-safety.md).
 
@@ -463,6 +464,8 @@ cache-write rate, on any `google/gemini-` model with a catalog price (where a
 `30m` in `cache_control` is longer too), or whose bundled or overlay row states one.
 A request that writes to the cache at any lifetime also has an unknown cost where
 a bundled or overlay price states no cache-write rate and the write costs more
-than input: Anthropic, Qwen, OpenRouter `google/gemini-`, and OpenAI GPT-5.6 and
-later, which writes unless the request turns writes off. See
+than input: Anthropic, Qwen, OpenRouter `google/gemini-`, OpenAI GPT-5.6 and
+later, which writes unless the request turns writes off, and, without being
+asked, Amazon Ergo on `bedrock` and native `gemini` Gemini 4 models from
+2027-01-12. See
 [pricing and safety](../guides/pricing-and-safety.md#pricing-confidence).

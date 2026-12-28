@@ -491,6 +491,47 @@ def test_dry_run_plan_refuses_a_provider_options_output_limit(tmp_path):
     assert "request.max_output_tokens" in json.dumps(result)
 
 
+@pytest.mark.parametrize(
+    "name,arguments",
+    [
+        ("validate_config", {}),
+        ("dry_run_plan", {}),
+        ("run_preflight", {"confirm_paid_run": True}),
+    ],
+)
+def test_preset_model_id_is_refused_over_mcp(monkeypatch, tmp_path, name, arguments):
+    model = {"provider": "openrouter", "model": "vendor/model@preset/x"}
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps({"prompt": "hi", "models": [model]})
+    )
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    sent = []
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url",
+        lambda *args, **kwargs: sent.append(args),
+    )
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": name,
+                "arguments": {"config": "benchmark.json", **arguments},
+            },
+        },
+        tmp_path,
+    )["result"]
+
+    assert "names an OpenRouter preset" in json.dumps(result)
+    if name == "validate_config":
+        assert result["structuredContent"]["ok"] is False
+    else:
+        assert result["isError"] is True
+    assert sent == []
+
+
 def test_dry_run_plan_refuses_several_completions(tmp_path):
     (tmp_path / "benchmark.json").write_text(
         json.dumps(
@@ -5411,3 +5452,35 @@ def test_run_preflight_is_inconclusive_without_a_qwen_write_count(
     assert content["decision"]["state"] == "inconclusive"
     coverage = content["models"][0]["summary"]["cost_coverage"]
     assert coverage["unreported_cache_write_requests"] == 1
+
+
+def test_dry_run_plan_refuses_an_overlay_gemini_4_price_with_no_write_rate(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2027, 1, 12))
+    overlay = tmp_path / ".llm-preflight" / "models.json"
+    overlay.parent.mkdir()
+    row = {
+        "input_cost_per_million": 7.0,
+        "output_cost_per_million": 9.0,
+        "as_of": "2027-01-10",
+        "source_url": "https://example.com/models",
+    }
+    overlay.write_text(
+        json.dumps(
+            {"schema_version": 1, "prices": {"gemini": {"gemini-4-carbon": row}}}
+        )
+    )
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "max_estimated_cost_usd": 1,
+                "models": [{"provider": "gemini", "model": "gemini-4-carbon"}],
+            }
+        )
+    )
+
+    result = _tool(tmp_path, "dry_run_plan", {"config": "benchmark.json"})["result"]
+
+    assert result["structuredContent"]["ok"] is False

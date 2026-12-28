@@ -193,7 +193,7 @@ def _unrated_writes(config: dict[str, Any], today: date) -> list[str]:
     try:
         models = catalog.resolve_models(config, today=today)
         model = pricing.resolve_pricing(models, {"today": today})["models"][0]
-        return client.unpriced_cache_write_settings(model, config["request"])
+        return client.unpriced_cache_write_settings(model, config["request"], today)
     except ValueError:
         return []  # --doctor and --dry-run report why the config is refused
 
@@ -324,15 +324,24 @@ def _warn_retired_model(provider: str, model: str, today: date) -> None:
 
 def _warn_unrated_write(config: dict[str, Any], today: date) -> None:
     """Say on stderr that the new starter's own cost limit refuses it, and why."""
+    from .. import pricing
+
     if not _unrated_writes(config, today):
         return
     model = config["models"][0]
+    # Google reports no written count, so an added write rate would not help.
+    advice = (
+        " and Google reports no written count. Add input_cost_per_million at the "
+        "write rate and output_cost_per_million to the model in this starter, and "
+        "no cache_write_input_cost_per_million."
+        if pricing.bills_gemini_writes(model, today)
+        else ". Add cache_write_input_cost_per_million to its row in "
+        f"{constants.DEFAULT_OVERLAY.as_posix()}, then run init again with --force."
+    )
     line = (
         "Warning: the cost limit in this starter refuses it: "
         f"{model['provider']}:{model['model']} writes to the cache without being "
-        "asked and its price states no cache-write rate. Add "
-        "cache_write_input_cost_per_million to its row in "
-        f"{constants.DEFAULT_OVERLAY.as_posix()}, then run init again with --force."
+        f"asked and its price states no cache-write rate{advice}"
     )
     print(redact_secrets(redaction.printable(line)), file=sys.stderr)
 

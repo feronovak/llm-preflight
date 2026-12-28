@@ -148,10 +148,7 @@ without a cost limit.
 - a model whose `pricing_metadata.service_tier` names a tier other than
   standard, when the request does not send that tier or, on an OpenRouter model,
   name [only endpoints of that tier](#openrouter-tiers). A `:nitro` suffix
-  counts as asking for `priority`;
-- an OpenRouter model ID with `@preset/`, such as `vendor/model@preset/x` or
-  `@preset/x`. The preset's `provider` settings can name a tier endpoint. No
-  price or `pricing_metadata.service_tier` makes this cost known.
+  counts as asking for `priority`.
 
 An OpenRouter model here is one on `provider: openrouter`, or with a `base_url`
 on `openrouter.ai` or one of its subdomains. A suffix counts in any letter case.
@@ -212,9 +209,8 @@ it. `priority`, `fast`, `turbo`, `highspeed` and `prime` endpoints count as one
 tier. A `flex` price with `order` and no `only` also needs
 `allow_fallbacks: false`, because the fallback costs more.
 
-A model ID with `@preset/`, in any letter case, has an unknown cost: the preset
-is kept at OpenRouter, and its `provider` settings can name such an endpoint.
-The request is still sent when no cost limit is set.
+A model ID with `@preset/` is [refused before any
+request](../reference/configuration.md).
 
 ## Pricing confidence
 
@@ -238,8 +234,10 @@ a live catalog price use the dearest listed rate of each kind (input, output,
 cache write) for every hour and above every prompt size, so the estimate, the
 maximum and the reported cost can be above the bill in cheaper hours. Such a model
 always has `pricing_tiers`, and a cached prompt is priced at the input rate. It
-gets no price when its hour entries do not add up to one week, or an entry cannot
-be read, leaves out a price another states, or adds a request fee.
+gets no price unless its hour entries cover every minute of the week exactly once,
+where a window that passes midnight covers the end and the start of each listed
+day. It also gets none when an entry cannot be read, leaves out a price another
+states, or adds a request fee.
 `pricing_metadata.prompt_sizes` `"all"` says the prices by prompt size and hour
 were read. A price
 labelled `live catalog` or `openrouter routed` without it and without
@@ -316,6 +314,8 @@ writes to the cache has an unknown cost at any lifetime:
 | Qwen (`qwen`, or an overlay row behind `openrouter`) | a mark outside `tools`, where Alibaba ignores it; a `prompt_cache_breakpoint`; a `prompt_cache_options` with `mode: "implicit"`; with `adapter: openai_responses`, a `prompt_cache_options` without a `mode` (also an empty one) or the model header `x-dashscope-session-cache: enable` |
 | `google/gemini-` behind `openrouter` (overlay row) | a mark or a `prompt_cache_breakpoint` |
 | OpenAI GPT-5.6 and later (overlay row, direct or behind `openrouter`) | no setting: it writes unless `prompt_cache_options` has `mode: "explicit"` and nothing sets a breakpoint (a `prompt_cache_breakpoint`; behind `openrouter` also a mark) |
+| Gemini 4 and `gemini-helium` on `gemini` (overlay row), from 2027-01-12 | nothing: Google writes eligible context by default. `cacheControl` with mode `OFF` stops it, but llm-preflight does not read that setting yet, so the cost stays unknown |
+| Amazon Ergo on `bedrock` (overlay row) | no setting: it caches without being asked |
 
 A mark counts in `request.provider_options` or in a `system_prompt` part, a
 breakpoint in a `system_prompt` part. A run with a cost limit is then refused.
@@ -339,7 +339,17 @@ writing, or set `input_cost_per_million` and
 On `openai_responses`, older Qwen models such as `qwen3.8-max` report their count
 under `x_details`, which is read when `input_tokens_details` has none.
 
-To keep a known cost, keep the request from writing, or give the model its own
+For Gemini 4, an added write rate does not help, because Google's replies report
+no written count: set your own `input_cost_per_million` at the write rate, with
+`output_cost_per_million` and no `cache_write_input_cost_per_million` (see
+below). From 2027-01-12 a reply for such an overlay row with uncached input and no
+write count also has an unknown cost.
+
+For Amazon Ergo, give the model its own rates as below: AWS documents no way to
+turn its caching off.
+
+For the other models, to keep a known cost, keep the request from writing, or
+give the model its own
 `input_cost_per_million`, `output_cost_per_million` and
 `cache_write_input_cost_per_million` for the lifetime used, with
 `pricing_tiers` where the price has sizes. The direct OpenAI
@@ -349,7 +359,9 @@ price keeps it known. For such an OpenAI GPT-5.6 or later row, `init` writes
 prompt caching. The starter for `gpt-5.6-cyber` or `gpt-6.2-cyber` uses
 `openai_responses` and cannot take the setting: `init` still writes it and warns
 on stderr that its cost limit refuses it. Add the write rate to the row and run
-`init` again with `--force`.
+`init` again with `--force`. From 2027-01-12 `init` also warns for a Gemini 4
+overlay row with no write rate: there, give the model in the starter its own
+input rate at the write rate and its output rate, with no write rate.
 
 Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`
@@ -413,7 +425,8 @@ configure `cache_write_input_cost_per_million` when that rate is not bundled
 (for `qwen4-max`, together with the input and output prices).
 From 2027-01-12 bundled Gemini 4 rows carry a cache-write rate of 1.25 times
 input. Gemini does not report written tokens, so a request with uncached input
-and no write count has an unknown cost from that date; set
+and no write count has an unknown cost from that date, on a bundled row and on an
+overlay row with or without a write rate; set
 `input_cost_per_million` at the write rate (5.00 argon and carbon, 1.875
 hydrogen and helium, 3.75 neon) and `output_cost_per_million` to keep the run priced. Your
 own prices keep the run priced only without a

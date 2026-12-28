@@ -26,6 +26,7 @@ from .model_data import (
     lookup_id,
 )
 from .pricing import (
+    bills_gemini_writes,
     default_lifetime_write_rate,
     has_public_price,
     lists_write_storage_only,
@@ -338,7 +339,7 @@ def unseen_cost_settings(
     if has_openrouter_suffix(model, "online"):
         settings.append("the :online model suffix")
     settings += longer_cache_settings(model, options, today)
-    settings += unpriced_cache_write_settings(model, options)
+    settings += unpriced_cache_write_settings(model, options, today)
     return settings + unpriced_tier_settings(model, options)
 
 
@@ -526,20 +527,28 @@ def _cache_write_settings(
     return writes
 
 
+def is_bedrock_ergo(model: dict[str, Any]) -> bool:
+    """Whether this is Amazon Ergo on Bedrock, which caches without being asked."""
+    return (
+        model.get("provider") == "bedrock"
+        and "amazon.ergo-" in str(model.get("model")).lower()
+    )
+
+
 def unpriced_cache_write_settings(
-    model: dict[str, Any], options: dict[str, Any]
+    model: dict[str, Any], options: dict[str, Any], today: date | None = None
 ) -> list[str]:
     """What makes a request write to the cache at a rate the price does not state.
 
     Only for a bundled or overlay price: an owner's own price is trusted.
     """
     source = (model.get("pricing_metadata") or {}).get("source")
+    if source not in ("official snapshot", OVERLAY_SOURCE) or sets_write_rate(model):
+        return []
+    if bills_gemini_writes(model, today) or is_bedrock_ergo(model):
+        return ["a cache write the model makes without being asked"]
     family = _dearer_write_family(model)
-    if (
-        source not in ("official snapshot", OVERLAY_SOURCE)
-        or family is None
-        or sets_write_rate(model)
-    ):
+    if family is None:
         return []
     return _cache_write_settings(model, options, family)
 
@@ -623,9 +632,6 @@ def _adds_default_tier(model: dict[str, Any], options: dict[str, Any]) -> bool:
 
 def unpriced_tier_settings(model: dict[str, Any], options: dict[str, Any]) -> list[str]:
     """The settings that ask for a tier the model's price was not read for."""
-    # An OpenRouter preset's `provider` settings, unseen here, can pick a tier.
-    if has_openrouter_preset(model):
-        return ["the @preset/ model ID"]
     sent = sent_provider_options(model, options)
     # An owner names the tier their own price was read for.
     priced = (model.get("pricing_metadata") or {}).get("service_tier")
@@ -692,6 +698,13 @@ def _reject_prompt_override(
     model: dict[str, Any], provider_options: dict[str, Any]
 ) -> None:
     """Refuse a model or prompt other than the one planned and priced."""
+    # An OpenRouter preset is stored there, so no plan or fingerprint sees it.
+    if has_openrouter_preset(model):
+        raise ValueError(
+            f"model ID {model.get('model')!r} names an OpenRouter preset, which can "
+            "set another model or a system prompt; use the ID without @preset/ "
+            "and put the settings in the config"
+        )
     shape = (
         "openai_responses"
         if model.get("adapter") == "openai_responses"

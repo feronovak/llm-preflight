@@ -522,6 +522,16 @@ def _record_config_path(tmp_path, source):
     path.write_text(json.dumps(saved))
 
 
+def _existing_record(path):
+    """What `--force` may replace: a file marked as a preflight record."""
+    record = {
+        "_type": STATEMENT,
+        "predicateType": TEST_RESULT,
+        "predicate": {"configuration": [{"name": "llm-preflight/evidence"}]},
+    }
+    path.write_text(json.dumps(record))
+
+
 def _run_piped(monkeypatch, capsys, tmp_path, *flags):
     """`attest` of results/run.json through a pipe, which can be read only once."""
     reader, writer = os.pipe()
@@ -571,10 +581,10 @@ def test_attest_force_of_a_piped_result_never_replaces_the_config(
     assert config.read_bytes() == before
 
 
-def test_attest_force_of_a_piped_result_replaces_a_copy_of_the_config(
+def test_attest_force_of_a_piped_result_keeps_a_copy_of_the_config(
     monkeypatch, capsys, tmp_path
 ):
-    """Only the file itself is the config, as only the file itself is the result."""
+    """A copy is not the config, and not a preflight record either."""
     monkeypatch.chdir(tmp_path)
     config = _config(tmp_path)
     _result(tmp_path, config)
@@ -584,14 +594,16 @@ def test_attest_force_of_a_piped_result_replaces_a_copy_of_the_config(
         monkeypatch, capsys, tmp_path, "--output", "copy.json", "--force"
     )
 
-    assert code == 0, err
+    assert code == 2
+    assert "copy.json is not a preflight record; refusing to replace it" in err
+    assert (tmp_path / "copy.json").read_bytes() == config.read_bytes()
 
 
 def test_attest_force_reads_the_result_only_once(monkeypatch, capsys, tmp_path):
     """Reopening `/dev/stdin` can give nothing back, as it keeps the position."""
     monkeypatch.chdir(tmp_path)
     _result(tmp_path, _config(tmp_path))
-    (tmp_path / "proof.json").write_text("{}")
+    _existing_record(tmp_path / "proof.json")
     reads = []
 
     def once(read, empty):
@@ -630,7 +642,7 @@ def test_attest_force_with_config_replaces_a_record_without_the_recorded_path(
     monkeypatch.chdir(tmp_path)
     _result(tmp_path, _config(tmp_path))
     _record_config_path(tmp_path, recorded)
-    (tmp_path / "proof.json").write_text("{}")
+    _existing_record(tmp_path / "proof.json")
     exists = Path.exists
     asked = []
 

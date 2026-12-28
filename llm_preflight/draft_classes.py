@@ -756,7 +756,8 @@ def order_decides(index: Index, reference: str, file: str, meant: Class) -> bool
         ):
             taken += [(level, [*to[:-1], *parts]) for _, level, to in bound["*"]]
         for level, full in taken:
-            for size in range(len(full) - 1, -1, -1):
+            # No size below the module the import names: a step never grows, so this ends.
+            for size in range(len(full) - 1, len(full) - len(parts) - 1, -1):
                 source = _module_file(index, level, full[:size], reader)
                 if source:
                     break

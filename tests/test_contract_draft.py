@@ -3863,6 +3863,42 @@ def test_an_ordinary_re_export_is_still_inferred(tmp_path, files):
     assert report["not_inferred"] == []
 
 
+@pytest.mark.parametrize(
+    "first",
+    [
+        "from .Reply import Reply",
+        "from p.Reply import Reply",
+        "from . import fast\n    from .fast import *",
+    ],
+)
+def test_a_package_that_imports_a_missing_module_of_the_same_name_ends(tmp_path, first):
+    files = {
+        "p/__init__.py": f"try:\n    {first}\n"
+        "except ImportError:\n    from .slow import Reply\n",
+        "p/slow.py": _HEADER + "class Reply(BaseModel):\n    x: int\n",
+        "b.py": "from p import Reply\n\nclass Mid(Reply):\n    z: int\n",
+    }
+    code = (
+        "import json, pathlib, sys\n"
+        "from llm_preflight.contract_draft import build_report\n"
+        "print(json.dumps(build_report(pathlib.Path(sys.argv[1]), 'b.py:Mid')))\n"
+    )
+
+    # A child process, so that a walk that never ends fails instead of hanging.
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(_files(tmp_path, files))],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+
+    report = json.loads(done.stdout)
+    assert list(_schema(report)["properties"]) == ["x", "z"]
+    assert report["not_inferred"] == []
+
+
 def test_a_chain_of_classes_in_a_star_import_ring_is_read_quickly(tmp_path):
     files = {"a.py": _twice("import m0")}
     for n in range(800):

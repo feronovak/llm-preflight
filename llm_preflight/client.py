@@ -491,10 +491,16 @@ def longer_cache_settings(
     return [f"the cache lifetime in {setting}" for setting in settings]
 
 
-_GPT_VERSION = re.compile(r"gpt-(\d+)(?:\.(\d+))?")
-# The OpenRouter aliases listed with a write price on 2026-12-28; they name no version.
+_GPT_VERSION = re.compile(r"(?:ft:)?gpt-(?:daybreak-blue-)?(\d+)(?:\.(\d+))?")
+# Aliases that name no version; their default snapshots were GPT-5.6 on 2026-12-28.
+# Blue: `gpt-5.6-sol`; Red: `gpt-5.6-cyber`.
+_GPT_DAYBREAK_ALIASES = frozenset(
+    ("gpt-daybreak-blue-latest", "gpt-daybreak-red-latest")
+)
+# OpenRouter aliases that resolved to a model with a write price on 2026-12-28.
 _GPT_WRITE_ALIASES = frozenset(
     (
+        "~openai/gpt-latest",
         "~openai/gpt-astra-latest",
         "~openai/gpt-sol-latest",
         "~openai/gpt-terra-latest",
@@ -505,6 +511,8 @@ _GPT_WRITE_ALIASES = frozenset(
 
 def _writes_unasked(name: str) -> bool:
     """Whether this OpenAI model is GPT-5.6 or later, which writes by itself."""
+    if name in _GPT_DAYBREAK_ALIASES:
+        return True
     version = _GPT_VERSION.match(name)
     return version is not None and (int(version[1]), int(version[2] or 0)) >= (5, 6)
 
@@ -524,7 +532,7 @@ def _dearer_write_family(model: dict[str, Any]) -> str | None:
     elif author == "bedrock" and "openai." in name:
         # Splitting on "." would break a version such as 5.6.
         author = "openai"
-        name = name.rpartition("openai.")[2].replace("daybreak-blue-", "")
+        name = name.rpartition("openai.")[2]
     # `openai` is in DEARER_WRITE_AUTHORS, but only its newer models count here.
     if author == "openai":
         return author if _writes_unasked(name) else None

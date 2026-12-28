@@ -1991,6 +1991,9 @@ def _part(**extra):
         ("bedrock", "us.openai.gpt-6-sol", _EXPLICIT, True),
         ("bedrock", "us.openai.gpt-5.5", {}, True),
         ("bedrock", "openai.gpt-oss-120b-1:0", {}, True),
+        ("openai", "ft:gpt-6.2-sol:org::abc", {}, False),
+        ("openai", "gpt-daybreak-blue-latest", {}, False),
+        ("openai", "ft:gpt-4.1-2025-04-14:org::abc", {}, True),
     ],
 )
 def test_overlay_price_without_a_write_rate_follows_how_the_model_writes(

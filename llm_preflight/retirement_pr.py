@@ -9,7 +9,6 @@ rebuilt now. The comment is the authorizing act; nothing here merges anything.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import shutil
@@ -38,6 +37,7 @@ from .migrate import (
     unique_rows,
 )
 from .migrate import load_json_object as _load_config
+from .private_files import file_sha256
 from .redaction import redact_except_locales, redact_secrets
 from .retirements import is_old_row
 from .scan.audit import VERTEX_DATE, audit_source, scan_source
@@ -586,11 +586,7 @@ def _is_lfs_content(root: Path, name: str) -> bool:
         return False
     if path.stat().st_size != int(pointer[2]):
         return False
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while chunk := handle.read(1 << 20):
-            digest.update(chunk)
-    return digest.hexdigest() == pointer[1]
+    return file_sha256(path) == pointer[1]
 
 
 def _require_committed(root: Path, swaps: list[dict[str, Any]]) -> None:

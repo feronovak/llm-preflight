@@ -5741,3 +5741,32 @@ def test_run_preflight_is_inconclusive_without_a_gpt_write_rate(monkeypatch, tmp
     assert (
         content["models"][0]["summary"]["cost_coverage"]["missing_price_requests"] == 1
     )
+
+
+@pytest.mark.parametrize(
+    ("selection", "error"),
+    [
+        (
+            {"migration_check": True, "tests": "json"},
+            "migration_check cannot be combined with tests or prompt",
+        ),
+        (
+            {"migration_check": True, "prompt": "json"},
+            "migration_check cannot be combined with tests or prompt",
+        ),
+        (
+            {"migration_check": True, "tests": "json", "prompt": "json"},
+            "migration_check cannot be combined with tests or prompt",
+        ),
+        (
+            {"tests": "json", "prompt": "json"},
+            "tests cannot be combined with prompt",
+        ),
+    ],
+)
+def test_gate_names_the_excluded_arguments(proof_workspace, selection, error):
+    arguments = {"repository": "acme/app", "records": ["results"], **selection}
+
+    result = _tool(proof_workspace, "gate", arguments)["result"]
+
+    assert result["structuredContent"]["error"] == error

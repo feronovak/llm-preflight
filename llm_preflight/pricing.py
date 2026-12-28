@@ -299,8 +299,21 @@ def _may_hold_ergo_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool
 _SMALLEST_GPT_WRITE = 1024
 
 
+def _prices_gpt_writes(model: dict[str, Any]) -> bool:
+    """Whether the GPT write rule applies to this price; an owner's is trusted.
+
+    A catalog listing read in full with no write rate states no write price.
+    """
+    source = _price_source(model)
+    if source in _SNAPSHOT_SOURCES:
+        return True
+    return source in _CATALOG_SOURCES and (
+        _metadata(model).get("prompt_sizes") != "all" or sets_write_rate(model)
+    )
+
+
 def _may_hold_gpt_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
-    """True when a bundled or overlay GPT reply leaves its uncached input unsplit.
+    """True when a GPT reply leaves its uncached input unsplit.
 
     The client marks a reply without a write count whose request could write.
     """
@@ -308,7 +321,7 @@ def _may_hold_gpt_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     return (
         sample.get("possible_cache_write") is True
         and sample.get("cache_write_input_tokens") is None
-        and _price_source(model) in _SNAPSHOT_SOURCES
+        and _prices_gpt_writes(model)
         and valid_token_count(tokens)
         and int(cast(float, tokens))
         >= max(
@@ -321,7 +334,9 @@ def lacks_rate_for_possible_write(
     sample: dict[str, Any], entry: dict[str, Any]
 ) -> bool:
     """True when a reply's input may be a cache write its ledger price has no rate for."""
-    model = {**entry, "pricing_metadata": {"source": entry.get("source")}}
+    saved = entry.get("pricing_metadata")
+    metadata = saved if isinstance(saved, dict) else {}
+    model = {**entry, "pricing_metadata": {**metadata, "source": entry.get("source")}}
     if not (
         _may_hold_ergo_writes(sample, model) or _may_hold_gpt_writes(sample, model)
     ):

@@ -597,12 +597,12 @@ def test_prompt_provider_options_keep_top_level_preset_defaults_for_the_gate(
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
     from llm_preflight.config import apply_provider_presets
-    from llm_preflight.contracts import _request_fingerprint
+    from llm_preflight.contracts import request_fingerprint
 
     prepared = select_custom_prompt(apply_provider_presets(load_config(path)), "review")
     result = run_benchmark(prepared)
     sent = captured[0]
-    fingerprint = _request_fingerprint(sent)
+    fingerprint = request_fingerprint(sent)
     current = current_fingerprints(path, {"prompt": "review"})
 
     assert sent["temperature"] == 0.2
@@ -665,12 +665,12 @@ def test_test_provider_options_keep_top_level_preset_defaults_for_the_gate(
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
     from llm_preflight.config import apply_provider_presets
-    from llm_preflight.contracts import _request_fingerprint
+    from llm_preflight.contracts import request_fingerprint
 
     prepared = apply_provider_presets(load_config(path))
     result = run_benchmark(prepared, "review")
     sent = captured[0]
-    fingerprint = _request_fingerprint(sent)
+    fingerprint = request_fingerprint(sent)
     current = current_fingerprints(path, {"tests": "review"})
 
     assert sent["temperature"] == 0.2
@@ -731,7 +731,7 @@ def test_a_prompt_preset_does_not_overwrite_an_explicit_parent_temperature(
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
     from llm_preflight.config import apply_provider_presets
-    from llm_preflight.contracts import _request_fingerprint
+    from llm_preflight.contracts import request_fingerprint
 
     loaded = load_config(path)
     prompt_run = run_benchmark(
@@ -749,8 +749,8 @@ def test_a_prompt_preset_does_not_overwrite_an_explicit_parent_temperature(
             "type": "json_object"
         }
         assert sent["provider_options"]["openrouter"]["models"] == ["only-this"]
-    assert _request_fingerprint(prompt_sent) == _request_fingerprint(tests_sent)
-    fingerprint = _request_fingerprint(tests_sent)
+    assert request_fingerprint(prompt_sent) == request_fingerprint(tests_sent)
+    fingerprint = request_fingerprint(tests_sent)
     assert prompt_run["provenance"]["prompts"][0]["request_sha256"] == fingerprint
     assert tests_run["provenance"]["prompts"][0]["request_sha256"] == fingerprint
     assert (
@@ -810,7 +810,7 @@ def test_a_builtin_test_applies_its_own_presets_over_the_parent_request(
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
     from llm_preflight.config import apply_provider_presets
-    from llm_preflight.contracts import _request_fingerprint
+    from llm_preflight.contracts import request_fingerprint
     from llm_preflight.plan import budget_work
     from llm_preflight.presets import expand_presets
 
@@ -833,14 +833,14 @@ def test_a_builtin_test_applies_its_own_presets_over_the_parent_request(
     assert custom["temperature"] == 0.7
     assert custom["max_output_tokens"] == 4000
     assert custom["provider_options"]["openrouter"]["reasoning"]["enabled"] is True
-    sent = {_request_fingerprint(options) for _, options in captured}
+    sent = {request_fingerprint(options) for _, options in captured}
     recorded = {entry["request_sha256"] for entry in result["provenance"]["prompts"]}
     gated = {
         entry["request_sha256"]
         for entry in current_fingerprints(path, {"tests": selector})["prompts"]
     }
     budgeted = {
-        _request_fingerprint(options)
+        request_fingerprint(options)
         for _, options in budget_work({**prepared, "profiles": selector}, [])
     }
     assert sent == recorded == gated == budgeted
@@ -888,7 +888,7 @@ def test_a_library_run_with_presets_and_no_request_sends_what_the_cli_sends(
     path.write_text(json.dumps(config))
     from llm_preflight.attestation import current_fingerprints
     from llm_preflight.config import apply_provider_presets
-    from llm_preflight.contracts import _request_fingerprint
+    from llm_preflight.contracts import request_fingerprint
 
     direct = run_benchmark(load_config(path))
     direct_sent = captured[0]
@@ -905,7 +905,7 @@ def test_a_library_run_with_presets_and_no_request_sends_what_the_cli_sends(
     assert "temperature" not in direct_sent
     assert "max_output_tokens" not in direct_sent
     assert prepared_sent == direct_sent
-    fingerprint = _request_fingerprint(direct_sent)
+    fingerprint = request_fingerprint(direct_sent)
     assert direct["provenance"]["prompts"][0]["request_sha256"] == fingerprint
     assert prepared["provenance"]["prompts"][0]["request_sha256"] == fingerprint
     assert current_fingerprints(path)["prompts"][0]["request_sha256"] == fingerprint
@@ -953,9 +953,9 @@ def test_run_benchmark_expands_top_level_presets_into_the_request(monkeypatch):
     assert captured[0]["temperature"] == 0.2
     assert captured[0]["max_output_tokens"] == 256
     assert result["settings"]["request"]["max_output_tokens"] == 256
-    from llm_preflight.contracts import _request_fingerprint
+    from llm_preflight.contracts import request_fingerprint
 
-    assert result["provenance"]["prompts"][0]["request_sha256"] == _request_fingerprint(
+    assert result["provenance"]["prompts"][0]["request_sha256"] == request_fingerprint(
         captured[0]
     )
 
@@ -3658,12 +3658,12 @@ def test_agent_smoke_run_on_mistral_large_4_sends_top_p_one(monkeypatch):
 
 
 def test_models_filter_without_mistral_large_4_keeps_fingerprints(monkeypatch):
-    from llm_preflight.contracts import _request_fingerprint
+    from llm_preflight.contracts import request_fingerprint
 
     captured = _capture_runs(monkeypatch)
     models = [{"provider": "openai", "model": "gpt-5.5"}]
     result = run_benchmark(_mistral_agent_smoke_config(models), "agent-smoke")
-    sent = {_request_fingerprint(options) for options in captured}
+    sent = {request_fingerprint(options) for options in captured}
     assert sent == {e["request_sha256"] for e in result["provenance"]["prompts"]}
     structured = [
         options["provider_options"]["mistral"]

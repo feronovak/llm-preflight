@@ -4918,3 +4918,75 @@ def test_gpt_sample_says_whether_the_request_could_write(
 )
 def test_openai_write_surcharge_starts_at_gpt_5_6(provider, name, family):
     assert _dearer_write_family({"provider": provider, "model": name}) == family
+
+
+# The `~openai/` aliases OpenRouter lists with a write price, read 2026-12-28.
+_GPT_ALIASES = [
+    f"~openai/gpt-{name}-latest" for name in ("astra", "sol", "terra", "luna")
+]
+
+
+@pytest.mark.parametrize("model", [*_GPT_ALIASES, "~openai/gpt-sol-latest:floor"])
+def test_gpt_alias_unreported_writes_cost_the_write_rate(monkeypatch, model):
+    from llm_preflight.pricing import estimate_sample_cost
+
+    sample = _gpt_sample(monkeypatch, provider="openrouter", model=model)
+    listed = {
+        "provider": "openrouter",
+        "model": model,
+        "input_cost_per_million": 2.0,
+        "output_cost_per_million": 10.0,
+        "cache_write_input_cost_per_million": 2.5,
+        "pricing_metadata": {"source": "openrouter routed", "prompt_sizes": "all"},
+    }
+
+    assert sample["possible_cache_write"] is True
+    assert estimate_sample_cost(sample, listed) == pytest.approx(0.006)
+
+
+@pytest.mark.parametrize(
+    ("model", "options"),
+    [
+        ("~openai/gpt-sol-latest", _GPT_EXPLICIT),
+        ("~openai/gpt-mini-latest", {}),
+        ("openai/gpt-sol-latest", {}),
+    ],
+    ids=["writes off", "no write price listed", "not an alias"],
+)
+def test_gpt_alias_rule_names_its_aliases(monkeypatch, model, options):
+    sample = _gpt_sample(
+        monkeypatch, provider="openrouter", model=model, options=options
+    )
+
+    assert "possible_cache_write" not in sample
+
+
+# The models data loader takes no `~` ID, so the row is labelled by hand.
+@pytest.mark.parametrize(
+    ("options", "writes"),
+    [
+        ({}, 1),
+        (_GPT_EXPLICIT, 0),
+        (
+            {
+                "provider_options": {
+                    **_GPT_EXPLICIT["provider_options"],
+                    "cache_control": {"type": "ephemeral", "ttl": "1h"},
+                }
+            },
+            1,
+        ),
+    ],
+    ids=["unasked", "writes off", "cache lifetime"],
+)
+@pytest.mark.parametrize("model", _GPT_ALIASES)
+def test_gpt_alias_overlay_price_without_a_write_rate(model, options, writes):
+    from llm_preflight.client import unpriced_cache_write_settings
+
+    row = {
+        "provider": "openrouter",
+        "model": model,
+        "pricing_metadata": {"source": "models overlay"},
+    }
+
+    assert len(unpriced_cache_write_settings(row, options)) == writes

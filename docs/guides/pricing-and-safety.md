@@ -133,6 +133,15 @@ without a cost limit.
   tools on `provider: anthropic`, which you run, and OpenRouter `plugins` whose
   every entry has `enabled: false`;
 - `request.input_images`;
+- a model on `provider: xai` that reasons. xAI bills reasoning tokens at the
+  output rate, and its documented output limits cover visible output only
+  ([`max_completion_tokens`](https://docs.grok.com/developers/rest-api-reference/inference/chat-completions),
+  [`max_output_tokens`](https://docs.grok.com/docs/api-reference), read
+  2026-12-28). `grok-4.20-0309-non-reasoning` does not reason. `grok-4.3`
+  can [turn reasoning off](https://docs.grok.com/developers/model-capabilities/text/reasoning): `reasoning_effort: "none"` in `request.provider_options`, or
+  `reasoning: {"effort": "none"}` with `adapter: openai_responses`. Every other
+  Grok ID, listed or not, counts as reasoning. The cost reported after a run
+  still includes the reasoning tokens xAI reports;
 - a service tier other than standard: `service_tier`, `serviceTier` or `speed`
   in `request.provider_options` with a value other than `null`, `auto`,
   `default`, `standard`, `standard_only` or `unspecified` (on an OpenRouter
@@ -376,7 +385,10 @@ prompt caching. The starter for `gpt-5.6-cyber` or `gpt-6.2-cyber` uses
 on stderr that its cost limit refuses it. Add the write rate to the row and run
 `init` again with `--force`. From 2027-01-12 `init` also warns for a Gemini 4
 overlay row with no write rate: there, give the model in the starter its own
-input rate at the write rate and its output rate, with no write rate.
+input rate at the write rate and its output rate, with no write rate. For an
+xAI model that reasons, `init` warns the same way, since its maximum cost is
+unknown: remove `max_estimated_cost_usd` from the starter, or, for `grok-4.3`,
+set `reasoning_effort: "none"` in `request.provider_options`.
 
 Selected direct OpenAI, Gemini, Anthropic, xAI, DeepSeek, Qwen, Z.ai, Moonshot,
 MiniMax, Mistral, Cohere, Meta (Muse), TypeSafe and Amazon Bedrock (Ergo) prices are maintained as timestamped `official snapshot`

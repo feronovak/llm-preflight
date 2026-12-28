@@ -552,4 +552,6 @@ The [GitHub Marketplace Action guide](../automation/github-action.md) shows
 how to use a published package with its release-tag Action.
 
 See [`examples/frontier-candidates.json`](../../examples/frontier-candidates.json)
-for a current flagship example set.
+for a current flagship example set, and
+[`examples/xai-candidates.json`](../../examples/xai-candidates.json) for the
+Grok models, which run without a cost limit.

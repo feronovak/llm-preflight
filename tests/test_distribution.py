@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -666,6 +667,37 @@ def test_action_attest_that_cannot_write_its_record_spends_nothing(tmp_path, blo
     assert "no paid request was made" in (tmp_path / "summary.md").read_text()
     if blocked == "record-already-there":
         assert record.read_bytes() == first
+
+
+def test_action_paid_smoke_with_attest_refused_after_the_smoke_exits_2(tmp_path):
+    action = (ROOT / "action.yml").read_text()
+    script = _action_script(action, "Run explicitly authorized paid smoke")
+    # The smoke passes, then its config is edited, so attest refuses the result.
+    edited = json.dumps({**LIVE_CONFIG, "validation": {"exact": "ok."}})
+    smoke_status = tmp_path / "smoke-status"
+    edited_after_smoke = (
+        "llm-preflight() { local status=0; "
+        'command llm-preflight "$@" || status=$?; '
+        f'echo "$status" > "{smoke_status}"; '
+        f'printf %s {shlex.quote(edited)} > "$CONFIG"; return "$status"; }}\n'
+    ) + script
+
+    result, outputs, runner_temp = _run_action_script(
+        tmp_path,
+        edited_after_smoke,
+        config=LIVE_CONFIG,
+        transport=True,
+        ATTEST="true",
+        SIGN="true",
+        ACME_API_KEY="sk-synthetic-secret",
+    )
+
+    # The smoke itself passed, so the 2 is the refusal's.
+    assert smoke_status.read_text() == "0\n"
+    assert result.returncode == 2, result.stderr
+    assert "the result did not run" in result.stderr
+    assert outputs == {}
+    assert [path for path in runner_temp.rglob("*") if path.is_file()] == []
 
 
 def test_action_attest_without_signing_writes_no_predicate(tmp_path):

@@ -99,7 +99,9 @@ refuses any other `n` too, and `moonshot` refuses `n` entirely.
 
 For normal benchmarks, enter only the provider and model ID you intend to use.
 Do not copy catalogue internals such as `catalog_type`, `catalog_confidence`,
-or `adapter` into your JSON.
+or `adapter` into your JSON. Set `adapter` only where a route needs it:
+`gpt-5.6-cyber` and `gpt-6.2-cyber` are served only on the Responses API, so
+they need `"adapter": "openai_responses"`.
 
 Bundled prices are resolved when available. An unlisted model stays unpriced
 until reviewed rate evidence is supplied; do not copy zero prices into a live

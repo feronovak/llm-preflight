@@ -344,6 +344,16 @@ instead would silently send requests around a proxy the user meant to use.
 environment. The command line is unchanged: the person who runs it chose the
 file.
 
+## 3.0.0 ships without a change plan on MCP or the Action
+
+**Decision:** 3.0.0 has no change plan (`--change-plan`) over MCP or in the
+GitHub Action, and no contract check (`--contract-check`) in the Action. This is
+a documented limit of the release.
+
+**Consequence:** Run both on the command line. The Claude Code plugin's hook
+also runs them. See the [MCP](automation/mcp.md#available-tools) and
+[Action](automation/github-action.md#no-change-plan-or-contract-check) guides.
+
 ## 3.0.0 removes canary, the catalogue commands, interactive mode and the SVG card
 
 **Decision:** 3.0.0 deletes canary with its standing approvals and ledger, the

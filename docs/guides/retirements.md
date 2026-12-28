@@ -258,7 +258,7 @@ value or env template value under any key, or an item of an env list. An
 unquoted dated ID that a key marking a secret reads by position gets no verdict:
 under `MODEL_PASSWORD` it is not counted, under `first_pass_model` or
 `auth_models` it is counted as skipped, and under `password` below `model:` as
-one `unknown` ID without its name.
+one `unknown` ID without its name (skipped for an ID such as `o3`).
 The snapshot holds no Vertex AI rows. The verdict is the one of the ID before
 `@`, except when that ID is retired or retiring and `@` is followed by eight digits: Vertex AI
 sets its own dates, so the result is then `alias_unmapped` and `inconclusive`

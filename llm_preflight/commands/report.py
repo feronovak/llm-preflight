@@ -43,4 +43,7 @@ def report_main(argv: list[str]) -> None:
         args.output.write_text(rendered, encoding="utf-8")
         print(f"Saved {args.format} report to {args.output}")
     else:
+        if args.format == "html":
+            # Any terminal encoding can print ASCII, and a browser reads the references.
+            rendered = rendered.encode("ascii", "xmlcharrefreplace").decode("ascii")
         sys.stdout.write(rendered)

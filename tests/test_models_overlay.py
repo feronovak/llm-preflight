@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import cli, clock, mcp, model_data, pricing, retirements
+from llm_preflight import cli, clock, mcp, model_data, pricing, reporting, retirements
 from llm_preflight import compare as comparison
 from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
@@ -2511,3 +2511,50 @@ def test_gpt_run_under_a_cost_limit_costs_the_write_rate(project, monkeypatch, c
     result = json.loads(out)
     assert result["cost_confidence"] == "complete"
     assert result["total_estimated_cost_usd"] == pytest.approx(6 * 0.006)
+
+
+_NO_WRITE_RATE_REASON = (
+    "unavailable; the reply gave no cache-write count and the price states no "
+    "write rate; add `cache_write_input_cost_per_million`"
+)
+
+
+@pytest.mark.parametrize(
+    ("provider", "key_env", "model", "route"),
+    [
+        (
+            "openai",
+            "OPENAI_API_KEY",
+            "gpt-6.9-sol",
+            {"adapter": "openai_compatible_chat"},
+        ),
+        (
+            "bedrock",
+            "AWS_BEARER_TOKEN_BEDROCK",
+            "eu.amazon.ergo-1.0",
+            {"base_url": _RUNTIME},
+        ),
+    ],
+    ids=["gpt", "ergo"],
+)
+def test_report_names_the_missing_write_rate(
+    project, monkeypatch, capsys, provider, key_env, model, route
+):
+    choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+    usage = {"prompt_tokens": 2000, "completion_tokens": 100}
+    body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
+    monkeypatch.setenv(key_env, "fake-key")
+    monkeypatch.setattr(
+        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+    )
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    _overlay(project, prices={provider: {model: _price()}})
+    config = _config(project, _model(model, provider, **route))
+
+    code, out, err = _run(monkeypatch, capsys, config, "--json")
+
+    assert code == 3, err
+    assert _NO_WRITE_RATE_REASON in reporting.report(json.loads(out))

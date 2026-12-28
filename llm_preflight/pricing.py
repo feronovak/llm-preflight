@@ -317,6 +317,21 @@ def _may_hold_gpt_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     )
 
 
+def lacks_rate_for_possible_write(
+    sample: dict[str, Any], entry: dict[str, Any]
+) -> bool:
+    """True when a reply's input may be a cache write its ledger price has no rate for."""
+    model = {**entry, "pricing_metadata": {"source": entry.get("source")}}
+    if not (
+        _may_hold_ergo_writes(sample, model) or _may_hold_gpt_writes(sample, model)
+    ):
+        return False
+    tier = _pricing_tier(model, int(sample["input_tokens"]))
+    return is_rate(tier.get("input_cost_per_million")) and not is_rate(
+        tier.get("cache_write_input_cost_per_million")
+    )
+
+
 def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     """True when Gemini writes are surcharged but the response never reports them.
 

@@ -4064,3 +4064,58 @@ def test_a_retired_id_beside_a_block_after_a_marker_fails_ci(
         cli.main()
 
     assert exit_info.value.code == 1
+
+
+# A block mark after an anchored or tagged key, or a template and blanks, then
+# the real block beside it.
+_BESIDE_A_KEY = {
+    "anchored-key": "a:\n  &k notes: |\n    text\n  model: >-\n    codestral-2405\n",
+    "tagged-key-item": (
+        "a:\n  - !!str notes: |\n        text\n    model: >-\n      codestral-2405\n"
+    ),
+    "explicit-anchored-key": (
+        "a:\n  ? foo\n  : &k notes: |\n        text\n    model: >-\n"
+        "      codestral-2405\n"
+    ),
+    "anchored-quoted-key": (
+        'a:\n  &k "b #c": |\n    text\n  model: >-\n    codestral-2405\n'
+    ),
+    "templated-item-after-blanks": (
+        "x:\n  {{ if a }}  - |\n        text\n    - model: >-\n        codestral-2405\n"
+    ),
+    "templated-explicit-key": (
+        '? foo\n: {{ if a }}!!str "b #c": |\n      text\n  model: >-\n    codestral-2405\n'
+    ),
+    "templated-key-after-blanks": (
+        "x:\n  {{ if a }}  notes: |\n        text\n    model: >-\n"
+        "      codestral-2405\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("text", _BESIDE_A_KEY.values(), ids=list(_BESIDE_A_KEY))
+def test_a_block_beside_a_block_at_a_decorated_or_templated_key_is_read(tmp_path, text):
+    line = len(text.splitlines())
+
+    assert _read(tmp_path, "c.yaml", text) == [(line, "codestral-2405")]
+
+
+@pytest.mark.parametrize("name", ["anchored-key", "tagged-key-item"])
+def test_a_retired_id_beside_a_block_at_a_decorated_key_fails_ci(
+    tmp_path, monkeypatch, name
+):
+    text = _BESIDE_A_KEY[name].replace("codestral-2405", "claude-2.1")
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+def test_a_plain_value_that_ends_like_a_block_mark_opens_no_key(tmp_path):
+    # One plain value in YAML: `foo - | codestral-2405`.
+    assert _ids(tmp_path, "c.yaml", "- foo - |\n  codestral-2405\n") == []

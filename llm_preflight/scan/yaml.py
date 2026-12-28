@@ -973,24 +973,24 @@ def _key_column(code: str) -> int | None:
 _LIST_MARKERS = re.compile(r"(?:[ \t]*[-?](?=\s|$))*")
 
 
-# The markers before a block mark or its key, the `:` of an explicit value
-# included, also after a template (as letters) that leads the line.
-_BLOCK_OWNER = re.compile(
-    r"[ \t]*(?:x+(?=[ \t]*[-?:](?:\s|$))[ \t]*)?(?P<markers>(?:[-?:](?=\s|$)[ \t]*)*)"
-)
+# What leads a block mark or its key: list markers, the `:` of an explicit value
+# included, and templates (as letters), in any order.
+_BLOCK_OWNER = re.compile(r"(?:[ \t]*(?:x{4,}|[-?:](?=\s|$)))*[ \t]*")
+_TEMPLATE_LETTERS = re.compile(r"x{4,}")
 
 
 def _block_indent(code: str) -> int:
     """What the text of the block that this line opens is indented beyond."""
-    indent = len(code) - len(code.lstrip())
-    owner = _BLOCK_OWNER.match(code)
     # The pattern can match nothing, so `match` never returns None.
-    before = owner["markers"]  # type: ignore[index]
-    if not code.startswith(("|", ">", "&", "!"), owner.end()):  # type: ignore[union-attr]
-        return indent + len(before)  # the column of the key
-    if before:
-        return indent + len(before.rstrip()) - 1  # the column of the last marker
-    return max(indent - 1, 0)  # a mark alone: its key is on an earlier line
+    owner = _BLOCK_OWNER.match(code)[0]  # type: ignore[index]
+    # A template leaves no text, so it moves no column.
+    before = _TEMPLATE_LETTERS.sub("", owner)
+    if _KEY_LINE.match(_DECORATED.sub("", code[len(owner) :])):
+        return len(before)  # where the key, or its anchor or tag, starts
+    if before.strip():
+        return len(before.rstrip()) - 1  # the column of the last marker
+    # A mark alone, or behind only anchors and tags: its key is on an earlier line.
+    return max(len(code) - len(code.lstrip()) - 1, 0)
 
 
 def _scalar_indent(code: str, block: bool) -> int | None:

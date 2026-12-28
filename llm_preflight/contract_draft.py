@@ -535,23 +535,23 @@ def _bound(node: ast.expr | None) -> Any:
     return constant_value(node)
 
 
-def _set_limit(mapped: _Mapped, key: str, value: Any) -> None:
+def _set_limit(
+    schema: dict[str, Any], limits: dict[str, Any], key: str, value: Any
+) -> None:
     """Draft the stricter of a side's two limits; a repeated one replaces itself."""
-    mapped.limits[key] = value
+    limits[key] = value
     keys, target, stricter = (
         (("ge", "gt"), "minimum", max)
         if key in {"ge", "gt"}
         else (("le", "lt"), "maximum", min)
     )
-    assert mapped.schema is not None
-    mapped.schema[target] = stricter(
-        mapped.limits[name] for name in keys if name in mapped.limits
-    )
+    schema[target] = stricter(limits[name] for name in keys if name in limits)
 
 
 def _apply_bounds(mapped: _Mapped, options: dict[str, ast.expr]) -> None:
     schema, notes = mapped.schema, mapped.notes
-    assert schema is not None
+    if schema is None:
+        return
     kind = schema.get("type")
     handled: set[str] = set()
     for key in ("ge", "le"):
@@ -562,13 +562,13 @@ def _apply_bounds(mapped: _Mapped, options: dict[str, ast.expr]) -> None:
                 if kind == "integer"
                 else None
             )
-            _set_limit(mapped, key, round_(bound) if round_ else bound)
+            _set_limit(schema, mapped.limits, key, round_(bound) if round_ else bound)
             handled.add(key)
     for key in ("gt", "lt"):
         bound = _bound(options.get(key))
         if key in options and is_finite_number(bound) and kind == "integer":
             inward = math.floor(bound) + 1 if key == "gt" else math.ceil(bound) - 1
-            _set_limit(mapped, key, inward)
+            _set_limit(schema, mapped.limits, key, inward)
             handled.add(key)
     for key, target in (("min_length", "minItems"), ("max_length", "maxItems")):
         bound = _bound(options.get(key))
@@ -607,7 +607,7 @@ def _annotation(
     node: ast.expr, ctx: _Context, where: _Where, options: dict[str, ast.expr]
 ) -> _Mapped:
     mapped = _map(node, ctx, where)
-    if mapped.schema is not None and options:
+    if options:
         _apply_bounds(mapped, options)
     return mapped
 
@@ -747,9 +747,9 @@ def _annotated(inner: list[ast.expr], ctx: _Context, where: _Where) -> _Mapped:
     mapped = _map(inner[0], ctx, where)
     for extra in inner[1:]:
         call = field_call(extra)
-        if call is not None and mapped.schema is not None:
+        if call is not None:
             _apply_bounds(mapped, call_keywords(call))
-        elif call is None:
+        else:
             construct = ast.unparse(extra)
             ctx.skip(
                 file,

@@ -982,9 +982,9 @@ _BLOCK_OWNER = re.compile(
 
 def _block_indent(code: str) -> int:
     """What the text of the block that this line opens is indented beyond."""
-    # The pattern can match nothing, so `match` never returns None.
-    owner = _BLOCK_OWNER.match(code)
     indent = len(code) - len(code.lstrip())
+    owner = _BLOCK_OWNER.match(code)
+    # The pattern can match nothing, so `match` never returns None.
     before = owner["markers"]  # type: ignore[index]
     if not code.startswith(("|", ">", "&", "!"), owner.end()):  # type: ignore[union-attr]
         return indent + len(before)  # the column of the key

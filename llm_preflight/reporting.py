@@ -241,21 +241,9 @@ def _decision(result: Result) -> tuple[str, str]:
     return _text(state, 24), _text(reason, 60)
 
 
-def _not_ok_only_for_inconclusive(result: Result) -> bool:
-    """A comparison that is not ok with no regression, of an inconclusive run."""
-    baseline = result["baseline_diff"]
-    return (
-        baseline.get("ok") is False
-        and not any(
-            row.get("regressions")
-            for row in baseline.get("models", [])
-            if isinstance(row, dict)
-        )
-        and _decision(result)[0] == "inconclusive"
-    )
-
-
 def _comparability(result: Result) -> tuple[str, list[str], str]:
+    from .compare import only_inconclusive
+
     baseline = result.get("baseline_diff")
     if not isinstance(baseline, dict):
         return "not compared", [], "not compared"
@@ -267,7 +255,7 @@ def _comparability(result: Result) -> tuple[str, list[str], str]:
         comparability = "unknown"
     baseline_state = (
         "inconclusive"
-        if comparability != "compatible" or _not_ok_only_for_inconclusive(result)
+        if comparability != "compatible" or only_inconclusive(baseline)
         else "regression"
         if baseline.get("ok") is False
         else "pass"

@@ -31,6 +31,12 @@ count, latency, token usage, estimated cost, and pricing status/source/date.
 The run decision is recomputed from the saved evidence; baseline regression
 does not change that run decision.
 
+The baseline state reads `inconclusive` when the two results are not comparable
+(incompatible, or without the provenance to tell), and when the comparison is
+not ok only because the current run's own decision is `inconclusive`. Any
+other comparison that is not ok reads `regression`, a stopped run or one with
+no model in common included.
+
 Whole-run cost includes warmups. Missing prices or usage make total cost `n/a`;
 any known cost is labelled an incomplete subtotal. Token subtotals also require
 coverage and are shown as unavailable when incomplete. Retry attempts without

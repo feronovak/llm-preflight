@@ -38,6 +38,11 @@ _DEFAULT_THRESHOLDS = {
 }
 
 
+_INCONCLUSIVE_WARNING = "the current result's own decision is inconclusive"
+_STOPPED_WARNING = "a stopped run is incomplete and cannot pass a comparison"
+_NOTHING_COMPARED_WARNING = "nothing was compared: no model is in both results"
+
+
 def compare_results(
     baseline: Result,
     current: Result,
@@ -63,10 +68,10 @@ def judge_comparison(
     if current_failed:
         warnings.append("the current result's own decision is fail")
     if unproven:
-        warnings.append("the current result's own decision is inconclusive")
+        warnings.append(_INCONCLUSIVE_WARNING)
     cancelled = bool(baseline.get("cancelled") or current.get("cancelled"))
     if cancelled:
-        warnings.append("a stopped run is incomplete and cannot pass a comparison")
+        warnings.append(_STOPPED_WARNING)
     cost_unknown = any(map(_unverified_cost, (baseline, current)))
     if cost_unknown:
         warnings.append(
@@ -76,7 +81,7 @@ def judge_comparison(
     current_names = _models_by_name(current).keys()
     compared = previous.keys() & current_names
     if not compared:
-        warnings.append("nothing was compared: no model is in both results")
+        warnings.append(_NOTHING_COMPARED_WARNING)
     if comparability == "incompatible":
         report = {
             "ok": False,
@@ -120,6 +125,20 @@ def judge_comparison(
         "models": rows,
     }
     return report, exit_code
+
+
+def only_inconclusive(report: Mapping[str, Any]) -> bool:
+    """Whether a saved comparison report is not ok for the current result's
+    inconclusive decision alone."""
+    warnings, rows = report.get("warnings"), report.get("models", [])
+    return (
+        report.get("ok") is False
+        and isinstance(warnings, list)
+        and _INCONCLUSIVE_WARNING in warnings
+        and _STOPPED_WARNING not in warnings
+        and _NOTHING_COMPARED_WARNING not in warnings
+        and not any(row.get("regressions") for row in rows if isinstance(row, dict))
+    )
 
 
 def _models_by_name(result: Result) -> dict[Any, dict[str, Any]]:

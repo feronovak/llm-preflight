@@ -94,16 +94,28 @@ def sample_result():
     }
 
 
+_UNPROVEN = "the current result's own decision is inconclusive"
+_STOPPED = "a stopped run is incomplete and cannot pass a comparison"
+_NOTHING = "nothing was compared: no model is in both results"
+
+
 @pytest.mark.parametrize(
-    ("regressions", "expected"),
-    [([], "inconclusive"), (["cost"], "regression")],
-    ids=["no-regression", "regression"],
+    ("warnings", "regressions", "expected"),
+    [
+        ([_UNPROVEN], [], "inconclusive"),
+        ([_UNPROVEN], ["cost"], "regression"),
+        ([_UNPROVEN, _STOPPED], [], "regression"),
+        ([_UNPROVEN, _NOTHING], [], "regression"),
+        ([], [], "regression"),
+    ],
+    ids=["only-inconclusive", "regression", "stopped", "nothing-compared", "older"],
 )
 def test_report_does_not_call_an_inconclusive_comparison_a_regression(
-    regressions, expected
+    warnings, regressions, expected
 ):
     result = sample_result()
     result["cancelled"] = True
+    result["baseline_diff"]["warnings"] = warnings
     result["baseline_diff"]["models"] = [{"regressions": regressions}]
 
     assert f"Baseline comparison: {expected}" in render_report_html(result)

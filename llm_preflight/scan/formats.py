@@ -14,7 +14,7 @@ from .positions import (
     STRING,
     Hit,
     Position,
-    ReadPlaces,
+    ScriptReading,
     bundled_ids,
     hit_kind,
     is_bundled,
@@ -26,11 +26,10 @@ from .positions import (
     names_model,
     nested_hit,
     pair_hits,
-    past_script_blank,
     quoted_hit,
     split_lines,
 )
-from .python import SDK_SHAPES, parse_python, python_hits, python_names
+from .python import SDK_SHAPES, SourceFile, python_hits, python_names
 from .yaml import known_words, yaml_hits, yaml_keys
 
 # A file holding none of these words has no model position, so it is not parsed.
@@ -59,15 +58,17 @@ _YAML_MODEL = re.compile(
 )
 
 
-def scan_positions(text: str, suffix: str) -> list[Position]:
-    """Every model reference, runtime-built model and skipped value in `text`."""
+def scan_positions(source: str | SourceFile, suffix: str) -> list[Position]:
+    """Every model reference, runtime-built model and skipped value in `source`."""
+    source = SourceFile.of(source)
+    text = source.text
     suffix = suffix.casefold()
     starts = line_starts(text)
     found: dict[tuple[int, int], Position] = {}
     covered: list[tuple[int, int]] = []
     bundled = bundled_ids()
     family = list(_family_strings(text, suffix, bundled))
-    hits = list(_position_hits(text, suffix, bundled))
+    hits = list(_position_hits(source, suffix, bundled))
     if suffix in _YAML_SUFFIXES:
         long = {hit.start for hit in hits if len(hit.value.splitlines()) > 1}
         family = [item for item in family if item[0] not in long]
@@ -128,7 +129,10 @@ def _family_strings(
     return (item for item in known if is_known_id(item[2], bundled))
 
 
-def _position_hits(text: str, suffix: str, bundled: frozenset[str]) -> Iterable[Hit]:
+def _position_hits(
+    source: SourceFile, suffix: str, bundled: frozenset[str]
+) -> Iterable[Hit]:
+    text = source.text
     if f".env{suffix}" in ENV_TEMPLATES:
         return _env_hits(text)
     known = known_words(text, bundled) if suffix in _YAML_SUFFIXES else set()
@@ -136,7 +140,7 @@ def _position_hits(text: str, suffix: str, bundled: frozenset[str]) -> Iterable[
     if not known and not any(clue in folded for clue in _CLUES):
         return []
     if suffix == ".py":
-        hits = python_hits(text)
+        hits = python_hits(source)
         return _script_hits(_PYTHON_NOTE.sub(_blanked, text)) if hits is None else hits
     if suffix in _JS_SUFFIXES:
         return _script_hits(text)
@@ -322,18 +326,18 @@ def _blanked(part: re.Match[str]) -> str:
 
 def _script_hits(text: str) -> Iterator[Hit]:
     text = text.replace("\r", "\n")  # a CR alone ends a line too
-    read = ReadPlaces()
+    read = ScriptReading(text)
     for offset, line in split_lines(text):
         for match in _SCRIPT_KEY.finditer(_script_code(line)):
             key = match["key"].strip("\"'")
             if is_model_key(key):
                 # The value may follow a comment, or be on a later line.
-                value = past_script_blank(text, offset + match.end())
+                value = read.past_blank(offset + match.end())
                 yield from _script_value(text, value, key, read)
 
 
 def _expression_strings(
-    text: str, position: int, key: str, read: ReadPlaces
+    text: str, position: int, key: str, read: ScriptReading
 ) -> tuple[list[tuple[int, str]], int]:
     """The strings the expression at `position` can be, and where it stops.
 
@@ -346,12 +350,12 @@ def _expression_strings(
     secret = compared = False
     while not read.again(~position, key):  # `~`: followed through, not read
         while text.startswith("(", position):
-            depth, position = depth + 1, past_script_blank(text, position + 1)
+            depth, position = depth + 1, read.past_blank(position + 1)
         if not (operand := _SCRIPT_OPERAND.match(text, position)):
             break
-        start, position = position, past_script_blank(text, operand.end())
+        start, position = position, read.past_blank(operand.end())
         while depth and text.startswith(")", position):
-            depth, position = depth - 1, past_script_blank(text, position + 1)
+            depth, position = depth - 1, read.past_blank(position + 1)
         sign = _SCRIPT_STEP.match(text, position)
         step = sign[0] if sign else ""
         if string := operand["string"]:
@@ -368,35 +372,37 @@ def _expression_strings(
         compared = step[0] in "=!<>"
         branches += {"?": 1, ":": -1}.get(step, 0)
         secret = secret and step not in ("?", ":")
-        position = past_script_blank(text, position + len(step))
+        position = read.past_blank(position + len(step))
     return found, position
 
 
-def _script_value(text: str, offset: int, key: str, read: ReadPlaces) -> Iterator[Hit]:
+def _script_value(
+    text: str, offset: int, key: str, read: ScriptReading
+) -> Iterator[Hit]:
     if text.startswith(('"', "'", "`"), offset):
         if not read.again(offset, key) and (got := _SCRIPT_QUOTED.match(text, offset)):
             yield quoted_hit(offset, got[0], key)
         return
     if text.startswith("{", offset) and names_model(key):
-        yield from pair_hits(text, offset, yaml=False, read=read)
+        yield from pair_hits(text, offset, read)
     if text.startswith("[", offset):
-        position = past_script_blank(text, offset + 1)
+        position = read.past_blank(offset + 1)
         while not read.again(position, key):
             item = _SCRIPT_ITEM.match(text, position)
             # A comment too long for the item may stand before the `,` or `]`.
-            end = past_script_blank(text, item.end()) if item else position
+            end = read.past_blank(item.end()) if item else position
             if not item or not text.startswith((",", "]"), end):
                 return
             if item["string"]:
-                after = past_script_blank(text, item.end("string"))
+                after = read.past_blank(item.end("string"))
                 if after == end or _SCRIPT_CAST.match(text, after):
                     yield quoted_hit(position, item["string"], key)
             if text.startswith("]", end):
                 return
-            position = past_script_blank(text, end + 1)
+            position = read.past_blank(end + 1)
         return
     braced = text.startswith("{", offset)  # a JSX `{...}`
-    start = past_script_blank(text, offset + 1) if braced else offset
+    start = read.past_blank(offset + 1) if braced else offset
     values, stop = _expression_strings(text, start, key, read)
     if not braced or text.startswith("}", stop):
         for position, string in values:
@@ -496,16 +502,18 @@ _OPERATOR_BEFORE = re.compile(r"[^.\s]\s*\b(?:and|or|not|if|elif|else|in|is)\s*$
 
 
 def naming_spans(
-    text: str, suffix: str, spans: Iterable[tuple[int, int]]
+    source: str | SourceFile, suffix: str, spans: Iterable[tuple[int, int]]
 ) -> set[tuple[int, int]]:
     """The spans where an ID is a key, a comparison or a lookup, not a model used.
 
     Python is read by its syntax tree, and by the JavaScript rules when it does
     not parse.
     """
+    source = SourceFile.of(source)
+    text = source.text
     suffix = suffix.casefold()
-    if suffix == ".py" and (tree := parse_python(text)) is not None:
-        return _within(spans, python_names(text, tree))
+    if suffix == ".py" and source.tree is not None:
+        return _within(spans, python_names(text, source.tree))
     if suffix == ".py" or suffix in _JS_SUFFIXES:
         return _within(spans, _script_names(text))
     if suffix in _YAML_SUFFIXES:

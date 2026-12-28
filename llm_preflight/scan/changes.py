@@ -9,7 +9,14 @@ from collections.abc import Set as AbstractSet
 from pathlib import Path, PurePath
 
 from .calls import Call, Outside, item_read, only_sends
-from .python import called_name, dotted_name, keyword_value, literal_text, parse_python
+from .python import (
+    assignment_targets,
+    called_name,
+    dotted_name,
+    keyword_value,
+    literal_text,
+    parse_python,
+)
 
 
 def _use_of_imported(parents: dict[ast.AST, ast.AST], node: ast.expr) -> str | None:
@@ -96,9 +103,7 @@ class _Imports:
             (node, self.of(node.value)) for node in assigned if node.value is not None
         ]
         for node, modules in found:
-            for target in (
-                node.targets if isinstance(node, ast.Assign) else [node.target]
-            ):
+            for target in assignment_targets(node):
                 if isinstance(target, ast.Name):
                     for module in modules:
                         self._add(target.id, module)

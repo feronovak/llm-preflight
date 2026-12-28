@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from collections.abc import Iterator
-from functools import lru_cache
+from functools import cached_property, lru_cache, partial
 from itertools import accumulate
 from typing import NamedTuple
 
@@ -191,6 +191,12 @@ def has_row(value: str, bundled: frozenset[str]) -> bool:
     return bool(ok) and model in bundled
 
 
+def _describes(key: str) -> bool:
+    """Whether a key's last word says it describes a model and does not name one."""
+    words = key_words(key)
+    return bool(words) and words[-1] in NOT_A_NAME
+
+
 def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
     """How a value at a model key is reported; None when it is not reported."""
     if not (is_model_key(hit.key) or hit.runtime or hit.nested):
@@ -203,11 +209,11 @@ def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
     known = is_known_id(value, bundled)
     token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
     if hit.nested:
-        described = key_words(hit.key)[-1:] and key_words(hit.key)[-1] in NOT_A_NAME
+        described = _describes(hit.key)
         text = any(character.isalpha() for character in value)
         counted = text and not described and not _is_label(hit)
         return "skipped" if counted else None
-    if key_words(hit.key)[-1] in NOT_A_NAME and not known:
+    if _describes(hit.key) and not known:
         return None
     if hit.runtime or _TEMPLATE.search(value):
         return "runtime_built"
@@ -233,7 +239,7 @@ def _secret_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
         return "reference"
     if hit.nested:
         # A description, or the name of the variable that holds a credential.
-        if key_words(hit.key)[-1:] and key_words(hit.key)[-1] in NOT_A_NAME:
+        if _describes(hit.key):
             return None
         if _VARIABLE_NAME.fullmatch(hit.value):
             return None
@@ -298,27 +304,29 @@ def _past_yaml_blank(text: str, position: int) -> int:
 
 
 def pair_hits(
-    text: str, offset: int, yaml: bool, read: ReadPlaces | None = None
+    text: str, offset: int, read: ScriptReading | None = None
 ) -> Iterator[Hit]:
     """The entries of the `{...}` at `offset`, up to the first nested value.
 
-    A bare value is text in YAML only; in a script it is a name.
+    `read` is given for a script. A bare value is text in YAML only; in a script
+    it is a name.
     """
-    past = _past_yaml_blank if yaml else past_script_blank
+    yaml = read is None
+    past = partial(_past_yaml_blank, text) if read is None else read.past_blank
     pattern = _YAML_PAIR_VALUE if yaml else _SCRIPT_PAIR_VALUE
-    position = past(text, offset + 1)
+    position = past(offset + 1)
     while entry := _PAIR_KEY.match(text, position):
         # The key of the mapping does not change how its entries are read.
         if read and read.again(position, "model"):
             return
-        colon = past(text, entry.end())
+        colon = past(entry.end())
         # Asked first: a value read for every key takes quadratic time.
         if not text.startswith(":", colon):
             return
-        found = pattern.match(text, past(text, colon + 1))
+        found = pattern.match(text, past(colon + 1))
         if not found:
             return
-        position = past(text, found.end())
+        position = past(found.end())
         if not text.startswith((",", "}"), position):
             return
         key = entry[0].strip("\"'")
@@ -331,64 +339,62 @@ def pair_hits(
                 yield nested_hit(Hit(start, start + len(value), value, key))
         if text.startswith("}", position):
             return
-        position = past(text, position + 1)
+        position = past(position + 1)
 
 
 _SCRIPT_BLANK = re.compile(r"(?:\s+|//[^\n]*)*")
 
 
-@lru_cache(maxsize=1)  # asked at every comment of one file
-def _comments(text: str) -> tuple[list[int], dict[int, int]]:
-    """Where each `*/` is, and where reading goes on after those passed so far.
-
-    Searching and passing over the same comments for every key is too slow.
-    """
-    return [match.start() for match in re.finditer(r"\*/", text)], {}
-
-
-def past_script_blank(text: str, position: int) -> int:
-    """The first offset from `position` that is no space and no comment.
-
-    A `/*` that never closes is no comment.
-    """
-    closes, landed = _comments(text)
-    passed = []
-    while True:
-        # The pattern can match nothing, so `match` never returns None.
-        position = _SCRIPT_BLANK.match(text, position).end()  # type: ignore[union-attr]
-        if not text.startswith("/*", position):
-            break
-        index = bisect_left(closes, position + 2)
-        if index == len(closes):
-            break
-        position = closes[index] + 2
-        if position in landed:
-            position = landed[position]
-            break
-        passed.append(position)
-    for after in passed:
-        landed[after] = position
-    return position
-
-
 def _reads_like(key: str) -> tuple[bool, bool, bool]:
     """What of a model key decides how its value is reported."""
     last = key_words(key)[-1]
-    return marks_secret(key), last in NOT_A_NAME, bool(MODEL_WORD.fullmatch(last))
+    return marks_secret(key), _describes(key), bool(MODEL_WORD.fullmatch(last))
 
 
-class ReadPlaces:
-    """The places values were read from.
+class ScriptReading:
+    """One script as it is read: its comments, and the places values were read from.
 
     Keys inside one comment go on at the same place, and reading it again for
     each takes time with the square of the file, for the same result.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, text: str) -> None:
+        self.text = text
         self.places: set[tuple[int, tuple[bool, bool, bool]]] = set()
         self.done = 0  # where the last expression with a string stopped
-        # An equal copy of the last text would be compared in full at each lookup.
-        _comments.cache_clear()
+        # Where reading goes on after the comments passed so far.
+        self._landed: dict[int, int] = {}
+
+    @cached_property
+    def _closes(self) -> list[int]:
+        """Where each `*/` is."""
+        return [match.start() for match in re.finditer(r"\*/", self.text)]
+
+    def past_blank(self, position: int) -> int:
+        """The first offset from `position` that is no space and no comment.
+
+        A `/*` that never closes is no comment. Searching and passing over the
+        same comments for every key is too slow.
+        """
+        text, landed = self.text, self._landed
+        passed = []
+        while True:
+            # The pattern can match nothing, so `match` never returns None.
+            position = _SCRIPT_BLANK.match(text, position).end()  # type: ignore[union-attr]
+            if not text.startswith("/*", position):
+                break
+            closes = self._closes
+            index = bisect_left(closes, position + 2)
+            if index == len(closes):
+                break
+            position = closes[index] + 2
+            if position in landed:
+                position = landed[position]
+                break
+            passed.append(position)
+        for after in passed:
+            landed[after] = position
+        return position
 
     def again(self, position: int, key: str) -> bool:
         place = (position, _reads_like(key))

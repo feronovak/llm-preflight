@@ -133,6 +133,14 @@ without a cost limit.
   tools on `provider: anthropic`, which you run, and OpenRouter `plugins` whose
   every entry has `enabled: false`;
 - `request.input_images`;
+- a model on `provider: xai` that reasons. xAI bills reasoning tokens at the
+  output rate, and its documented output limits cover visible text only
+  ([reasoning](https://docs.grok.com/developers/model-capabilities/text/reasoning),
+  read 2026-12-28). `grok-4.20-0309-non-reasoning` does not reason. `grok-4.3`
+  can turn it off: `reasoning_effort: "none"` in `request.provider_options`, or
+  `reasoning: {"effort": "none"}` with `adapter: openai_responses`. Every other
+  Grok ID, listed or not, counts as reasoning. The cost reported after a run
+  still includes the reasoning tokens xAI reports;
 - a service tier other than standard: `service_tier`, `serviceTier` or `speed`
   in `request.provider_options` with a value other than `null`, `auto`,
   `default`, `standard`, `standard_only` or `unspecified` (on an OpenRouter

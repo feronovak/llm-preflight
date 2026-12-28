@@ -324,6 +324,28 @@ def _is_switched_off(key: str, value: Any) -> bool:
     return not value
 
 
+def uncapped_reasoning_settings(
+    model: dict[str, Any], options: dict[str, Any]
+) -> list[str]:
+    """The xAI reasoning that no output limit bounds, so its cost has no maximum."""
+    model_id = str(model.get("model"))
+    if model.get("provider") != "xai" or model_id in _LISTS["xai_no_reasoning"]:
+        return []
+    named = f"the reasoning of xAI model {model_id!r}, billed beyond any output limit"
+    if model_id not in _LISTS["xai_reasoning_off"]:
+        return [named]
+    sent = sent_provider_options(model, options)
+    # Each route spells the effort its own way.
+    if model.get("adapter") == "openai_responses":
+        key, spelled = "reasoning", 'reasoning.effort "none"'
+        off: Any = {"effort": "none"}
+    else:
+        key, off, spelled = "reasoning_effort", "none", 'reasoning_effort "none"'
+    if sent.get(key) == off:
+        return []
+    return [f"{named} (set {spelled} in request.provider_options)"]
+
+
 def unseen_cost_settings(
     model: dict[str, Any], options: dict[str, Any], today: date | None = None
 ) -> list[str]:
@@ -337,6 +359,7 @@ def unseen_cost_settings(
     settings += hosted_tool_settings(model, options)
     settings += longer_cache_settings(model, options, today)
     settings += unpriced_cache_write_settings(model, options, today)
+    settings += uncapped_reasoning_settings(model, options)
     return settings + unpriced_tier_settings(model, options)
 
 
@@ -1674,6 +1697,8 @@ class ProviderClient(ABC):
                 if first_token_at is None:
                     first_token_at = time.perf_counter()
                 content.append(text)
+        if usage.pop("output_unknown", False):
+            usage["output_tokens"] = None
         if self.requires_complete_stream and not self.completion_evidence <= evidence:
             raise ValueError("provider stream ended before a complete response")
         try:
@@ -1789,6 +1814,27 @@ def _responses_writes(input_details: dict[str, Any], x_details: Any) -> dict[str
     return {"cache_write_input_tokens": written}
 
 
+def _xai_output_tokens(
+    input_tokens: Any, output_tokens: Any, total: Any, reasoning: Any
+) -> Any:
+    """xAI's billed output, decided by its total; None when the counts disagree.
+
+    xAI documents no rule for whether the output count holds the reasoning.
+    """
+    if total is None and reasoning in (None, 0):
+        return output_tokens
+    if not all(map(valid_token_count, (input_tokens, output_tokens, total))):
+        return None
+    if total == input_tokens + output_tokens:
+        return output_tokens
+    if (
+        valid_token_count(reasoning)
+        and total == input_tokens + output_tokens + reasoning
+    ):
+        return int(output_tokens + reasoning)
+    return None
+
+
 class OpenAICompatibleClient(ProviderClient):
     stop_reason_field = "finish_reason"
     complete_stop_reasons = frozenset({"stop"})
@@ -1867,6 +1913,18 @@ class OpenAICompatibleClient(ProviderClient):
         written = _reported_writes(details)
         if written is not None:
             normalized["cache_write_input_tokens"] = written
+        if self.model.get("provider") == "xai" and usage:
+            billed = _xai_output_tokens(
+                normalized["input_tokens"],
+                normalized["output_tokens"],
+                usage.get("total_tokens"),
+                (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
+            )
+            # A later chunk's None is dropped when usage is merged.
+            normalized["output_unknown"] = (
+                billed is None and normalized["output_tokens"] is not None
+            )
+            normalized["output_tokens"] = billed
         choices = event.get("choices") or []
         if _chat_has_tool_call(choices):
             raise ValueError(TOOL_CALL_ERROR)
@@ -2126,6 +2184,14 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             "cached_input_tokens": input_details.get("cached_tokens"),
             "output_tokens": usage.get("output_tokens"),
         }
+        if self.model.get("provider") == "xai":
+            details = _stream_object(usage.get("output_tokens_details"))
+            counts["output_tokens"] = _xai_output_tokens(
+                counts["input_tokens"],
+                counts["output_tokens"],
+                usage.get("total_tokens"),
+                details.get("reasoning_tokens"),
+            )
         counts.update(_responses_writes(input_details, usage.get("x_details")))
         return {"text": text, "usage": counts, "model": payload.get("model")}
 

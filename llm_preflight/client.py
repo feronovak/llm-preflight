@@ -354,6 +354,42 @@ def hosted_tool_settings(model: dict[str, Any], options: dict[str, Any]) -> list
     return settings
 
 
+def _caller_runs_every_tool(tools: Any) -> bool:
+    """Whether each tool is run by an Anthropic caller, at token cost only."""
+    return isinstance(tools, list) and all(
+        _is_client_tool(tool)
+        or (
+            isinstance(tool, dict)
+            and str(tool.get("type")).startswith(("bash_", "text_editor_"))
+        )
+        for tool in tools
+    )
+
+
+def _every_plugin_disabled(plugins: Any) -> bool:
+    """Whether each OpenRouter plugin entry is turned off for this request."""
+    return isinstance(plugins, list) and all(
+        isinstance(plugin, dict) and plugin.get("enabled") is False
+        for plugin in plugins
+    )
+
+
+def may_bill_hosted_fee(model: dict[str, Any], options: dict[str, Any]) -> bool:
+    """Whether a request's cost can hold a hosted fee that its usage leaves out.
+
+    Narrower than `hosted_tool_settings`, which also bounds the maximum cost.
+    """
+    settings = set(hosted_tool_settings(model, options))
+    sent = sent_provider_options(model, options)
+    if model.get("provider") == "anthropic" and _caller_runs_every_tool(
+        sent.get("tools")
+    ):
+        settings.discard("request.provider_options.tools")
+    if on_openrouter(model) and _every_plugin_disabled(sent.get("plugins")):
+        settings.discard("request.provider_options.plugins")
+    return bool(settings)
+
+
 # Request fields that carry a cache lifetime in `ttl`, and the lifetimes whose
 # writes the listed, bundled or overlay write rate covers.
 _CACHE_CONTROL_KEYS = frozenset(
@@ -1441,7 +1477,7 @@ class ProviderClient(ABC):
             ),
             **(
                 {"unpriced_hosted_tool": True}
-                if hosted_tool_settings(self.model, request_options)
+                if may_bill_hosted_fee(self.model, request_options)
                 else {}
             ),
             **(

@@ -12,10 +12,12 @@ import pytest
 
 from llm_preflight import cli
 from llm_preflight.client import (
+    CohereClient,
+    FoundryClient,
     MockClient,
-    NativeTextClient,
     ProviderClient,
     create_client,
+    unseen_cost_settings,
 )
 from llm_preflight.config import (
     custom_prompt_profile,
@@ -4360,12 +4362,8 @@ def test_hosted_tool_leaves_the_other_model_priced(monkeypatch):
 def test_hosted_tool_is_marked_by_every_client(monkeypatch):
     seen = set()
     for model, reply in _CLIENT_REPLIES:
-        # A native text route refuses the setting before any request.
-        route = {
-            "base_url": "https://llm.example.test/openai/v1",
-            "api_key_env": None,
-        }
-        if isinstance(create_client({**route, **model}, 10), NativeTextClient):
+        # These refuse hosted tools before any request. Z.AI accepts them.
+        if model["provider"] in ("mistral", "foundry", "cohere"):
             continue
         options = {"tools": [{"type": "web_search"}]}
         if model.get("adapter") == "openai_responses":
@@ -4374,13 +4372,99 @@ def test_hosted_tool_is_marked_by_every_client(monkeypatch):
             options = {}
         client, sample = _client_sample(monkeypatch, model, reply, options)
         seen.add(type(client))
-        assert sample.get("unpriced_hosted_tool"), type(client).__name__
+        assert sample.get("unpriced_hosted_tool"), model["provider"]
 
     def subclasses(cls):
         return {cls, *(s for c in cls.__subclasses__() for s in subclasses(c))}
 
-    native = subclasses(NativeTextClient)
-    assert seen == subclasses(ProviderClient) - {ProviderClient, MockClient} - native
+    refusing = {CohereClient, FoundryClient}
+    assert seen == subclasses(ProviderClient) - {ProviderClient, MockClient} - refusing
+
+
+_BASH_TOOL = {"type": "bash_20250124", "name": "bash"}
+_EDITOR_TOOL = {"type": "text_editor_20250728", "name": "str_replace_based_edit_tool"}
+_OWN_TOOL = {"name": "f", "input_schema": {"type": "object"}}
+_ANTHROPIC_SEARCH = {"type": "web_search_20250305", "name": "web_search"}
+
+
+@pytest.mark.parametrize(
+    "tools,marked",
+    [
+        ([_BASH_TOOL], False),
+        ([_EDITOR_TOOL], False),
+        ([_BASH_TOOL, _EDITOR_TOOL, _OWN_TOOL], False),
+        ([_BASH_TOOL, _ANTHROPIC_SEARCH], True),
+        ([{"type": "code_execution_20250825", "name": "code_execution"}], True),
+    ],
+)
+def test_anthropic_tools_the_caller_runs_are_not_marked(monkeypatch, tools, marked):
+    model = {"provider": "anthropic", "model": "claude-sonnet-4-6"}
+
+    _, sample = _client_sample(monkeypatch, model, _ANTHROPIC_REPLY, {"tools": tools})
+
+    assert sample.get("unpriced_hosted_tool", False) is marked
+    # The maximum cost stays unknown either way.
+    assert unseen_cost_settings(model, {"provider_options": {"tools": tools}}) == [
+        "request.provider_options.tools"
+    ]
+
+
+def test_anthropic_tool_names_on_another_provider_are_marked(monkeypatch):
+    _, sample = _client_sample(
+        monkeypatch,
+        {"provider": "openai_compatible", "model": "m"},
+        _CHAT_REPLY,
+        {"tools": [_BASH_TOOL]},
+    )
+
+    assert sample["unpriced_hosted_tool"] is True
+
+
+_PLUGIN_OFF = {"id": "web", "enabled": False}
+
+
+@pytest.mark.parametrize(
+    "model_config",
+    [
+        {"provider": "openrouter", "model": "vendor/model"},
+        {"base_url": "https://openrouter.ai/api/v1"},
+    ],
+)
+def test_openrouter_disabled_plugins_keep_a_complete_cost(monkeypatch, model_config):
+    options = {"plugins": [_PLUGIN_OFF]}
+
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch, model=model_config, request={"provider_options": options}
+    )
+
+    assert result["cost_confidence"] == "complete"
+    assert result["decision"]["state"] == "pass"
+    # The maximum cost stays unknown.
+    assert unseen_cost_settings(
+        {"provider": "openrouter", "model": "vendor/model"},
+        {"provider_options": options},
+    ) == ["request.provider_options.plugins"]
+
+
+@pytest.mark.parametrize(
+    "model_config,provider_options",
+    [
+        ({"provider": "openrouter"}, {"plugins": [_PLUGIN_OFF, {"id": "file"}]}),
+        ({"provider": "openrouter"}, {"plugins": [{"id": "web", "enabled": True}]}),
+        ({"provider": "openrouter"}, {"plugins": ["web"]}),
+        ({"provider": "openrouter"}, {"plugins": {"enabled": False}}),
+        ({"provider": "openrouter", "model": "v/m:online"}, {"plugins": [_PLUGIN_OFF]}),
+        ({}, {"plugins": [_PLUGIN_OFF]}),
+    ],
+)
+def test_plugins_that_may_run_are_marked(monkeypatch, model_config, provider_options):
+    result, _ = _run_over_stubbed_transport(
+        monkeypatch,
+        model=model_config,
+        request={"provider_options": provider_options},
+    )
+
+    assert result["models"][0]["samples"][0]["unpriced_hosted_tool"] is True
 
 
 def test_cost_reason_names_the_hosted_tool(monkeypatch):

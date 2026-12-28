@@ -527,7 +527,7 @@ def _cache_write_settings(
     return writes
 
 
-def _bedrock_ergo(model: dict[str, Any]) -> bool:
+def is_bedrock_ergo(model: dict[str, Any]) -> bool:
     """Whether this is Amazon Ergo on Bedrock, which caches without being asked."""
     return (
         model.get("provider") == "bedrock"
@@ -545,7 +545,7 @@ def unpriced_cache_write_settings(
     source = (model.get("pricing_metadata") or {}).get("source")
     if source not in ("official snapshot", OVERLAY_SOURCE) or sets_write_rate(model):
         return []
-    if bills_gemini_writes(model, today) or _bedrock_ergo(model):
+    if bills_gemini_writes(model, today) or is_bedrock_ergo(model):
         return ["a cache write the model makes without being asked"]
     family = _dearer_write_family(model)
     if family is None:

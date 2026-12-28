@@ -2137,6 +2137,8 @@ def test_overlay_ergo_without_a_write_rate_is_unknown(
     assert unrated["maximum_estimated_cost_usd"] is None
     assert code == 2
     assert "a cache write the model makes without being asked" in err
+    assert "cache_write_input_cost_per_million" in err
+    assert "keep the request from writing" not in err
 
     rated = _price(cache_write_input_cost_per_million=8.75)
     _overlay(project, prices={"bedrock": {model: rated}})

@@ -554,6 +554,8 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
                 if state.env and (entry["item"] or entry.end("indent") < state.env[0]):
                     state.env = None
                 continue
+            if entry and entry["plain"] and _read_pair(doc, state, offset, entry):
+                continue
             if short and not entry:
                 code, letters = line, shape
                 if shape != line:
@@ -570,6 +572,32 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         state.offset, state.raw, state.shape = offset, line, shape
         _read_line(doc, state)
     return iter(state.hits)
+
+
+def _read_pair(
+    doc: _Document, state: _State, offset: int, entry: re.Match[str]
+) -> bool:
+    """Read a plain `name:` that starts a pair, or the `value:` of a model's.
+
+    False, with nothing noted, when the line is to be read in full.
+    """
+    key, plain, env = entry["key"], entry["plain"], state.env
+    indent, column = entry.end("indent"), entry.start("key")
+    if plain[-1] == ":" or (state.block is not None and indent > state.block):
+        return False
+    if env and (entry["item"] or indent < env[0]):
+        env = None
+    if key == "name" and plain not in doc.known:
+        _note_name(state, plain, 0, column)
+    elif key == "value" and env and column == env[0]:
+        state.env = None
+        at = offset + entry.start("plain")
+        state.hits.extend(_yaml_value(doc.text, at, plain, env[2], column))
+    else:
+        return False
+    state.block, state.block_scalar = None, False
+    state.scalar, state.value_due = column, False
+    return True
 
 
 def _read_key_end(
@@ -947,7 +975,10 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
             continue
         gap, starts = code[end:position], node
         if gap:
-            starts = _starts_node(gap, node, not end, depth > 0, end == closed > 0)
+            # After a key with no anchor or tag, as most text is, without a call.
+            starts = (
+                gap[-2:] == ": " and "&" not in gap and "!" not in gap
+            ) or _starts_node(gap, node, not end, depth > 0, end == closed > 0)
         # A string that opens a block line may be a key, whatever came before.
         key = not end and not gap.strip()
         end, node = position + 1, False

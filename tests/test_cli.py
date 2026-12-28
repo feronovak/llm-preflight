@@ -5067,6 +5067,25 @@ def test_verify_approval_receipt_json_output_unchanged(tmp_path, monkeypatch, ca
     assert set(json.loads(out)) == {"plan", "approval_verification"}
 
 
+def test_verify_approval_receipt_exits_1_for_edited_bounds(
+    tmp_path, monkeypatch, capsys
+):
+    config, receipt = _record_receipt(tmp_path, monkeypatch, capsys)
+    written = json.loads(receipt.read_text())
+    written["bounds"]["maximum_estimated_cost_usd"] = 9
+    receipt.write_text(json.dumps(written))
+
+    code, out = _verify_receipt(monkeypatch, capsys, config, receipt)
+    assert code == 1
+    assert out.splitlines()[-1] == (
+        "Approval receipt: mismatch (receipt bounds differ from the plan's)"
+    )
+
+    code, out = _verify_receipt(monkeypatch, capsys, config, receipt, "--json")
+    assert code == 1
+    assert json.loads(out)["approval_verification"]["state"] == "mismatch"
+
+
 @pytest.mark.parametrize(
     "provider, expects_top_p",
     [("openai", False), ("anthropic", False), ("gemini", False), ("mistral", True)],

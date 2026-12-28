@@ -124,6 +124,7 @@ _FIELDLESS_BASES = {
 }
 _HELD_FIELD = "it may stand for a Field, so the key and default are unknown"
 _NOT_FOUND = "it is imported, and no class of this name was found where it comes from"
+_ORDER = "which declaration is imported depends on which file runs first"
 _SEVERAL = "its imports lead to more than one class of this name"
 _OPEN = "it can accept a value of another shape, so what it validates is left out"
 _NO_BASE = "this base was not found in the files read, so its fields and validators are unknown"
@@ -669,6 +670,8 @@ def _named(reference: str, ctx: _Context, where: _Where, node: ast.AST) -> _Mapp
         return _dict_schema()
     file, at = where.file, where.at
     target = model_class(ctx.index, reference, file, at)
+    if target is not None and order_decides(ctx.index, reference, file, target):
+        return _unmapped(ctx, file, node, reference, _ORDER)
     if target is not None:
         return _class_schema(target, ctx, where.path)
     reason = ""
@@ -859,7 +862,9 @@ def _bases(cls: Class, ctx: _Context) -> list[Class]:
         for base, parent in found
         if parent is not None
         and parent.kind
-        and not order_decides(ctx.index, cls, base, parent)
+        and not order_decides(
+            ctx.index, dotted_name(base, plain=True), cls.file, parent
+        )
     ]
 
 
@@ -940,10 +945,8 @@ def _note_unknown_bases(
                     continue
                 several = len(base_classes(ctx.index, entry, base)) > 1
                 reason = _SEVERAL if several else _NO_BASE
-            elif order_decides(ctx.index, entry, base, parent):
-                reason = (
-                    "which declaration is imported depends on which file runs first"
-                )
+            elif order_decides(ctx.index, reference, entry.file, parent):
+                reason = _ORDER
             elif cls.kind == "pydantic" and not parent.kind:
                 defaulted |= _class_attributes(parent)
                 types = _annotated_types(parent)

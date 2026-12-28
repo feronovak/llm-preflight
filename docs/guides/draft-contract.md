@@ -95,15 +95,19 @@ a directory that holds both files if the module is yours. Scope counts too: a cl
 only inside it, or written as `Outer.Inner`. Of a name declared more than 20
 times in one scope, only the last 20 declarations are read.
 
-One import-cycle case is checked for base classes. Your file takes the base with
-`from module import Base` or `from module import *`, `module` declares or imports
-`Base` more than once, and between those lines `module` imports a file whose
-imports lead to yours without going back through `module`. Which `Base` you get
-then depends on which file is imported first, so it is listed under
-`not_inferred`. This applies to statements written directly at the top level of a
-file. A base written as `a.Base` after `import a`, imports inside `if`, `try` or
-another block, the `__init__.py` files that an import runs, and a base passed on
-through a third file are not followed: there the last declaration can be drafted.
+When files import each other, which class a name means can depend on which file
+is imported first. This is checked for a base class and for the type of a field.
+The name is listed under `not_inferred` when a file it comes through takes it
+from a `module` that declares or imports it more than once, and between those
+lines `module` imports something that can run that file. It does not matter
+whether the name is written `Base` or `a.Base`, comes through `import *`, or is
+passed on by other files. Imports inside a top-level `if`, `try` or other block
+count, except under `if TYPE_CHECKING:`, and so do the `__init__.py` files that an
+import runs. The check can list a name that Python always takes from one place.
+
+Two cases are not followed, and the last declaration can be drafted there: an
+import inside a function or a class body, and a class that is found from the call
+that parses a reply, not from a base or a field.
 
 ## What it maps
 

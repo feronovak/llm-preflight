@@ -3649,6 +3649,160 @@ def test_a_large_import_cycle_with_a_redeclared_base_is_read_quickly(tmp_path):
     assert time.monotonic() - started < 5
 
 
+def _twice(between):
+    return _HEADER + _MODEL.format("x") + between + "\n\n" + _MODEL.format("y")
+
+
+_TRY = "try:\n    {}\nexcept ImportError:\n    pass"
+_ORDER = "which declaration is imported depends on which file runs first"
+
+
+@pytest.mark.parametrize(
+    ("files", "base"),
+    [
+        # `import *`, in a block and through a third file
+        ({"b.py": _TRY.format("from a import *") + f"\n\n{_MID}"}, "Base"),
+        (
+            {"b.py": f"from c import *\n\n{_MID}", "c.py": "from a import *\n"},
+            "Base",
+        ),
+        # the first declaration comes through `import *`
+        (
+            {
+                "a.py": f"{_HEADER}from base import *\n\nimport b\n\n"
+                + _MODEL.format("y"),
+                "b.py": f"from a import Base\n\n{_MID}",
+                "base.py": _HEADER + _MODEL.format("x"),
+            },
+            "Base",
+        ),
+        # the module is imported, not the class
+        ({"b.py": "import a\n\n" + _MID.replace("Base", "a.Base")}, "a.Base"),
+        ({"b.py": "import a as m\n\n" + _MID.replace("Base", "m.Base")}, "m.Base"),
+        # a third file passes the base on, also under another name
+        (
+            {"b.py": f"from c import Base\n\n{_MID}", "c.py": "from a import Base\n"},
+            "Base",
+        ),
+        (
+            {
+                "b.py": "from c import Other\n\n" + _MID.replace("Base", "Other"),
+                "c.py": "from a import Base as Other\n",
+            },
+            "Other",
+        ),
+        # the import stands in a block
+        (
+            {
+                "a.py": _twice(_TRY.format("from b import Mid")),
+                "b.py": f"from a import Base\n\n{_MID}",
+            },
+            "Base",
+        ),
+        # the class is nested in another, and the name is bound again below
+        (
+            {
+                "b.py": f"{_HEADER}from a import Base\n\nclass Outer:\n"
+                + textwrap.indent(_MID, "    ")
+                + "\nclass Base(Base):\n    w: int\n"
+            },
+            "Base",
+        ),
+    ],
+)
+def test_a_base_from_a_file_still_loading_is_not_inferred(tmp_path, files, base):
+    _files(tmp_path, {"a.py": _twice("import b"), **files})
+
+    report = build_report(tmp_path, "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [(base, _ORDER)]
+
+
+@pytest.mark.parametrize("line", ["from sub.util import helper", "import sub.util"])
+def test_an_import_that_runs_the_class_through_a_package_counts(tmp_path, line):
+    files = {
+        "a.py": _twice(line),
+        "sub/__init__.py": "from .b import Mid\n",
+        "sub/util.py": "helper = 1\n",
+        "sub/b.py": f"from a import Base\n\n{_MID}",
+    }
+
+    report = build_report(_files(tmp_path, files), "sub/b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Base", _ORDER)]
+
+
+@pytest.mark.parametrize(
+    ("line", "name"),
+    [("from a import Base", "Base"), ("import a", "a.Base")],
+)
+def test_a_field_typed_from_a_file_still_loading_is_not_inferred(tmp_path, line, name):
+    files = {
+        "a.py": _twice("import b"),
+        "b.py": f"{_HEADER}{line}\n\nclass Mid(BaseModel):\n    z: int\n    f: {name}\n",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert "f" not in _schema(report)["properties"]
+    assert _reasons(report) == [(name, _ORDER)]
+
+
+@pytest.mark.parametrize(
+    ("files", "target"),
+    [
+        # Nothing runs b.py between the declarations.
+        ({"a.py": _twice("import json")}, "b.py:Mid"),
+        (
+            {
+                "a.py": _twice(
+                    "from typing import TYPE_CHECKING\n\n"
+                    "if TYPE_CHECKING:\n    import b"
+                )
+            },
+            "b.py:Mid",
+        ),
+        # The package started before p/a.py, so importing p.util runs only that.
+        (
+            {
+                "p/__init__.py": "from .b import Mid\n",
+                "p/a.py": _twice("import p.util"),
+                "p/util.py": "",
+                "p/b.py": f"from p.a import Base\n\n{_MID}",
+            },
+            "p/b.py:Mid",
+        ),
+    ],
+)
+def test_a_base_whose_file_has_finished_is_the_last_one(tmp_path, files, target):
+    b = "import a\n\n" + _MID.replace("Base", "a.Base")
+    _files(tmp_path, {"b.py": b, **files})
+
+    report = build_report(tmp_path, target)
+
+    assert list(_schema(report)["properties"]) == ["y", "z"]
+    assert report["not_inferred"] == []
+
+
+def test_a_chain_of_classes_in_a_star_import_ring_is_read_quickly(tmp_path):
+    files = {"a.py": _twice("import m0")}
+    for n in range(800):
+        base = f"K{n + 1}" if n < 799 else "Base"
+        files[f"m{n}.py"] = (
+            f"from m{(n + 1) % 800} import *\nfrom m{(n + 7) % 800} import *\n"
+            f"from a import *\n\nclass K{n}({base}):\n    f{n}: int\n"
+        )
+    _files(tmp_path, files)
+    started = time.monotonic()
+
+    report = build_report(tmp_path, "m0.py:K0")
+
+    assert time.monotonic() - started < 5
+    assert _reasons(report) == [("Base", _ORDER)]
+
+
 _PYDANTIC = "from pydantic import BaseModel\n\n"
 _V1 = _PYDANTIC + "class Reply(BaseModel):\n    old: str\n"
 _V2 = _PYDANTIC + "class Reply(BaseModel):\n    new: str\n"

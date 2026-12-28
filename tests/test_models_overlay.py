@@ -2032,6 +2032,72 @@ def test_a_write_made_unasked_is_refused_under_a_cost_limit(
     assert f"'{model}'" in err
 
 
+# AWS model cards, read 2026-12-28: explicit caching on Chat Completions.
+_SWITCH_ON_CHAT = [
+    "gpt-6-astra",
+    "gpt-6-cyber",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.2-astra",
+    "gpt-6.2-cyber",
+    "gpt-6.2-sol",
+    "gpt-6.3-astra",
+    "gpt-daybreak-blue-6-luna",
+    "gpt-daybreak-blue-6-sol",
+]
+# "Responses API only" on the card, or no card at all.
+_NO_SWITCH_ON_CHAT = [
+    "gpt-5.6-cyber",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6.1-terra",
+    "gpt-daybreak-blue-5.6-sol",
+    "gpt-6.4-sol",
+]
+
+
+@pytest.mark.parametrize(
+    ("model", "known"),
+    [(f"us.openai.{name}", True) for name in _SWITCH_ON_CHAT]
+    + [(f"us.openai.{name}", False) for name in _NO_SWITCH_ON_CHAT]
+    + [("US.OpenAI.GPT-6-Sol", True), ("openai.gpt-6-sol", True)],
+)
+def test_bedrock_switch_counts_only_where_aws_lists_it_for_chat(
+    project, monkeypatch, capsys, model, known
+):
+    config = _config(project, _model(model, "bedrock", base_url=_RUNTIME))
+    body = json.loads(config.read_text())
+    config.write_text(json.dumps({**body, "request": _EXPLICIT}))
+    _overlay(project, prices={"bedrock": {model: _price()}})
+
+    plan = _plan(monkeypatch, capsys, config)
+
+    assert (plan["maximum_estimated_cost_usd"] is not None) is known
+    assert (plan["estimated_cost_usd"] is not None) is known
+
+
+@pytest.mark.parametrize("request_fields", [{}, _EXPLICIT], ids=["none", "explicit"])
+def test_bedrock_gpt_without_the_switch_is_not_offered_it(
+    project, monkeypatch, capsys, request_fields
+):
+    model = "us.openai.gpt-6.1-terra"
+    config = _config(project, _model(model, "bedrock", base_url=_RUNTIME))
+    body = json.loads(config.read_text())
+    body.update(max_estimated_cost_usd=1, request=request_fields)
+    config.write_text(json.dumps(body))
+    _overlay(project, prices={"bedrock": {model: _price()}})
+
+    code, _out, err = _run(monkeypatch, capsys, config, "--dry-run")
+
+    assert code == 2
+    assert "a cache write the model makes without being asked" in err
+    assert "cache_write_input_cost_per_million" in err
+    assert "explicit" not in err
+    assert "keep the request from writing" not in err
+
+
 def test_overlay_bedrock_gpt_with_a_write_rate_prices_the_write(
     project, monkeypatch, capsys
 ):

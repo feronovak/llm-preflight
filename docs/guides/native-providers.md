@@ -284,12 +284,20 @@ and no model listing, so the model ID is entered explicitly.
   says `implicit` caching is their default and bills written tokens at 1.25 times
   the uncached input rate (read 2026-12-28). So an overlay row with no
   `cache_write_input_cost_per_million` has an unknown cost, and a run with a cost
-  limit is refused. To keep a known cost, state the rate, or set
+  limit is refused. To keep a known cost, state the rate. For the models below
+  you can instead set
   `request.provider_options.prompt_cache_options.mode` to `"explicit"` with no
-  breakpoint. Unconfirmed: the caching page lists GPT-5.6 Sol, Terra and Luna as
-  taking breakpoints on Chat Completions, while their model cards, and the
-  GPT-6.1 Terra card, call explicit caching "Responses API only". No live
-  request has checked whether the setting is honoured there.
+  breakpoint, because their AWS model cards list explicit caching on Chat
+  Completions, the only route used (read 2026-12-28): `gpt-6-astra`,
+  `gpt-6-cyber`, `gpt-6-luna`, `gpt-6-sol`, `gpt-6.1-sol`, `gpt-6.2-astra`,
+  `gpt-6.2-cyber`, `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-daybreak-blue-6-luna`
+  and `gpt-daybreak-blue-6-sol`.
+- For every other GPT-5.6 or later model the setting does not make the cost
+  known. That includes a model not listed here, and `gpt-5.6-cyber`,
+  `gpt-5.6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-6.1-terra` and
+  `gpt-daybreak-blue-5.6-sol`, whose cards call explicit caching "Responses API
+  only". The caching page lists breakpoints on Chat Completions for GPT-5.6 Sol,
+  Terra and Luna, against their cards. No live request has settled it.
 - Bedrock has its own retirement rows (see [retirements](retirements.md)). The
   verdict reads the Region of `base_url`; a Region the AWS page does not list is
   `unknown`.

@@ -2555,7 +2555,8 @@ def test_the_retirements_guide_states_what_the_scan_reads(tmp_path):
     assert "`DBPASS_MODEL` and `bypass_model` do name one" in guide
     assert names("DBPASS_MODEL: zz-1") == names("bypass_model: zz-1") == [None]
     assert names('model: "claude-3-haiku@20240307"') == ["claude-3-haiku"]
-    assert names("default_model: claude-3-haiku@20240307") == [None]
+    assert names("default_model: claude-3-haiku@20240307") == ["claude-3-haiku"]
+    assert "or an `@` date" in guide
     assert "reported whole" not in guide
 
 

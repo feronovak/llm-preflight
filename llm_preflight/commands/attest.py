@@ -11,6 +11,7 @@ from typing import Any
 
 from .. import clock
 from ..attestation import (
+    MAX_RECORD_BYTES,
     PREDICATE_TYPE,
     STATEMENT_TYPE,
     attest_result,
@@ -66,7 +67,7 @@ def attest_main(argv: list[str]) -> None:
         # write_json refuses a link with its own message.
         if args.force and not output.is_symlink():
             _refuse_replacing_non_record(output, target)
-    common.write_json(output, record, force=args.force)
+    common.write_json(output, record, force=args.force, max_bytes=MAX_RECORD_BYTES)
     if args.json:
         print(
             json.dumps(

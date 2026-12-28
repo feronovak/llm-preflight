@@ -4453,6 +4453,8 @@ def _qwen_usage(adapter, details=None, **extra):
 
 
 _MARK = {"cache_control": {"type": "ephemeral"}}
+# The caller's own function: any other entry is a tool the provider runs.
+_MARKED_TOOL = {"type": "function", "function": {"name": "f"}, **_MARK}
 _SESSION_HEADER = {"headers": {"x-dashscope-session-cache": "enable"}}
 _MARKED_PROMPT = [{"type": "text", "text": "s", **_MARK}]
 _BREAKPOINT_PROMPT = [
@@ -4491,7 +4493,7 @@ def test_qwen_reply_without_a_write_count_has_no_cost_when_a_write_was_asked(
     ("adapter", "options", "model"),
     [
         ("openai_chat", {}, {}),
-        ("openai_chat", {"provider_options": {"tools": [_MARK]}}, {}),
+        ("openai_chat", {"provider_options": {"tools": [_MARKED_TOOL]}}, {}),
         (
             "openai_chat",
             {"provider_options": {"prompt_cache_options": {"mode": "explicit"}}},

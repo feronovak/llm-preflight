@@ -91,10 +91,17 @@ as a setting (`request.provider_options.service_tier`) or a saved price that
 does not say what cache writes cost. It is present only when
 `maximum_estimated_cost_usd` is `null` and a cause is known, with or without a
 cost limit; when only a price is missing the key is absent. An approval receipt
-does not hash it, so receipts recorded before the key existed still match. The
-hash does not include a prompt's own `request`, so a receipt notices a setting
-there only when it changes something else in the plan, such as a cost figure or
-a limit violation.
+does not hash it, so receipts recorded before the key existed still match.
+
+Where `profiles` or `--tests` selects a custom prompt that has its own
+`request`, `presets` or `system_prompt`, its `test_breakdown` row carries
+`request_sha256`: a hash of the request options sent with that prompt, after
+merging. It is the same value a saved result records as
+`provenance.prompts[].request_sha256`, so a reviewed plan can be matched to its
+run. The plan prints no setting from it. `_` notes and strings under
+credential-like keys do not count, and an input image counts by its content. An
+approval receipt hashes it. Under `--prompt` the key is absent, because the
+prompt's settings are already part of the plan's `request`.
 
 The plan's `pricing_warnings` list also carries `owner_price_ignored`, one entry per model whose owner price field the bundled official snapshot replaced (the same warning appears in `--doctor`); a saved run result's `pricing_warnings` does not.
 

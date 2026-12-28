@@ -647,7 +647,7 @@ def _prompt_fingerprints(
             "name": redact_secrets(name),
             "sha256": hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest(),
             "chars": len(text),
-            "request_sha256": _request_fingerprint(options),
+            "request_sha256": request_fingerprint(options),
         }
         for name, text, options in prompts
     ]
@@ -658,7 +658,7 @@ def _prompt_fingerprints(
     return list(unique.values())
 
 
-def _request_fingerprint(options: dict[str, Any]) -> str:
+def request_fingerprint(options: dict[str, Any]) -> str:
     """Hash the request options as sent: runtime-only keys dropped,
     credential strings masked, and each input image by its content
     digest, not its path."""

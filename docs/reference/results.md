@@ -165,7 +165,7 @@ exits 2 before any env file is read or request is sent.
 A replay with `input_images`, in the `request`, in `prompts[].request` or under
 the environment `--env` selects, reads them from the folder of the config at
 `source_config_path`. It exits 2 when the result records no such path, or a
-Windows UNC or `\\\\?\\` path without `--trust-result-routes`. A `_config_dir` in the
+Windows UNC or `\\?\` path without `--trust-result-routes`. A `_config_dir` in the
 result file is ignored.
 
 ### Replaying masked text

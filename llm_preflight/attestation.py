@@ -1918,14 +1918,7 @@ def _result_selection(result: Mapping[str, Any]) -> Any:
     selection = result.get("selection")
     if not isinstance(selection, dict):
         return selection
-    return {
-        "prompt": selection.get("prompt"),
-        "tests": selection.get("tests"),
-        "environment": selection.get("environment"),
-        "migrationCheck": selection.get("migration_check"),
-        "smoke": selection.get("smoke"),
-        "repetitions": selection.get("repetitions"),
-    }
+    return decisions.selection_record(selection)
 
 
 def _valid_selection(value: Any) -> bool:
@@ -1960,8 +1953,7 @@ def _valid_selection(value: Any) -> bool:
         for name in (value["prompt"], value["tests"], value["environment"])
     ):
         return False
-    exclusive = (value["migrationCheck"], value["prompt"], value["tests"])
-    return sum(bool(item) for item in exclusive) <= 1
+    return decisions.selection_conflict(value) is None
 
 
 def _is_state(value: Any) -> TypeGuard[str]:

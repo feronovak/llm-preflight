@@ -147,24 +147,53 @@ def selection_flags(selection: Mapping[str, Any]) -> list[str]:
     return flags
 
 
+def selection_record(selection: Mapping[str, Any]) -> dict[str, Any]:
+    """A result's selection under the keys a record holds, in the hashed order."""
+    return {
+        "prompt": selection.get("prompt"),
+        "tests": selection.get("tests"),
+        "environment": selection.get("environment"),
+        "migrationCheck": selection.get("migration_check"),
+        "smoke": selection.get("smoke"),
+        "repetitions": selection.get("repetitions"),
+    }
+
+
+# An option of a selection and the ones it excludes, as record keys.
+SelectionRule = tuple[str, tuple[str, ...]]
+SELECTION_RULES: tuple[SelectionRule, ...] = (
+    ("migrationCheck", ("tests", "prompt")),
+    ("tests", ("prompt",)),
+)
+
+
+def selection_conflict(selection: Mapping[str, Any]) -> SelectionRule | None:
+    """The first rule a record-form selection breaks; None when it breaks none."""
+    for option, excluded in SELECTION_RULES:
+        if selection.get(option) and any(selection.get(key) for key in excluded):
+            return option, excluded
+    return None
+
+
+def exclusion_text(rule: SelectionRule, names: Mapping[str, str]) -> str:
+    """The error for a broken rule, with each option spelled as `names` has it."""
+    option, excluded = rule
+    others = " or ".join(names[key] for key in excluded)
+    return f"{names[option]} cannot be combined with {others}"
+
+
 def _dry_run_flags(result: Result) -> list[str] | None:
     """The flags that select what `result` ran; None when a name in them is masked."""
     selection = result.get("selection")
     if not isinstance(selection, dict):
         return []
-    named = {key: selection.get(key) for key in ("environment", "prompt", "tests")}
-    for name in named.values():
+    record = selection_record(selection)
+    for name in (record["environment"], record["prompt"], record["tests"]):
         if isinstance(name, str) and (
             REDACTED in name or mask_base_urls(redact_secrets(name)) != name
         ):
             return None
-    return selection_flags(
-        {
-            **named,
-            "smoke": selection.get("smoke"),
-            "migrationCheck": selection.get("migration_check"),
-        }
-    )
+    return selection_flags(record)
 
 
 def _safe_next_command(result: Result, *, contract_failure: bool = False) -> str:

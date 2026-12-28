@@ -36,7 +36,13 @@ jobs:
           test "$status" -eq 3
       - name: Compare a baseline when the repository provides one
         if: ${{ hashFiles('benchmark.baseline.json') != '' }}
-        run: llm-preflight --diff benchmark.baseline.json results/current.json --json --ci > results/comparison.json
+        # 3 is inconclusive, which a mock run always is; 1 and 2 still fail.
+        run: |
+          set +e
+          llm-preflight --diff benchmark.baseline.json results/current.json --json --ci > results/comparison.json
+          status=$?
+          set -e
+          test "$status" -eq 0 || test "$status" -eq 3
       - name: Upload redacted preflight evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

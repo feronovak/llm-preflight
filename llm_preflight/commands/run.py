@@ -371,13 +371,13 @@ def _apply_environment(
 
 
 def _diff(args: argparse.Namespace) -> None:
-    diff = comparison.compare_results(
+    diff, exit_code = comparison.judge_comparison(
         comparison.load_saved_result(args.diff[0], "--diff BASELINE"),
         comparison.load_saved_result(args.diff[1], "--diff CURRENT"),
     )
     print(json.dumps(diff, indent=2) if args.json else _format_diff(diff))
-    if args.ci and not diff["ok"]:
-        raise SystemExit(1)
+    if args.ci and exit_code:
+        raise SystemExit(exit_code)
 
 
 def _show_change_plan(args: argparse.Namespace, config: dict[str, Any]) -> None:
@@ -673,8 +673,9 @@ def report(
     baseline_diff: dict[str, Any] | None = None
     ci_failed = False
     if baseline_result is not None:
-        baseline_diff = comparison.compare_results(baseline_result, result)
-        ci_failed = args.ci and not baseline_diff["ok"]
+        baseline_diff, exit_code = comparison.judge_comparison(baseline_result, result)
+        # An inconclusive run (3) keeps its own exit code and line below.
+        ci_failed = args.ci and exit_code == 1
         if args.json:
             result["baseline_diff"] = baseline_diff
     print(

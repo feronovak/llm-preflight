@@ -242,6 +242,8 @@ def _decision(result: Result) -> tuple[str, str]:
 
 
 def _comparability(result: Result) -> tuple[str, list[str], str]:
+    from .compare import only_inconclusive
+
     baseline = result.get("baseline_diff")
     if not isinstance(baseline, dict):
         return "not compared", [], "not compared"
@@ -253,7 +255,7 @@ def _comparability(result: Result) -> tuple[str, list[str], str]:
         comparability = "unknown"
     baseline_state = (
         "inconclusive"
-        if comparability != "compatible"
+        if comparability != "compatible" or only_inconclusive(baseline)
         else "regression"
         if baseline.get("ok") is False
         else "pass"

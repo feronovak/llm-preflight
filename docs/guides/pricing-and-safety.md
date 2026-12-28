@@ -558,10 +558,11 @@ rate against its recorded primary source. Record the review date in the
 snapshot's `as_of` metadata, update the deterministic snapshot test in the
 same change, and run `--pricing-check` against the tracked
 [`examples/approved-smoke.json`](../../examples/approved-smoke.json) cohort.
-That example is the published release cohort; a user's ignored
-`benchmarks/approved-tests.json` remains their own local evidence and is never
-treated as release evidence. The release remains blocked until an owner has
-explicitly approved the bounded paid smoke.
+That example is the published release cohort; a user's own ignored config and
+results are never treated as release evidence. The review sends no provider
+request and a release does not require a paid smoke. Paid work stays a
+separate, explicit decision of the owner
+([human approval for spend](../DECISIONS.md#human-approval-for-spend-and-promotion)).
 
 ## Sensitive data
 

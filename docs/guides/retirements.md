@@ -62,8 +62,10 @@ A model is found by where it is, not only by its name:
   elsewhere it is not reported. A list inside a list
   (`- - ID`, `- [ID]`, `[[ID], ID]`) is read too.
   In a `[...]` list an item in brackets, such as `{id: a}`, is passed over when
-  there is a `]` on the list's first line. A block of several lines is not read,
-  also one that lists an ID on each line under `models: |`. An anchor or tag before a value (`&a`, `!!str`) is
+  there is a `]` on the list's first line. A block of several lines is not read
+  as one value, so IDs listed on unquoted lines under `models: |` are not
+  read. Single lines in it can still be read, such as a quoted bundled ID or a
+  `model: ID` line. An anchor or tag before a value (`&a`, `!!str`) is
   not part of it. In YAML, `value:` beside `name: MODEL` (a name of one word that
   is a model key, as in a Kubernetes `env` entry, with `name` first) is read as
   the value of that key, also as a block of one line.
@@ -564,12 +566,13 @@ from the ID.
   [deprecations page](https://developers.openai.com/api/docs/deprecations).
   OpenAI publishes no active list, so an OpenAI ID absent from that page is
   `unknown`, not `active`.
-- Gemini: nine targeted rows from Google's
+- Gemini: ten targeted rows from Google's
   [deprecations page](https://aistudio.google.com/docs/deprecations) and
   [Gemini 4 Argon model page](https://aistudio.google.com/docs/models/gemini-4-argon).
-  Gemini 4 Neon, 3.6 Flash and 3.8 Flash are active. `gemini-4-argon` is
-  deprecated and shuts down on 2026-12-15; its requests then route to
-  `gemini-4-carbon` at Carbon rates, which Google names as the replacement
+  Gemini 4 Neon, `gemini-helium`, 3.6 Flash and 3.8 Flash are active.
+  `gemini-4-argon` is deprecated. Its listed shutdown date, 2026-12-15, has
+  passed; Google's page said that its requests would then route to
+  `gemini-4-carbon` at Carbon rates, and named it as the replacement
   (`gemini-4-neon` is its alternative for faster responses). Google's page
   says shutdown dates are the earliest possible dates and that it announces
   the exact date in advance, so a model can keep serving after its listed

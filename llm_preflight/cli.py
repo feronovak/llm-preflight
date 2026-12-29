@@ -455,6 +455,8 @@ _ARGUMENT_EXCLUSIONS: tuple[common.Exclusion, ...] = (
         lambda args: args.no_env_file and args.env_file,
         "--no-env-file cannot be combined with --env-file",
     ),
+    # An empty value would read as no flag in some places and as given in others.
+    (lambda args: args.tests == "", "--tests needs at least one test name"),
     (
         lambda args: args.change_plan and (args.quick or args.replay),
         "--change-plan requires a benchmark configuration, not --quick or --replay",

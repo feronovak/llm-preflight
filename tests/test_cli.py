@@ -7146,13 +7146,12 @@ def test_replay_selection_flags_replace_the_saved_tests(
         assert prompts == sent
 
 
-@pytest.mark.parametrize("flag", ["--tests", "--prompt"])
-def test_replay_with_an_empty_selection_flag_repeats_the_saved_tests(
-    tmp_path, monkeypatch, capsys, flag
+def test_replay_with_an_empty_prompt_flag_repeats_the_saved_tests(
+    tmp_path, monkeypatch, capsys
 ):
     bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, {})
 
-    _replay(monkeypatch, result, "--no-save", flag, "")
+    _replay(monkeypatch, result, "--no-save", "--prompt", "")
 
     assert _sent_prompts(bodies) == _SENT_TESTS
 
@@ -7887,3 +7886,44 @@ def test_replay_refuses_a_masked_underscore_key(tmp_path, monkeypatch, capsys):
     assert code == 2
     assert "provider_options.mistral.metadata._token" in captured.err
     assert bodies == []
+
+
+@pytest.mark.parametrize("flags", [[], ["--dry-run"], ["--replay"]])
+def test_empty_tests_value_is_refused_before_any_request(
+    tmp_path, monkeypatch, capsys, flags
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(
+        json.dumps(
+            {
+                "models": [{"provider": "mock", "model": "local"}],
+                "prompt": "Reply ok.",
+                "prompts": [{"name": "ask", "prompt": "Reply ok."}],
+                "profiles": ["ask"],
+                "max_requests": 4,
+            }
+        )
+    )
+    output = tmp_path / "out"
+    run = ["llm-preflight", str(config), "--output-dir", str(output)]
+    if flags == ["--replay"]:
+        monkeypatch.setattr(sys, "argv", run)
+        with pytest.raises(SystemExit) as saving:
+            cli.main()
+        # A mock-only run is inconclusive; it still saves its result.
+        assert saving.value.code == 3
+        [saved] = output.glob("*.json")
+        run = ["llm-preflight", "--replay", str(saved), "--output-dir", str(output)]
+        flags = []
+    before = sorted(output.glob("*"))
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", [*run, *flags, "--tests", ""])
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 2
+    captured = capsys.readouterr()
+    assert "--tests needs at least one test name" in captured.err
+    assert captured.out == ""
+    assert sorted(output.glob("*")) == before

@@ -142,6 +142,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: a run in which the prompt or a selected test would get no measured request (`repetitions: 0`, or `suite_repetitions: 0` for a test other than `load`) is now refused before any request, warmups included: it exits 2, MCP `run_preflight` returns a tool error, and no result is saved. Before, it sent its warmups and the other tests' requests, some of them paid, and then exited 1 (`api_failure`). `load` alone still runs with `suite_repetitions: 0`. See [configuration schema](docs/reference/configuration-schema.md).
 - Under `python -m llm_preflight`, a usage error, `--help` and `--version` of the main command now name `python3 -m llm_preflight` instead of `__main__.py`, so the `--help` hint is a command that runs.
 - Breaking: a run, and every other mode of the main command, `--replay` included, now refuses an empty `--prompt` or `--env` value, such as one from an unset CI variable: it exits 2 and names the flag, before any request. Before, the empty value counted as no flag, the run went ahead, and its result recorded the empty name, which `attest` refuses. To run without a prompt or environment, leave the flag out. See [the CLI reference](docs/reference/cli.md).
 - Breaking: `gate` now refuses an empty `--prompt` or `--env` value, such as one from an unset CI variable: it exits 2 and names the flag, before it reads the config or a record. Before, it kept the empty name in the selection, which no record can match, and exited 1 (blocked) or 3 (cannot decide). To require a default run, leave the flag out. See [`gate`](docs/reference/cli.md).
@@ -357,7 +358,6 @@ All notable changes to this project are documented here.
 - On `qwen`, `enable_code_interpreter` leaves the maximum cost known, although a provider-run tool can add to it (also in 2.34.1).
 - `draft-contract` can fail a valid reply: `maxItems` on a set, only the values of an Enum with `_missing_`, only the alias under `allow_population_by_field_name` (also in 2.34.1).
 - A key written twice in a config is not refused, and the last value wins. An environment that is not selected is only partly checked (also in 2.34.1).
-- A run with `repetitions: 0` and one warmup sends a paid request and then ends with `api_failure` (also in 2.34.1).
 - `gate --json` does not mask a key-like config path or prompt name (also in 2.34.1).
 - `attest` does not suggest `--config` when the config path in the result is masked (also in 2.34.1).
 - When code joins a retired ID to more text, as in `"<id>" + suffix`, `retirement-pr` replaces the ID, although its guide says joined strings are not edited (also in 2.34.1).

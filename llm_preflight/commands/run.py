@@ -432,6 +432,36 @@ _EXCLUSIONS: tuple[common.Exclusion, ...] = (
 )
 
 
+def _restore_saved_tests(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    replayed: Result | None,
+) -> None:
+    """Select the tests of a replayed `--tests` run, as if the flag was given again.
+
+    A non-empty selection flag given with `--replay` wins.
+    """
+    if replayed is None or args.migration_check or args.tests or args.prompt_name:
+        return
+    # In the order they ran; `selection.tests` is sorted.
+    names = replayed.get("settings", {}).get("profiles")
+    recorded = replayed.get("selection")
+    # A result saved without a selection cannot say where its tests came from.
+    used = recorded.get("tests") if isinstance(recorded, dict) else names
+    if not used:
+        return
+    if not (
+        isinstance(names, list)
+        and names
+        and all(isinstance(name, str) and name for name in names)
+    ):
+        parser.error(
+            "the result does not name the tests it ran; add --tests NAME,... "
+            "to --replay"
+        )
+    args.tests = ",".join(names)
+
+
 def _reshape(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
     """The config as the flags that change what runs leave it."""
     if args.smoke:
@@ -679,6 +709,9 @@ def execute(
     common.refuse_exclusions(parser, args, _EXCLUSIONS)
     config = _reshape(args, config)
     mode = next((run for flag, run in _MODES.items() if getattr(args, flag)), _paid_run)
+    # Only these run tests. After the exclusions, which judge only typed flags.
+    if mode in (_dry_run, _paid_run):
+        _restore_saved_tests(parser, args, loaded.replayed)
     return mode(args, config, environment)
 
 

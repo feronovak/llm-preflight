@@ -231,6 +231,7 @@ def main() -> None:
         _run_command(command, sys.argv[2:])
         return
     parser = common.Parser(
+        prog=common.display_command(),
         description=(
             "Local, cross-provider preflight for a model change: validate output, "
             "latency, usage, and estimated cost before production."

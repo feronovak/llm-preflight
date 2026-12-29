@@ -527,6 +527,9 @@ def _dearer_write_family(model: dict[str, Any]) -> str | None:
         if name.partition(":")[0] in _GPT_WRITE_ALIASES:
             return "openai"
         author, _, name = name.lstrip("~").partition("/")
+        # A routing suffix such as `:floor` keeps an alias an alias.
+        if (alias := name.partition(":")[0]) in _GPT_DAYBREAK_ALIASES:
+            name = alias
     elif author == "bedrock" and "anthropic" in re.split(r"[./:]", name):
         author = "anthropic"
     elif author == "bedrock" and "openai." in name:

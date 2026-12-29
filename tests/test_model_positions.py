@@ -4471,8 +4471,9 @@ def test_fix_pr_edits_a_later_nested_block_only_at_its_span(tmp_path):
     [
         lambda n: _NESTED + "    - >-\n      codestral-2405\n" * n,
         lambda n: "models:\n  " + "- " * n + "x\n" + "   - y\n" * n,
+        lambda n: _NESTED + "    - zeta-9901\n" * n,
     ],
-    ids=["later-blocks", "many-dashes"],
+    ids=["later-blocks", "many-dashes", "later-items"],
 )
 def test_many_nested_items_take_linear_time(tmp_path, assert_linear_time, build):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
@@ -4559,3 +4560,44 @@ def test_fix_pr_edits_a_block_above_a_low_comment_only_at_its_span(tmp_path):
 )
 def test_many_low_comments_take_linear_time(tmp_path, assert_linear_time, build):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
+
+
+_LATER_ITEMS = "models:\n  - - gpt-4\n"
+_LATER_PLAIN = {
+    "made-up": (_LATER_ITEMS + "    - zeta-9901\n", "- zeta-9901"),
+    "o3": (_LATER_ITEMS + "    - o3\n", "- o3"),
+    "quoted": (_LATER_ITEMS + '    - "zeta-9901"\n', '- "zeta-9901"'),
+    "flow": (_LATER_ITEMS + "    - [a, o3]\n", "- [a, o3]"),
+    "anchor": (_LATER_ITEMS + "    - &m zeta-9901\n", "- &m zeta-9901"),
+    "three-levels": (
+        "models:\n  - - - gpt-4\n      - zeta-9901\n",
+        "- zeta-9901",
+    ),
+    "value-of-pair": (
+        "env:\n  - name: MODEL\n    value:\n      - - gpt-4\n        - zeta-9901\n",
+        "- zeta-9901",
+    ),
+    "outer-after": (_LATER_ITEMS + "    - b\n  - zeta-9901\n", "- b\n- zeta-9901"),
+}
+
+
+def _counts(report):
+    models = sorted(str(item["model"]) for item in report["references"])
+    return models, report["coverage"]["skipped"]
+
+
+@pytest.mark.parametrize("text, items", _LATER_PLAIN.values(), ids=list(_LATER_PLAIN))
+def test_a_plain_name_on_a_later_nested_item_is_counted(tmp_path, text, items):
+    flat = f"models:\n- gpt-4\n{items}\n"
+    expected = _counts(_found(tmp_path, "c.yaml", flat))
+
+    assert _counts(_found(tmp_path, "c.yaml", text)) == expected
+
+
+def test_a_later_nested_item_below_another_key_stays_unread(tmp_path):
+    text = _LATER_ITEMS + "    - notes:\n      - zeta-9901\n"
+    without = _LATER_ITEMS + "    - notes:\n"
+
+    assert _counts(_found(tmp_path, "c.yaml", text)) == _counts(
+        _found(tmp_path, "c.yaml", without)
+    )

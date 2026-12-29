@@ -857,8 +857,10 @@ def _listed_hits(
     if lone_dash and indent == key_indent and item_indent in (None, indent):
         state.listing = (key, key_indent, indent)
     elif item and indent >= key_indent:
-        if item_indent in (None, indent):
-            state.listing = (key, key_indent, indent)
+        if state.in_list or item_indent in (None, indent):
+            # A deeper item does not replace the list's own column.
+            own = indent if item_indent is None else item_indent
+            state.listing = (key, key_indent, own)
             # A block that was read is not counted at its mark too.
             if not block and not _YAML_MAPPING.match(item["item"]):
                 rest = _DECORATED.sub("", item["item"])

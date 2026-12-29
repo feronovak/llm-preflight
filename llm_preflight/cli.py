@@ -426,6 +426,15 @@ def _require_fresh_has_effect(args: argparse.Namespace) -> bool:
     return bool(args.ci and args.dry_run and not args.catalog)
 
 
+def _names_no_test(selector: str | None) -> bool:
+    """Whether `--tests` was given but holds no name."""
+    if selector is None:
+        return False
+    from .profiles import normalize_profile_selector
+
+    return not normalize_profile_selector(selector)
+
+
 # Argument combinations refused before anything is read.
 _ARGUMENT_EXCLUSIONS: tuple[common.Exclusion, ...] = (
     (
@@ -456,7 +465,7 @@ _ARGUMENT_EXCLUSIONS: tuple[common.Exclusion, ...] = (
         "--no-env-file cannot be combined with --env-file",
     ),
     # An empty value would read as no flag in some places and as given in others.
-    (lambda args: args.tests == "", "--tests needs at least one test name"),
+    (lambda args: _names_no_test(args.tests), "--tests needs at least one test name"),
     (
         lambda args: args.change_plan and (args.quick or args.replay),
         "--change-plan requires a benchmark configuration, not --quick or --replay",

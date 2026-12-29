@@ -7918,9 +7918,10 @@ def test_replay_refuses_a_masked_underscore_key(tmp_path, monkeypatch, capsys):
     assert bodies == []
 
 
-@pytest.mark.parametrize("flags", [[], ["--dry-run"], ["--replay"]])
+@pytest.mark.parametrize("value", ["", ",", " "])
+@pytest.mark.parametrize("flags", [[], ["--dry-run"], ["--replay"], ["--doctor"]])
 def test_empty_tests_value_is_refused_before_any_request(
-    tmp_path, monkeypatch, capsys, flags
+    tmp_path, monkeypatch, capsys, flags, value
 ):
     config = tmp_path / "benchmark.json"
     config.write_text(
@@ -7947,7 +7948,7 @@ def test_empty_tests_value_is_refused_before_any_request(
         flags = []
     before = sorted(output.glob("*"))
     capsys.readouterr()
-    monkeypatch.setattr(sys, "argv", [*run, *flags, "--tests", ""])
+    monkeypatch.setattr(sys, "argv", [*run, *flags, "--tests", value])
 
     with pytest.raises(SystemExit) as raised:
         cli.main()

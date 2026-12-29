@@ -3804,14 +3804,81 @@ def _quoted(model):
         {},
         {"input_cost_per_million": 5},
         {"cached_input_cost_per_million": 4.0},
-        {"pricing_tiers": _OWNER_PRICE["pricing_tiers"]},
     ],
-    ids=["no-price", "input-only", "cached-only", "tiers-only"],
+    ids=["no-price", "input-only", "cached-only"],
 )
 def test_refresh_still_prices_a_row_without_both_owner_rates(prices):
     refreshed, changes = _refreshed(prices)
 
     assert _quoted(refreshed) == (1, 2)
+    assert len(changes) == 1
+
+
+_OWNER_TIERS = [
+    {
+        "up_to_input_tokens": 1000,
+        "input_cost_per_million": 5,
+        "output_cost_per_million": 10,
+    },
+    {"input_cost_per_million": 6, "output_cost_per_million": 12},
+]
+
+
+@pytest.mark.parametrize(
+    "prices",
+    [
+        {"pricing_tiers": _OWNER_TIERS},
+        {"pricing_tiers": _OWNER_TIERS, "pricing_metadata": None},
+        {"pricing_tiers": _OWNER_TIERS, "pricing_metadata": {"as_of": "2026-08-01"}},
+        {"pricing_tiers": _OWNER_TIERS, "pricing_metadata": {"source": "custom"}},
+        {"pricing_tiers": _OWNER_TIERS, "pricing_metadata": {"source": "unknown"}},
+        {
+            "input_cost_per_million": 5,
+            "pricing_tiers": [{"output_cost_per_million": 10}],
+        },
+    ],
+    ids=["none", "null", "as-of-only", "custom", "unknown", "rate-on-the-row"],
+)
+def test_refresh_keeps_owner_tiers_that_price_every_size(prices):
+    refreshed, changes = _refreshed(prices)
+
+    assert {key: refreshed.get(key) for key in prices} == prices
+    assert _quoted(refreshed) == (prices.get("input_cost_per_million"), None)
+    assert changes == []
+
+
+@pytest.mark.parametrize(
+    "tiers",
+    [
+        _OWNER_TIERS[:1],
+        [_OWNER_TIERS[0], {"input_cost_per_million": 6}],
+        [
+            _OWNER_TIERS[0],
+            {"input_cost_per_million": 6, "output_cost_per_million": None},
+        ],
+        [],
+    ],
+    ids=["limited-last-tier", "missing-rate", "null-rate", "empty"],
+)
+def test_refresh_replaces_owner_tiers_that_leave_a_size_unpriced(tiers):
+    refreshed, changes = _refreshed({"pricing_tiers": tiers})
+
+    assert _quoted(refreshed) == (1, 2)
+    assert "pricing_tiers" not in refreshed
+    assert len(changes) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["live catalog", "openrouter routed", "official snapshot", "models overlay"],
+)
+def test_refresh_still_replaces_labelled_tiers(source):
+    refreshed, changes = _refreshed(
+        {"pricing_tiers": _OWNER_TIERS, "pricing_metadata": {"source": source}}
+    )
+
+    assert _quoted(refreshed) == (1, 2)
+    assert "pricing_tiers" not in refreshed
     assert len(changes) == 1
 
 

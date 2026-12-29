@@ -1523,17 +1523,37 @@ def _item_count(schema: dict[str, Any], dropped: frozenset[int]) -> int:
     return int(min(count, schema.get("maxItems", count)))
 
 
+def _json_length(value: Any) -> int:
+    """The length of `value` as JSON escapes it, without spaces."""
+    return len(json.dumps(value, separators=(",", ":")))
+
+
 def _sample_size(schema: dict[str, Any], dropped: frozenset[int]) -> int:
-    """About how many characters `_synth` gives, without writing them."""
+    """How long `_synth`'s sample is as JSON, without writing its lists out.
+
+    Each item or member counts 1 for its comma or the closing bracket, and the
+    opening bracket counts 1 more; an empty list or object is 2.
+    """
     if "enum" not in schema and schema["type"] == "array":
-        item = _sample_size(schema["items"], dropped) if "items" in schema else 9
-        return _item_count(schema, dropped) * (item + 1)
-    if "enum" not in schema and schema["type"] == "object":
-        children = schema.get("properties", {}).items()
-        return sum(
-            len(key) + 4 + _sample_size(child, dropped) for key, child in children
+        items = schema.get("items")
+        item = (
+            _json_length("example") if items is None else _sample_size(items, dropped)
         )
-    return len(_text(_synth(schema)))
+        return 1 + (_item_count(schema, dropped) * (item + 1) or 1)
+    if "enum" not in schema and schema["type"] == "object":
+        properties = schema.get("properties", {})
+        members = sum(
+            _json_length(key) + 2 + _sample_size(child, dropped)
+            for key, child in properties.items()
+        )
+        # `_synth` also writes each required key that has no property.
+        members += sum(
+            _json_length(key) + 2 + _json_length("example")
+            for key in schema.get("required", [])
+            if key not in properties
+        )
+        return 1 + (members or 1)
+    return _json_length(_synth(schema))
 
 
 def _minimums(rules: list[dict[str, Any]]) -> list[tuple[dict[str, Any], Any]]:

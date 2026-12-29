@@ -7022,6 +7022,78 @@ def test_a_sample_under_the_limit_keeps_min_length(tmp_path):
     assert _schema(report)["properties"]["a"]["minItems"] == 1000
 
 
+def _required_only_schema(tmp_path, key, count):
+    """A schema file whose items require a key that has no property."""
+    items = {"type": "object", "required": [key]}
+    schema = {"type": "array", "minItems": count, "items": items}
+    (tmp_path / "schema.json").write_text(json.dumps(schema))
+    return build_report(tmp_path, "schema.json")
+
+
+def _required_only_model(tmp_path, key, count):
+    """A model whose validator opens every field, so only the keys are required."""
+    fields = [f"{key}{i}: str" for i in range(5)]
+    validator = [
+        '@field_validator("*", mode="before")',
+        "def check(cls, value):",
+        "    return value",
+    ]
+    source = "from pydantic import BaseModel, Field, field_validator\n"
+    source += _class("Item", *fields, *validator)
+    source += _class("M", f"rows: list[Item] = Field(min_length={count})")
+    (tmp_path / "app.py").write_text(source, encoding="utf-8")
+    return build_report(tmp_path, "app.py:M")
+
+
+@pytest.mark.parametrize(
+    "build, key, count",
+    [
+        (_required_only_schema, "k" * 20, 90_000),
+        (_required_only_model, "explanation", 50_000),
+        (_required_only_schema, "é" * 20, 2_000),
+    ],
+    ids=["schema-file", "opened-fields", "escaped-key"],
+)
+def test_required_keys_without_a_property_count_in_the_sample(
+    tmp_path, build, key, count
+):
+    report = build(tmp_path, key, count)
+
+    assert len(json.dumps(report)) < 1_000_000
+    (rule,) = [r for r in report["rules"] if "is not enforced: a sample" in r["note"]]
+    assert rule["status"] == "partial"
+    assert f"at least {count} items" in rule["note"]
+    assert _saved_draft_passes(tmp_path, report) is True
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "string"},
+        {"type": "boolean"},
+        {"type": "integer", "minimum": 10**20},
+        {"type": "number", "maximum": -1.5},
+        {"type": "string", "enum": ['é"\n']},
+        {"type": "array", "enum": [["é", 1]]},
+        {"type": "object", "enum": [{"é": [1, 2]}]},
+        {"type": "array"},
+        {"type": "array", "minItems": 3},
+        {"type": "array", "items": {"type": "object"}, "minItems": 3},
+        {"type": "array", "items": {"type": "array", "maxItems": 0}},
+        {"type": "object"},
+        {
+            "type": "object",
+            "properties": {"é": {"type": "string"}, "b": {"type": "integer"}},
+            "required": ["é", "no property", "ü"],
+        },
+    ],
+)
+def test_the_sample_size_is_the_length_of_the_sample_as_json_escapes_it(schema):
+    written = json.dumps(contract_draft._synth(schema), separators=(",", ":"))
+
+    assert contract_draft._sample_size(schema, frozenset()) == len(written)
+
+
 def test_a_reused_model_lists_its_validator_and_base_notes_at_each_use(tmp_path):
     root = _app(
         tmp_path,

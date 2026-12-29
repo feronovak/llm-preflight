@@ -129,7 +129,7 @@ bytes. A result's `source_config` keeps a `data_url` written under
 Use it with OpenRouter, `openai_compatible`, native OpenAI Chat Completions, xAI,
 DeepSeek, Qwen, Z.ai (not `glm-5.3`) or Gemini. Anthropic, OpenAI Responses,
 Moonshot, MiniMax, Mistral, Meta, Cohere, Foundry and Bedrock reject image
-inputs rather than silently dropping them.
+inputs before any request rather than silently dropping them.
 
 `retry` accepts `max_attempts` (2), `initial_delay_seconds` (0.25),
 `max_delay_seconds` (4), `backoff_multiplier` (2), `jitter_seconds` (0.1),

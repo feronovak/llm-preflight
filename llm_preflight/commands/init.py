@@ -48,7 +48,15 @@ This block is managed by `llm-preflight init --agent-instructions PATH`.
 <!-- llm-preflight:agent-instructions:v1:end -->"""
 _JSON_REFUSAL = "--refresh does not write to a .json file"
 # OpenAI serves these models only on the Responses API.
-_RESPONSES_ONLY_MODELS = frozenset({"gpt-5.6-cyber", "gpt-6.2-cyber"})
+_RESPONSES_ONLY_MODELS = frozenset(
+    {
+        "gpt-5.6-cyber",
+        "gpt-6-cyber",
+        "gpt-6.2-cyber",
+        "gpt-daybreak-blue-latest",
+        "gpt-daybreak-red-latest",
+    }
+)
 
 
 def _render_instruction_block(current: str) -> str:

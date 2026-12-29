@@ -283,7 +283,10 @@ def test_every_snapshot_row_is_well_formed():
             row["source_url"]
             in {
                 "anthropic": {ANTHROPIC_DEPRECATIONS_URL},
-                "openai": {OPENAI_DEPRECATIONS_URL},
+                "openai": {
+                    OPENAI_DEPRECATIONS_URL,
+                    *(OPENAI_MODEL_PAGES + alias for alias in DAYBREAK_LATEST),
+                },
                 "gemini": {
                     GEMINI_DEPRECATIONS_URL,
                     "https://aistudio.google.com/docs/models/gemini-4-argon",
@@ -400,7 +403,7 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
         "openai",
     }
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "anthropic") == 40
-    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 82
+    assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "openai") == 84
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "gemini") == 10
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "foundry") == 1
     assert sum(1 for p, _ in PUBLIC_RETIREMENTS if p == "meta") == 2
@@ -435,6 +438,28 @@ def test_gpt_5_5_cyber_preview_is_retiring_without_replacement():
     assert "older than 30 days" in aged["reason"]
     assert retirement_verdict("openai", "gpt-5.5", date(2026, 11, 18))["status"] == (
         "unknown"
+    )
+
+
+DAYBREAK_LATEST = ["gpt-daybreak-blue-latest", "gpt-daybreak-red-latest"]
+OPENAI_MODEL_PAGES = "https://developers.openai.com/api/docs/models/"
+
+
+@pytest.mark.parametrize("model", DAYBREAK_LATEST)
+def test_daybreak_latest_aliases_are_retiring_without_date_or_replacement(model):
+    assert PUBLIC_RETIREMENTS[("openai", model)] == {
+        "status": "deprecated",
+        "as_of": "2026-12-29",
+        "source_url": OPENAI_MODEL_PAGES + model,
+    }
+    for day in (date(2026, 12, 29), date(2027, 6, 1)):
+        verdict = retirement_verdict("openai", model, day)
+        assert (verdict["status"], verdict["decision"]) == ("retiring", "inconclusive")
+        assert not {"retirement_date", "replacement", "next_command"} & set(verdict)
+    assert "older than 30 days" in verdict["reason"]
+    assert (
+        retirement_verdict("openai", "gpt-daybreak-blue-6-sol", day)["status"]
+        == "unknown"
     )
 
 

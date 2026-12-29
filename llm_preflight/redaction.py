@@ -28,7 +28,7 @@ _EXPECTED_DATA_KEYS = frozenset(
 # Config sections keyed by names the user chose, so `default` there is a name.
 _NAMED_SECTIONS = ("aliases", "environments")
 
-_TOKEN = r"[A-Za-z0-9._:/+=-]"
+_VALUE_CHAR = r"[A-Za-z0-9._:/+=-]"
 # A name tail and separator before a value, or else whatever touches the name.
 # Separators alone are no value, and the next header's name is none either.
 _X_API_KEY = re.compile(
@@ -36,8 +36,8 @@ _X_API_KEY = re.compile(
     r"(?P<tail>[A-Za-z0-9_-]*)(?P<separator>\s*[:=]+\s*|\s+)"
     r"(?!x-api-key(?:[A-Za-z0-9_-]*\s*[:=]|\s))"
     # An already masked value counts, so a second pass keeps the name.
-    rf"(?P<value>{re.escape(REDACTED)}|[._:/+=-]*[A-Za-z0-9]{_TOKEN}*)"
-    rf"|(?P<attached>[._:/+=-]*[A-Za-z0-9]{_TOKEN}*))"
+    rf"(?P<value>{re.escape(REDACTED)}|[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*)"
+    rf"|(?P<attached>[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*))"
 )
 
 
@@ -58,7 +58,7 @@ _SECRET_TEXT_PATTERNS: list[
     tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
 ] = [
     (
-        re.compile(rf"(?i)(authorization\s*:?\s*bearer\s+)({_TOKEN}+)"),
+        re.compile(rf"(?i)(authorization\s*:?\s*bearer\s+)({_VALUE_CHAR}+)"),
         rf"\g<1>{REDACTED}",
     ),
     (_X_API_KEY, _mask_x_api_key),

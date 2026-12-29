@@ -385,9 +385,9 @@ def test_env_names_and_other_keys_with_a_leading_hyphen_stay_unmasked(key):
         ("x-api-key_abc123def rejected", "x-api-key[REDACTED] [REDACTED]"),
         ("x-api-keyabcdef: v1", "x-api-key[REDACTED]: [REDACTED]"),
         ("x-api-key_abc123def== v1", "x-api-key[REDACTED]== [REDACTED]"),
-        ("x-api-keys x-api-key: v1", "x-api-key[REDACTED] x-api-key: [REDACTED]"),
+        ("x-api-keys x-api-key: v1", "x-api-key[REDACTED] [REDACTED]"),
         ("x-api-key: x-api-key123", "x-api-key: [REDACTED]"),
-        ("x-api-key_ x-api-key v1", "x-api-key_ x-api-key [REDACTED]"),
+        ("x-api-key_ x-api-key v1", "x-api-key_ [REDACTED]"),
         ("x-api-key_suffix=abcdef123", "x-api-key_suffix=[REDACTED]"),
         ("x-api-key_suffix = abcdef123", "x-api-key_suffix = [REDACTED]"),
         # A tail shaped like a known key is no name.
@@ -404,6 +404,39 @@ def test_env_names_and_other_keys_with_a_leading_hyphen_stay_unmasked(key):
         ("x-api-key_abc123def:\nretrying", "x-api-key[REDACTED]:\n[REDACTED]"),
         ("x-api-key_abc123def=\nretrying", "x-api-key[REDACTED]=\n[REDACTED]"),
         ("x-api-key_abc123def\r\n: retrying", "x-api-key[REDACTED]\r\n: [REDACTED]"),
+        # A long run of letters and digits can be a key glued to the name.
+        ("x-api-key-abcdefgh01234567: unauthorized", "x-api-key[REDACTED]: [REDACTED]"),
+        ("x-api-key-abcdefg01234567: v1", "x-api-key-abcdefg01234567: [REDACTED]"),
+        # `Bearer` and its token are one value.
+        ("x-api-key = Bearer abcdefghij0123456789", "x-api-key = [REDACTED]"),
+        ("x-api-key= Bearer abcdefghij0123456789", "x-api-key= [REDACTED]"),
+        ("x-api-key=Bearer abcdefghij0123456789", "x-api-key=[REDACTED]"),
+        ("x-api-key: Bearer abcdefghij0123456789", "x-api-key: [REDACTED]"),
+        ("x-api-key: Bearer v1", "x-api-key: [REDACTED]"),
+        ("x-api-key_: Bearer abcdefghij0123456789", "x-api-key_: [REDACTED]"),
+        ("x-api-key-v2: Bearer abcdefghij0123456789", "x-api-key-v2: [REDACTED]"),
+        (
+            "x-api-keys: Bearer abcdefghij0123456789",
+            "x-api-key[REDACTED]: [REDACTED]",
+        ),
+        (
+            "x-api-key-v2 Bearer abcdefghij0123456789",
+            "x-api-key[REDACTED] [REDACTED]",
+        ),
+        ("Bearer proxy-x-api-key: v1", "Bearer proxy-x-api-key: [REDACTED]"),
+        ("x-api-key: Bearer proxy-x-api-key: v1", "x-api-key: [REDACTED]"),
+        # A second header name and its value are masked together.
+        ("x-api-key-v2:\nproxy-x-api-key: v1", "x-api-key[REDACTED]:\n[REDACTED]"),
+        ("x-api-key=\nproxy-x-api-key: v1", "x-api-key=\n[REDACTED]"),
+        ("x-api-keys proxy-x-api-key: v1", "x-api-key[REDACTED] [REDACTED]"),
+        ("x-api-keys proxy-x-api-key = v1", "x-api-key[REDACTED] [REDACTED]"),
+        # A key glued to the next header's name stays masked.
+        ("x-api-key v1_x-api-key ", "x-api-key [REDACTED] "),
+        ("x-api-key v1-x-api-key:", "x-api-key [REDACTED]"),
+        (
+            "x-api-key_ -Bearer abcdefghij0123456789",
+            "x-api-key_ [REDACTED]",
+        ),
     ],
 )
 def test_x_api_key_text_keeps_the_name_and_masks_the_value(text, printed):

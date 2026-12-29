@@ -4141,6 +4141,119 @@ def test_a_package_that_imports_its_module_back_is_not_inferred(tmp_path, init, 
     assert _reasons(report) == [("Base", _LISTED)]
 
 
+@pytest.mark.parametrize("line", ["from c import Base", "from c import *"])
+def test_a_star_import_below_a_named_import_counts_in_the_file_passed_through(
+    tmp_path, line
+):
+    files = {
+        "a.py": _HEADER + _MODEL.format("x"),
+        "x.py": _HEADER + _MODEL.format("y"),
+        "c.py": "from x import Base\nfrom a import *\n",
+        "b.py": f"{_OWN}{line}\n\n{_MID}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Base", _LISTED)]
+
+
+@pytest.mark.parametrize(
+    "c",
+    [
+        "from a import *\nfrom x import Base\n",
+        "from a import *; from x import Base\n",
+        # `a` does not hand the name on
+        "from x import Base\nfrom empty import *\n",
+    ],
+)
+def test_a_named_import_below_a_star_import_wins_in_the_file_passed_through(
+    tmp_path, c
+):
+    files = {
+        "a.py": _HEADER + _MODEL.format("y"),
+        "x.py": _HEADER + _MODEL.format("x"),
+        "empty.py": "",
+        "c.py": c,
+        "b.py": f"{_OWN}from c import Base\n\n{_MID}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert _from_base(report) == ["x"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize("line", ["from c import Base", "from c import *"])
+def test_a_declared_name_read_back_through_an_import_cycle_is_not_inferred(
+    tmp_path, line
+):
+    b = _HEADER + _MODEL.format("own1") + "import c\n\n" + _MODEL.format("own2")
+    files = {"b.py": f"{b}{line}\n\n{_MID}", "c.py": "from b import Base\n"}
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == ["Base"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from a import Base; from x import Base",
+        "from a import *; from x import Base",
+        "from a import Base; from x import *",
+        "from a import *; from x import *",
+    ],
+)
+def test_the_later_of_two_imports_on_one_line_is_the_one_meant(tmp_path, line):
+    files = {
+        "a.py": _HEADER + _MODEL.format("y"),
+        "x.py": _HEADER + _MODEL.format("x"),
+        "b.py": f"{_OWN}{line}\n\n{_MID}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert _from_base(report) == ["x"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize("empty", ["__all__ = []\n", "__all__ = ()\n"])
+def test_an_empty_all_hands_nothing_on(tmp_path, empty):
+    files = {
+        "a.py": _HEADER + empty + _MODEL.format("x"),
+        "b.py": f"{_OWN}from a import *\n\n{_MID}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert _from_base(report) == ["own"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize("reached", [False, True])
+def test_a_later_import_in_a_project_of_like_named_modules_is_read_quickly(
+    tmp_path, reached
+):
+    apps = 1500
+    files = {"a.py": _HEADER + _MODEL.format("x")}
+    for n in range(apps):
+        files[f"app{n}/models.py"] = f"class M{n}:\n    pass\n"
+        files[f"app{n}/views.py"] = "".join(
+            f"from app{m % apps}.models import M{m % apps}\n" for m in range(n, n + 20)
+        )
+    every = "".join(f"import app{n}.views\n" for n in range(apps) if reached)
+    files["b.py"] = f"{every}{_OWN}from a import Base\n\n{_MID}"
+    _files(tmp_path, files)
+    started = time.monotonic()
+
+    report = build_report(tmp_path, "b.py:Mid")
+
+    assert time.monotonic() - started < 5
+    assert _from_base(report) == ["x"]
+
+
 def test_a_later_import_that_was_not_read_is_not_inferred(tmp_path):
     root = _files(tmp_path, {"b.py": f"{_OWN}from missing import Base\n\n{_TYPED}"})
 

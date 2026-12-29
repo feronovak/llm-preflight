@@ -62,7 +62,10 @@ _Met = dict[tuple[int, str], "list[Class | None]"]
 # A name in a file, or in what a group of files hands on through `import *`.
 _Place = tuple[str | int, str]
 # name -> line, and the level and dotted parts of an import there
-_Bound = dict[str, list[tuple[int, int, tuple[str, ...]]]]
+_Binding = tuple[int, int, tuple[str, ...]]
+_Bound = dict[str, list[_Binding]]
+# Where an import below a class stands, what it takes, and whether it surely does.
+_Reimport = tuple[tuple[int, int], "_Place | None", bool]
 
 
 class Import(NamedTuple):
@@ -111,9 +114,10 @@ class Index:
     bindings: dict[str, _Bound] = field(default_factory=dict)
     runs: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     # (file, name, line) -> its imports below the line, last first; see `_reimports`
-    reimports: dict[tuple[str, str, int], list[tuple[int, _Place | None, bool]]] = (
-        field(default_factory=dict)
-    )
+    reimports: dict[tuple[str, str, int], list[_Reimport]] = field(default_factory=dict)
+    columns: dict[tuple[str, _Binding], int] = field(default_factory=dict)
+    # parts in a module name -> module name -> the files it can mean
+    suffixes: dict[int, dict[tuple[str, ...], list[str]]] = field(default_factory=dict)
     always: dict[str, set[int]] = field(default_factory=dict)  # see `_bindings`
     # file -> its `__all__`: None without one, empty when it is not one plain list
     listed: dict[str, list[Any] | None] = field(default_factory=dict)
@@ -360,11 +364,12 @@ def _module_file(index: Index, level: int, module: list[str], file: str) -> str 
         return None
     # The path read may be inside a source root or above it, so the module is
     # matched on the end of each file's path; the nearest to the importer wins.
-    matches = [
-        name
-        for parts, name in index.modules.get(module[-1], [])
-        if list(parts[-len(module) :]) == module
-    ]
+    size = len(module)
+    if size not in index.suffixes:
+        paths = index.suffixes[size] = {}
+        for parts, name in itertools.chain(*index.modules.values()):
+            paths.setdefault(parts[-size:], []).append(name)
+    matches = index.suffixes[size].get(tuple(module), [])
     if not matches:
         return None
     here = file.split("/")[:-1]
@@ -584,6 +589,21 @@ def _build_stars(index: Index) -> _Stars:
     return _Stars(group, reach, taken, binders)
 
 
+def _stars_below(index: Index, file: str, name: str) -> list[_Place]:
+    """What each `import *` below the named imports of `name` in `file` hands on."""
+    stars = index.stars = index.stars or _build_stars(index)
+    bound = _bindings(index, file)
+    named = (_position(index, file, item) for item in bound.get(name, []))
+    last = max(named, default=(0, 0))
+    found: list[_Place] = []
+    for star in bound.get("*", []):
+        source = _module_file(index, star[1], list(star[2][:-1]), file)
+        below = _position(index, file, star) > last
+        if source and below and _handed(index, source, name) is not False:
+            found.append((stars.group[source], name))
+    return found
+
+
 def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
     """What a place itself makes of its name, or else where it takes it from."""
     stars = index.stars = index.stars or _build_stars(index)
@@ -622,7 +642,9 @@ def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
                 sources.append((source, item.target[-1]))
             else:
                 other = other or not (item.tried or item.after)
-        return ({0: None} if other or not sources else {}), sources
+        other = other or not sources
+        sources += _stars_below(index, file, name)
+        return ({0: None} if other else {}), sources
     if name in index.assigned.get(file, ()):
         return {0: None}, []
     return {}, [(group, name) for group in stars.taken[file]]
@@ -718,10 +740,15 @@ def _bindings(index: Index, file: str) -> _Bound:
         elif isinstance(node, ast.ImportFrom):
             head = tuple(node.module.split(".")) if node.module else ()
             for alias in node.names:
-                bound.setdefault(alias.asname or alias.name, []).append(
-                    (node.lineno, node.level, (*head, alias.name))
-                )
+                binding = (node.lineno, node.level, (*head, alias.name))
+                index.columns[file, binding] = node.col_offset
+                bound.setdefault(alias.asname or alias.name, []).append(binding)
     return bound
+
+
+def _position(index: Index, file: str, binding: _Binding) -> tuple[int, int]:
+    """The line and column of a binding, to put two on one line in order."""
+    return binding[0], index.columns.get((file, binding), 0)
 
 
 def _runs(index: Index, file: str) -> list[tuple[int, str]]:
@@ -766,14 +793,21 @@ def _run_between(index: Index, source: str, name: str) -> set[str]:
     return index.between[source, name]
 
 
-def order_decides(index: Index, reference: str, file: str, meant: Class) -> bool:
-    """Whether an import can run a file that `reference`, read in `file`, comes
+def order_decides(
+    index: Index, reference: str, file: str, meant: Class, at: At
+) -> bool:
+    """Whether an import can run a file that `reference`, read `at` a place in `file`, comes
     through between two bindings of the name that file takes.
     """
     name = meant.node.name
     # A class `file` declares and reads by its own name; through an import it can differ.
+    # An import between the class and the place it is read can bring an earlier one.
     if (meant.file, reference) == (file, name) and (
-        meant.outer or any(not to for _, _, to in _bindings(index, file).get(name, []))
+        meant.outer
+        or (
+            any(not to for _, _, to in _bindings(index, file).get(name, []))
+            and not any(_reimports(index, meant, at))
+        )
     ):
         return False
     stars = index.stars = index.stars or _build_stars(index)
@@ -807,16 +841,25 @@ def order_decides(index: Index, reference: str, file: str, meant: Class) -> bool
 
 def _ring(index: Index, file: str) -> int:
     """The group of files that import each other which `file` is in."""
-    if not index.rings:
-        edges: dict[str, list[str]] = {name: [] for name in index.trees}
-        for name, found in edges.items():
+    if file not in index.rings:
+        edges: dict[str, list[str]] = {}
+        pending = [file]
+        for name in pending:  # grows while it is read
+            # A file that has a group already cannot import its way back here.
+            if name in edges or name in index.rings:
+                continue
+            found = edges[name] = []
             for _, level, to in itertools.chain(*_bindings(index, name).values()):
                 for size in range(len(to) + 1):
                     source = _module_file(index, level, list(to[:size]), name)
                     # A package `name` is in has started: only what is taken from it.
                     if source and (size == len(to) - 1 or not _holds(source, name)):
                         found.append(source)
-        for number, members in enumerate(_star_groups(edges)):
+            pending += found
+        new = {
+            name: [to for to in found if to in edges] for name, found in edges.items()
+        }
+        for number, members in enumerate(_star_groups(new), len(index.rings)):
             index.rings.update(dict.fromkeys(members, number))
     return index.rings[file]
 
@@ -830,15 +873,15 @@ def _handed(index: Index, file: str, name: str) -> bool | None:
         lists = [
             getattr(n, "value", n) for n in tree.body if vars(n).get("targets") == used
         ]
-        items = (
-            getattr(lists[0], "elts", []) if lists and "__all__" not in bound else []
-        )
-        plain = all(isinstance(item, ast.Constant) for item in items)
-        names = [item.value for item in items] if plain else []
+        plain = lists and "__all__" not in bound
+        items = getattr(lists[0], "elts", None) if plain else None
+        names = [...]  # not one plain list: any name may be in it
+        if items is not None and all(isinstance(item, ast.Constant) for item in items):
+            names = [item.value for item in items]
         index.listed[file] = names if used or "__all__" in bound else None
     listed = index.listed[file]
     if listed is not None:
-        return name in listed if listed else None
+        return None if ... in listed else name in listed
     lines = {line for line, _, _ in bound.get(name, [])}
     return not name.startswith("_") and (bool(lines & index.always[file]) or None)
 
@@ -857,8 +900,9 @@ def _reimports(
     file, name, _ = key = cls.file, cls.name, start
     if key not in index.reimports:
         bound = _bindings(index, file)
-        found: list[tuple[int, _Place | None, bool]] = []
-        for line, level, to in [*bound.get(name, []), *bound.get("*", [])]:
+        found: list[_Reimport] = []
+        for binding in [*bound.get(name, []), *bound.get("*", [])]:
+            line, level, to = binding
             if not to or line <= start:
                 continue
             source = _module_file(index, level, list(to[:-1]), file)
@@ -874,9 +918,9 @@ def _reimports(
             # An import that comes back here can bring the declared class.
             back = source and _ring(index, source) == _ring(index, file)
             sure = line in index.always[file] and handed is True and not back
-            found.append((line, place, sure))
-        index.reimports[key] = sorted(found, key=lambda item: -item[0])
-    for line, place, gone in index.reimports[key] if not cls.outer else ():
+            found.append((_position(index, file, binding), place, sure))
+        index.reimports[key] = sorted(found, key=lambda item: item[0], reverse=True)
+    for (line, _), place, gone in index.reimports[key] if not cls.outer else ():
         if late or line < end:
             yield place, gone and line < end
 

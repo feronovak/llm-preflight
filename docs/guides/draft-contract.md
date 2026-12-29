@@ -111,9 +111,10 @@ certain: `__all__` is not one plain list or tuple of strings, or there is no
 `__all__` and the module binds the name only inside a block, by an assignment or
 through an `import *` of its own.
 
-An import by name from a module that was not read gives no class: unless a later
-import replaces it, a base or a field type is listed under `not_inferred`, and a
-call site is not drafted.
+An import by name from a module that was not read gives no class. Unless a later
+import replaces it, a field type is listed under `not_inferred`, and so is such a
+base of a class that another base makes a model. A class with no other model
+base, and a call site, are not drafted.
 
 When files import each other, which class a name means can depend on which file
 is imported first. This is checked for a base class and for the type of a field.
@@ -133,6 +134,9 @@ nothing listed:
 - an import inside a function or a class body;
 - a class that is found from the call that parses a reply, not from a base or a
   field;
+- a class declared in a top-level block that stands in for an import, such as
+  `class Base` under `except ImportError:` after `from a import Base` in the
+  `try`: the declared class is drafted;
 - a class declared inside a function, when it uses a name that the file imports
   and also declares as a class below that function: the imported class is
   drafted, also when no files import each other;

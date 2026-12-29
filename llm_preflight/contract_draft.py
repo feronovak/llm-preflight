@@ -69,6 +69,10 @@ MAX_CONFLICTS = 20
 MAX_RESPONSES = 20
 # Reading a tree recurses a few frames per level, so deeper code is not read.
 MAX_DEPTH = 200
+# Nested models are written out at each place they are used, so a small file can
+# ask for a huge draft. Past either limit a further model or enum is left out.
+MAX_NESTED = 32
+MAX_WRITTEN = 10_000  # fields and enum values, each times its depth, and notes
 
 _READ_SUFFIXES = {".py", ".json"}
 # `_sunder_` and `__dunder__`, as `enum` tells them apart from members.
@@ -128,6 +132,10 @@ _NOT_FOUND = "it is imported, and no class of this name was found where it comes
 _ORDER = "which declaration is imported depends on which file runs first"
 _SEVERAL = "its imports lead to more than one class of this name"
 _OPEN = "it can accept a value of another shape, so what it validates is left out"
+_TOO_DEEP = f"it is nested more than {MAX_NESTED} models deep, so it is left out"
+_TOO_LONG = (
+    "the draft is too long to write out one more model or enum, so it is left out"
+)
 _NO_BASE = "this base was not found in the files read, so its fields and validators are unknown"
 
 
@@ -178,15 +186,48 @@ class _Mapped:
     limits: dict[str, Any] = field(default_factory=dict)  # by ge, gt, le, lt
 
 
+@dataclass(frozen=True)
+class _Model:
+    """What the source says of a model, the same wherever it is used."""
+
+    opened: set[str]  # the fields a validator takes first, "" for all of it
+    config: _Options
+    fields: _Fields
+    defaulted: set[str]  # the names a base may give a default
+    complete: bool  # every base was read
+    notes: list[dict[str, str]]
+    # by field name, as `_json_key` gives it
+    keys: dict[str, tuple[str | None, str, str]] = field(default_factory=dict)
+
+
 @dataclass
 class _Context:
     index: Index
     rules: list[dict[str, Any]] = field(default_factory=list)
     not_inferred: list[dict[str, str]] = field(default_factory=list)
     stack: list[int] = field(default_factory=list)
+    models: dict[int, _Model] = field(default_factory=dict)  # each read once
+    enums: dict[int, list[Any] | None] = field(default_factory=dict)  # their values
+    parsed: dict[int, ast.expr | None] = field(default_factory=dict)  # if quoted
+    written: int = 0  # against MAX_WRITTEN
 
     def skip(self, file: str, node: ast.AST, construct: str, reason: str) -> None:
-        self.not_inferred.append(_not_inferred(_source(file, node), construct, reason))
+        self.spend(0, construct)
+        self.note([_not_inferred(_source(file, node), construct[:80], reason)])
+
+    def note(self, notes: list[dict[str, str]]) -> None:
+        self.not_inferred += notes
+        self.written += len(notes)
+
+    def spend(self, entries: int, text: str) -> None:
+        """Count what is about to be written; long text counts per 80 characters."""
+        self.written += (entries + len(text) // 80) * len(self.stack)
+
+    def full(self) -> str:
+        """Why no further model or enum is written out; "" while there is room."""
+        if len(self.stack) >= MAX_NESTED:
+            return _TOO_DEEP
+        return _TOO_LONG if self.written >= MAX_WRITTEN else ""
 
     def rule(self, path: str, value: Any, file: str, node: ast.AST, note: str) -> None:
         self.rules.append(_rule(path, value, _source(file, node), note))
@@ -428,20 +469,27 @@ def _scope_nodes(scope: ast.AST) -> list[ast.AST]:
 
 
 def _reply_names(
-    parsers: list[ast.Call], scope: ast.AST, patterns: set[str]
+    parsers: list[ast.Call], nodes: list[ast.AST], patterns: set[str]
 ) -> set[str]:
     """Names the parser reads, and the names those were made from."""
     names = {
         n for call in parsers for arg in call.args[:1] for n in _flow(arg, patterns)
     }
-    assigned = [pair for node in _scope_nodes(scope) for pair in _assignments(node)]
-    changed = True
-    while changed:
-        changed = False
-        for targets, value in assigned:
-            if targets & names and not _flow(value, patterns) <= names:
-                names |= _flow(value, patterns)
-                changed = True
+    values: dict[str, list[ast.expr]] = {}
+    for node in nodes:
+        for targets, value in _assignments(node):
+            for name in targets:
+                values.setdefault(name, []).append(value)
+    pending = list(names)
+    read: set[int] = set()  # one value can be assigned to many names
+    while pending:
+        for value in values.pop(pending.pop(), []):
+            if id(value) in read:
+                continue
+            read.add(id(value))
+            found = _flow(value, patterns) - names
+            names |= found
+            pending += found
     return names
 
 
@@ -478,11 +526,12 @@ def _fence_handling(node: ast.Call, patterns: set[str], reply: set[str]) -> str 
 
 def _consumer(site: _Site) -> tuple[str | None, str | None]:
     """The parser the call site's function applies to the response text."""
-    calls = [n for n in _scope_nodes(site.scope) if isinstance(n, ast.Call)]
+    nodes = _scope_nodes(site.scope)
+    calls = [n for n in nodes if isinstance(n, ast.Call)]
     parsers = [call for call in calls if _is_parser_call(call)]
     if not parsers:
         return None, None
-    reply = _reply_names(parsers, site.scope, site.patterns)
+    reply = _reply_names(parsers, nodes, site.patterns)
     for node in calls:
         handling = _fence_handling(node, site.patterns, reply)
         if handling:
@@ -618,8 +667,16 @@ def _unquoted(node: ast.expr, file: str, ctx: _Context) -> ast.expr | None:
     """The expression a quoted annotation holds, or None when it does not parse."""
     if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
         return node
+    if id(node) not in ctx.parsed:
+        ctx.parsed[id(node)] = _parse_quoted(node, node.value, file, ctx)
+    return ctx.parsed[id(node)]
+
+
+def _parse_quoted(
+    node: ast.expr, text: str, file: str, ctx: _Context
+) -> ast.expr | None:
     try:
-        parsed = ast.parse(node.value, mode="eval").body
+        parsed = ast.parse(text, mode="eval").body
     except SyntaxError:
         return None
     restore_names(parsed, ctx.index.renamed.get(file, {}))
@@ -655,7 +712,7 @@ def _unmapped(
     ctx.skip(
         file,
         node,
-        construct[:80],
+        construct,
         reason or "this annotation has no equivalent in the output-schema subset",
     )
     return _Mapped(None)
@@ -671,11 +728,13 @@ def _named(reference: str, ctx: _Context, where: _Where, node: ast.AST) -> _Mapp
         return _dict_schema()
     file, at = where.file, where.at
     target = model_class(ctx.index, reference, file, at)
-    if target is not None and order_decides(ctx.index, reference, file, target):
-        return _unmapped(ctx, file, node, reference, _ORDER)
-    if target is not None:
-        return _class_schema(target, ctx, where.path)
     reason = ""
+    if target is not None:
+        ordered = order_decides(ctx.index, reference, file, target)
+        reason = _ORDER if ordered else ctx.full()
+        if not reason:
+            return _class_schema(target, ctx, where.path)
+        return _unmapped(ctx, file, node, reference, reason)
     prefix = reference.rpartition(".")[0]
     if len(classes_named(ctx.index, reference, file, at)) > 1:
         reason = _SEVERAL
@@ -738,6 +797,7 @@ def _literal(node: ast.Subscript, ctx: _Context, where: _Where) -> _Mapped:
         return _unmapped(
             ctx, where.file, node, ast.unparse(node), "mixed Literal values"
         )
+    ctx.spend(len(values or []), str(values))
     return _Mapped(schema)
 
 
@@ -746,7 +806,7 @@ def _annotated(inner: list[ast.expr], ctx: _Context, where: _Where) -> _Mapped:
     file = where.file
     for extra in inner[1:]:
         if reached(ctx.index, file, extra) & {"metadata", "unread"}:
-            ctx.skip(file, extra, ast.unparse(extra)[:80], _OPEN)
+            ctx.skip(file, extra, ast.unparse(extra), _OPEN)
             return _Mapped(None, opened=True)
     mapped = _map(inner[0], ctx, where)
     for extra in inner[1:]:
@@ -758,7 +818,7 @@ def _annotated(inner: list[ast.expr], ctx: _Context, where: _Where) -> _Mapped:
             ctx.skip(
                 file,
                 extra,
-                construct[:80],
+                construct,
                 "annotation metadata cannot be expressed in the output-schema subset",
             )
             mapped.notes.append(f"{construct[:80]} is not enforced")
@@ -792,15 +852,25 @@ def _class_schema(cls: Class, ctx: _Context, path: str) -> _Mapped:
     try:
         if cls.kind == "enum":
             return _enum_class(cls, ctx)
-        opened: set[str] = set()
-        # Pydantic runs those of a plain mixin too; bases are listed first.
-        for entry in reversed(_lineage(cls, ctx)):
-            opened |= _note_validators(entry, ctx)
-        if "" in opened:
+        model = ctx.models.get(id(cls)) or _model(cls, ctx)
+        ctx.note(model.notes)
+        if "" in model.opened:
             return _Mapped(None, opened=True)
-        return _Mapped(_object_schema(cls, ctx, path, opened))
+        return _Mapped(_object_schema(cls, ctx, path, model))
     finally:
         ctx.stack.pop()
+
+
+def _model(cls: Class, ctx: _Context) -> _Model:
+    """Read the class with its bases, once for all the places that use it."""
+    own = _Context(ctx.index)
+    opened: set[str] = set()
+    # Pydantic runs those of a plain mixin too; bases are listed first.
+    for entry in reversed(_lineage(cls, ctx)):
+        opened |= _note_validators(entry, own)
+    declared = ({}, {}, set(), True) if "" in opened else _declared(cls, own)
+    model = ctx.models[id(cls)] = _Model(opened, *declared, own.not_inferred)
+    return model
 
 
 def _ignored_names(assigns: list[ast.Assign]) -> set[str]:
@@ -835,6 +905,19 @@ def _is_enum_private(item: ast.Assign, owner: str) -> bool:
 
 
 def _enum_class(cls: Class, ctx: _Context) -> _Mapped:
+    if id(cls) not in ctx.enums:
+        ctx.enums[id(cls)] = _enum_values(cls)
+    values = ctx.enums[id(cls)]
+    if values is None:
+        return _unmapped(
+            ctx, cls.file, cls.node, cls.name, "enum values are not literals"
+        )
+    ctx.spend(len(values), str(values))
+    return _Mapped(_enum_schema(values))
+
+
+def _enum_values(cls: Class) -> list[Any] | None:
+    """The values of the members, or None when they make no `enum` schema."""
     assigns = [
         item
         for item in cls.node.body
@@ -847,12 +930,8 @@ def _enum_class(cls: Class, ctx: _Context) -> _Mapped:
         for item in members
         if isinstance(item.value, ast.Constant)
     ]
-    schema = _enum_schema(values) if len(values) == len(members) else None
-    if schema is None:
-        return _unmapped(
-            ctx, cls.file, cls.node, cls.name, "enum values are not literals"
-        )
-    return _Mapped(schema)
+    literal = len(values) == len(members) and _enum_type(values)
+    return values if literal else None
 
 
 def _bases(cls: Class, ctx: _Context) -> list[Class]:
@@ -1289,15 +1368,20 @@ def _forbid_extra(
 
 
 def _object_schema(
-    cls: Class, ctx: _Context, path: str, opened: set[str]
+    cls: Class, ctx: _Context, path: str, model: _Model
 ) -> dict[str, Any]:
-    config, fields, defaulted, complete = _declared(cls, ctx)
+    opened, config, defaulted = model.opened, model.config, model.defaulted
+    complete = model.complete
     properties: dict[str, Any] = {}
     required: dict[str, None] = {}  # an ordered set
     noted: set[str] = set()  # reasons that hold for every field, listed once
-    for name, (entry, item) in fields.items():
+    for name, (entry, item) in model.fields.items():
+        ctx.spend(1, path + name)
         item = _unquoted_field(item, entry.file, ctx)
-        key, hidden, reason = _json_key(cls.kind, config, name, (entry, item), ctx)
+        found = model.keys.get(name) or _json_key(
+            cls.kind, config, name, (entry, item), ctx
+        )
+        key, hidden, reason = model.keys[name] = found
         if key is None:
             complete = False
             _skip_key(ctx, entry, item, (hidden, reason), noted)
@@ -2086,10 +2170,11 @@ def _parser(sites: list[_Site]) -> tuple[str | None, str | None]:
     Sites that can each mean several classes give one only when all agree.
     """
     sure = [site for site in sites if len(site.classes) == 1]
-    if sure:
-        return next((item for item in map(_consumer, sure) if item[0]), (None, None))
     # Each function is read once.
-    found = [_consumer(site) for site in {id(s.scope): s for s in sites}.values()]
+    scopes = {id(site.scope): site for site in sure or sites}.values()
+    if sure:
+        return next((item for item in map(_consumer, scopes) if item[0]), (None, None))
+    found = [_consumer(site) for site in scopes]
     return found[0] if len({value for value, _ in found}) == 1 else (None, None)
 
 

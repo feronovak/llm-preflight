@@ -136,6 +136,9 @@ class Index:
     listed: dict[str, list[Any] | None] = field(default_factory=dict)
     exporting: set[str] = field(default_factory=set)  # files that may name `__all__`
     rings: dict[str, int] = field(default_factory=dict)  # see `_ring`
+    ordered: dict[tuple[Any, ...], bool] = field(
+        default_factory=dict
+    )  # `order_decides`
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # (file, reference) -> what its named imports lead to, and the `try`s
@@ -630,7 +633,11 @@ def _binders(index: Index, name: str) -> set[str]:
 def _imports_back(index: Index, file: str, binding: _Binding) -> bool:
     """Whether the file an import in `file` takes from imports `file` back."""
     source = _module_file(index, binding[1], list(binding[2][:-1]), file)
-    return source is not None and _ring(index, source) == _ring(index, file)
+    if source is None:
+        return False
+    ring = _ring(index, source)
+    # A file that `source` does not lead to got no group just now: not walked.
+    return index.rings.get(file) == ring
 
 
 def _stars_below(index: Index, file: str, name: str) -> list[_Place]:
@@ -886,6 +893,14 @@ def _run_between(index: Index, source: str, name: str) -> set[str]:
 def order_decides(
     index: Index, reference: str, file: str, meant: Class, at: At
 ) -> bool:
+    """`_order_walk`, once: a class is asked about its base several times."""
+    key = reference, file, meant.node, at.line, at.outer, at.base_of
+    if key not in index.ordered:
+        index.ordered[key] = _order_walk(index, reference, file, meant, at)
+    return index.ordered[key]
+
+
+def _order_walk(index: Index, reference: str, file: str, meant: Class, at: At) -> bool:
     """Whether an import can run a file that `reference`, read `at` a place in `file`, comes
     through between two bindings of the name that file takes.
     """

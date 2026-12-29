@@ -1087,7 +1087,6 @@ def test_another_compiled_pattern_sub_is_not_fence_stripping(tmp_path):
 
 
 _FENCE_APP = """
-import ast
 import json
 import re
 from pydantic import BaseModel
@@ -1748,7 +1747,6 @@ def test_responses_for_a_python_model(tmp_path):
 
 
 _TOLERANT_APP = """
-import ast
 import json
 from pydantic import BaseModel
 
@@ -7804,3 +7802,28 @@ def test_all_spelled_in_other_letters_is_read(tmp_path):
 
     assert _from_base(report) == ["own"]
     assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize("above", [False, True])
+def test_a_chain_with_an_imported_base_is_walked_once(tmp_path, monkeypatch, above):
+    header = "from pydantic import BaseModel\n"
+    (tmp_path / "base.py").write_text(header + "class Base(BaseModel):\n    a: int\n")
+    for number in range(100):
+        star = f"from m{number + 1} import *\n" if number < 99 else ""
+        own = f"class K{number}(Base):\n    b: int\n"
+        body = own + star if above else star + own
+        (tmp_path / f"m{number}.py").write_text("from base import Base\n" + body)
+    ran = _counted(monkeypatch, "_run_between")
+    built = []
+    original = contract_draft.index_classes
+    monkeypatch.setattr(
+        contract_draft,
+        "index_classes",
+        lambda *args: built.append(original(*args)) or built[-1],
+    )
+
+    report = build_report(tmp_path, "m0.py:K0")
+
+    assert list(_schema(report)["properties"]) == ["a", "b"]
+    assert len(ran) < 2 * 100
+    assert len(built[0].rings) < 10  # `base.py` does not lead back to the chain

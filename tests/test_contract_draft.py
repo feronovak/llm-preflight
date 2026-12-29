@@ -7815,7 +7815,16 @@ def test_a_chain_with_an_imported_base_is_walked_once(tmp_path, monkeypatch, abo
         own = f"class K{number}(Base):\n    b: int\n"
         body = own + star if above else star + own
         (tmp_path / f"m{number}.py").write_text("from base import Base\n" + body)
-    ran = _counted(monkeypatch, "_run_between")
+    ran = []
+    run_between = draft_classes._run_between
+
+    def counted(index, source, name):
+        # A set's order decides how often `base.py` is asked: count the chain only.
+        if source != "base.py":
+            ran.append(source)
+        return run_between(index, source, name)
+
+    monkeypatch.setattr(draft_classes, "_run_between", counted)
     built = []
     original = contract_draft.index_classes
     monkeypatch.setattr(

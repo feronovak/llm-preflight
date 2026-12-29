@@ -5,6 +5,7 @@ import subprocess
 import sys
 import textwrap
 import time
+import tracemalloc
 import warnings
 from pathlib import Path
 
@@ -4277,6 +4278,104 @@ def test_a_later_import_in_a_project_of_like_named_modules_is_read_quickly(
 
     assert time.monotonic() - started < 5
     assert _from_base(report) == ["x"]
+
+
+@pytest.mark.parametrize("use", [_MID, _TYPED])
+@pytest.mark.parametrize("line", ["from c import Base", "from c import *"])
+def test_a_named_import_from_a_file_still_loading_keeps_the_star_import(
+    tmp_path, line, use
+):
+    files = {
+        "a.py": _HEADER + _MODEL.format("x"),
+        "c.py": "from a import *\nfrom b import Base\n",
+        "b.py": f"{_OWN}{line}\n\n{use}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == ["Base"]
+
+
+@pytest.mark.parametrize(
+    ("d", "base"),
+    [
+        ("from b import Base\n", "Base"),
+        ("from b import *\n", "Base"),
+        ("import b\n", "b.Base"),
+        ("from e import Base\n", "Base"),
+    ],
+)
+def test_a_name_passed_on_from_an_import_cycle_is_not_inferred(tmp_path, d, base):
+    b = _HEADER + _MODEL.format("own1") + "import c\n\n" + _MODEL.format("own2")
+    files = {
+        "b.py": f"{b}from c import Base\n",
+        "c.py": "from b import Base\n",
+        "e.py": "from b import Base\n",
+        "d.py": f"{_HEADER}{d}\n\n{_MID.replace('Base', base)}",
+    }
+
+    report = build_report(_files(tmp_path, files), "d.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == [base]
+
+
+@pytest.mark.parametrize(
+    "listed", ["__all__ = []\n", '__all__ = ["Other"]\nOther = 1\n']
+)
+def test_an_all_set_after_the_cycle_starts_is_not_certain(tmp_path, listed):
+    files = {
+        "a.py": _HEADER + _MODEL.format("x") + "import b\n\n" + listed,
+        "b.py": f"{_OWN}from a import *\n\n{_MID}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == ["Base"]
+
+
+def test_a_very_long_module_name_does_not_cost_a_table_for_each_part(tmp_path):
+    files = {f"m{n}.py": "" for n in range(1000)}
+    files["a.py"] = _HEADER + _MODEL.format("x")
+    files["b.py"] = (
+        f"import {'.'.join(['p'] * 1000)}\n{_OWN}from a import Base\n\n{_MID}"
+    )
+    _files(tmp_path, files)
+    tracemalloc.start()
+
+    report = build_report(tmp_path, "b.py:Mid")
+
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 80_000_000
+    assert _from_base(report) == ["x"]
+
+
+@pytest.mark.parametrize(
+    ("line", "read"),
+    [
+        ("from b import Base; from d import Base", "from a import Base"),
+        ("from b import Base; from d import *", "from a import Base"),
+        ("from b import *; from d import *", "from a import *"),
+        ("import b; from d import Base", "from a import Base"),
+        ("import b; from d import *", "from a import Base"),
+    ],
+)
+def test_a_cycle_started_on_the_line_of_a_later_import_is_not_inferred(
+    tmp_path, line, read
+):
+    files = {
+        "a.py": _HEADER + _MODEL.format("own") + f"{line}\n",
+        "d.py": _HEADER + _MODEL.format("x"),
+        "b.py": f"{_HEADER}{read}\n\n{_MID}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == ["Base"]
 
 
 def test_a_later_import_that_was_not_read_is_not_inferred(tmp_path):

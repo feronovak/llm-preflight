@@ -137,6 +137,8 @@ nothing listed:
 - a class declared in a top-level block that stands in for an import, such as
   `class Base` under `except ImportError:` after `from a import Base` in the
   `try`: the declared class is drafted;
+- an `except ImportError` fallback that runs because files import each other:
+  the class that the `try` imports is drafted;
 - a class declared inside a function, when it uses a name that the file imports
   and also declares as a class below that function: the imported class is
   drafted, also when no files import each other;

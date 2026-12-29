@@ -4494,6 +4494,10 @@ _LOW_COMMENT = {
     ),
     "stated-indent": "model: >2-\n    claude-2.1\n # c\n",
     "column-0": "model: >-\n    claude-2.1\n# c\n",
+    # The word before the `#}` that ends a template comment is no block mark.
+    "template-comment": (
+        "{# see\n v2 #}model: >-\n          claude-2.1\n        # c\n"
+    ),
 }
 
 

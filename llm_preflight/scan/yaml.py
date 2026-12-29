@@ -1013,7 +1013,10 @@ def _mark_below(text: str, end: int, column: int) -> int | None:
 def _stated_indent(lines: list[tuple[int, str]], end: int) -> int | None:
     """The indent that the block mark on the line ending at `end` states."""
     words = _without_comment(lines[bisect_left(lines, (end, "")) - 1][1]).split()
-    digit = _STATED_INDENT.search(words[-1]) if words else None
+    # After a template comment, the last word may be the comment's and no mark.
+    if not (words and _BLOCK_MARK.fullmatch(words[-1])):
+        return None
+    digit = _STATED_INDENT.search(words[-1])
     return int(digit[0]) if digit else None
 
 

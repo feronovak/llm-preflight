@@ -808,6 +808,130 @@ def test_init_refresh_refuses_broken_markers(monkeypatch, tmp_path, capsys):
     assert instructions.read_text() == broken
 
 
+_CRLF_BLOCK = init_command._INSTRUCTION_BLOCK.replace("\n", "\r\n").encode()
+_LF_BLOCK = init_command._INSTRUCTION_BLOCK.encode()
+_OLD_CRLF_BLOCK = (
+    f"{init_command.INSTRUCTION_BLOCK_START}\r\nold\r\n"
+    f"{init_command.INSTRUCTION_BLOCK_END}"
+).encode()
+
+
+def _refresh_argv(instructions, mode="--refresh"):
+    return ["llm-preflight", "init", "--agent-instructions", str(instructions), mode]
+
+
+@pytest.mark.parametrize(
+    ("before", "expected"),
+    [
+        (
+            b"\xef\xbb\xbftop \xc3\xa9\r\n" + _OLD_CRLF_BLOCK + b"\r\nbottom\r\n",
+            b"\xef\xbb\xbftop \xc3\xa9\r\n" + _CRLF_BLOCK + b"\r\nbottom\r\n",
+        ),
+        (
+            b"\xef\xbb\xbf# Notes \xc3\xa9\r\n",
+            b"\xef\xbb\xbf# Notes \xc3\xa9\r\n" + _CRLF_BLOCK + b"\r\n",
+        ),
+        (
+            b"one\r\ntwo \xc3\xa9",
+            b"one\r\ntwo \xc3\xa9\r\n" + _CRLF_BLOCK + b"\r\n",
+        ),
+    ],
+)
+def test_init_refresh_keeps_crlf_line_endings(monkeypatch, tmp_path, before, expected):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(before)
+    monkeypatch.setattr(sys, "argv", _refresh_argv(instructions))
+
+    cli.main()
+
+    assert instructions.read_bytes() == expected
+
+
+def test_init_keeps_crlf_when_it_adds_the_block(monkeypatch, tmp_path):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(b"# Notes\r\nkeep\r\n")
+    argv = ["llm-preflight", "init", str(tmp_path / "benchmark.json")]
+    argv += ["--agent-instructions", str(instructions)]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    cli.main()
+
+    added = b"# Notes\r\nkeep\r\n" + _CRLF_BLOCK + b"\r\n"
+    assert instructions.read_bytes() == added
+
+    monkeypatch.setattr(sys, "argv", [*argv, "--force"])
+    cli.main()
+
+    assert instructions.read_bytes() == added
+
+
+def test_init_refresh_keeps_lf_where_the_platform_writes_crlf(monkeypatch, tmp_path):
+    fdopen = os.fdopen
+
+    def windows_fdopen(descriptor, mode="r", *args, **kwargs):
+        if "b" not in mode:
+            kwargs.setdefault("newline", "\r\n")
+        return fdopen(descriptor, mode, *args, **kwargs)
+
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(b"# Notes\n")
+    monkeypatch.setattr(init_command.os, "fdopen", windows_fdopen)
+    monkeypatch.setattr(sys, "argv", _refresh_argv(instructions))
+
+    cli.main()
+
+    assert instructions.read_bytes() == b"# Notes\n" + _LF_BLOCK + b"\n"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"top\r\n" + _CRLF_BLOCK + b"\r\n",
+        b"top\r\n" + _LF_BLOCK + b"\r\nbottom\r\n",
+    ],
+)
+def test_init_reports_a_current_crlf_block_as_current(
+    monkeypatch, tmp_path, capsys, content
+):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(content)
+    before = instructions.stat()
+
+    for mode in ("--check", "--refresh"):
+        monkeypatch.setattr(sys, "argv", _refresh_argv(instructions, mode))
+        cli.main()
+        assert "is current" in capsys.readouterr().out
+
+    assert instructions.read_bytes() == content
+    assert instructions.stat().st_ino == before.st_ino
+    assert instructions.stat().st_mtime_ns == before.st_mtime_ns
+
+
+@pytest.mark.parametrize(
+    ("before", "expected"),
+    [
+        (
+            b"a\r\nlone\rcr\n" + _LF_BLOCK.replace(b"Run", b"Skip") + b"\nz\n",
+            b"a\r\nlone\rcr\n" + _CRLF_BLOCK + b"\nz\n",
+        ),
+        (
+            b"a\nlone\rcr\r\n" + _OLD_CRLF_BLOCK + b"\r\nz\r\n",
+            b"a\nlone\rcr\r\n" + _LF_BLOCK + b"\r\nz\r\n",
+        ),
+    ],
+)
+def test_init_refresh_uses_the_first_line_ending_of_a_mixed_file(
+    monkeypatch, tmp_path, before, expected
+):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(before)
+    monkeypatch.setattr(sys, "argv", _refresh_argv(instructions))
+
+    cli.main()
+
+    assert instructions.read_bytes() == expected
+
+
 def test_init_instruction_block_names_the_swap_target(monkeypatch, tmp_path):
     instructions = tmp_path / "AGENTS.md"
     monkeypatch.setattr(

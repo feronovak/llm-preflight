@@ -142,6 +142,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- `init --agent-instructions`, with or without `--refresh`, no longer turns a file with CRLF line endings into LF. Text outside the managed block is kept byte for byte, and a new or rewritten block takes the file's first line ending. A file that an earlier version turned into LF stays LF. See [coding agents](docs/automation/coding-agents.md).
 - Printed output no longer takes part of an `x-api-key` header name for its value and then prints the real value. `x-api-key_suffix: abc` now prints as `x-api-key_suffix: [REDACTED]` (before, `x-api-key[REDACTED] abc`), likewise `x-api-key-v2:`, `x-api-key_` and `x-api-key =`. `x-api-key=abc` keeps its `=`, and a name such as `x-api-key_` with no value after it is printed whole. `Bearer` and the token after it are now masked together, so `x-api-key: Bearer abc` no longer prints `abc`. Where a second header name stands in the value's place, as in `x-api-keys proxy-x-api-key: abc`, it is masked with its value. Where a name and a value cannot be told apart, as in `x-api-keyabc def`, both are masked, also where the name tail holds `sk-`, `AIza`, `xai-`, `LLM_<n>_` or 16 or more letters and digits in a row, the separator spans a line break or one `=` and a space follow the tail.
 - Breaking: a run in which the prompt or a selected test would get no measured request (`repetitions: 0`, or `suite_repetitions: 0` for a test other than `load`) is now refused before any request, warmups included: it exits 2, MCP `run_preflight` returns a tool error, and no result is saved. Before, it sent its warmups and the other tests' requests, some of them paid, and then exited 1 (`api_failure`). `load` alone still runs with `suite_repetitions: 0`. See [configuration schema](docs/reference/configuration-schema.md).
 - Under `python -m llm_preflight`, a usage error, `--help` and `--version` of the main command now name `python3 -m llm_preflight` instead of `__main__.py`, so the `--help` hint is a command that runs.
@@ -361,7 +362,6 @@ All notable changes to this project are documented here.
 - `gate --json` does not mask a key-like config path or prompt name (also in 2.34.1).
 - `attest` does not suggest `--config` when the config path in the result is masked (also in 2.34.1).
 - When code joins a retired ID to more text, as in `"<id>" + suffix`, `retirement-pr` replaces the ID, although its guide says joined strings are not edited (also in 2.34.1).
-- `init --agent-instructions` writes a file with CRLF line endings back with LF (also in 2.34.1).
 
 ## 2.34.1 - 2026-12-24
 

@@ -229,8 +229,8 @@ only in a comment counts. It does not see:
   name, `o1` or `o3` in or after an item in brackets, and an ID after such an
   item on the same line; a known ID with a hyphen that starts its own line, or
   is in such an item, is still found;
-- under a model key, a made-up name, `o1` or `o3` on the second line of a `- -`
-  list;
+- under a model key, a made-up name, `o1` or `o3` on the line after a `-`, an
+  anchor or a tag that is alone on its line;
 - unquoted text in other formats than YAML and env templates;
 - the values of a mapping under a model key, such as `model:` with `name: …`
   below it: they get no verdict, unless the value is a known ID, as above. A value of one word is counted as skipped; a label of several

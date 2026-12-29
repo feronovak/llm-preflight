@@ -663,6 +663,29 @@ def require_passing_contract(config: dict[str, Any]) -> None:
         )
 
 
+def require_measured_requests(
+    config: dict[str, Any], profiles: list[dict[str, Any]]
+) -> None:
+    """Refuse a run in which a prompt or test would get no measured request."""
+    if run_repetitions(config, profiles):
+        return
+    if not profiles:
+        setting, unmeasured = "repetitions", "the prompt"
+    else:
+        setting = "suite_repetitions"
+        unmeasured = ", ".join(
+            profile["name"]
+            for profile in profiles
+            if not any(cases for _, cases in profile_requests(profile, 0))
+        )
+        if not unmeasured:
+            return
+    raise ValueError(
+        f"'{setting}' is 0, so {unmeasured} would get no measured request; "
+        "set it to 1 or more"
+    )
+
+
 def require_text_models(models: list[dict[str, Any]]) -> None:
     """Refuse a run with no model, or with one that does not generate text."""
     if not models:
@@ -698,6 +721,7 @@ def _prepare_run(config: dict[str, Any], profile_selector: str | None) -> _Setup
     request_options, provenance_config = _request_options(config)
     profiles = selected_profiles(config, profile_selector)
     require_prompt_selection(config, profiles)
+    require_measured_requests(config, profiles)
     prompt = config.get("prompt", "")
     if prompt is None:
         # Refused here, before any request: there is nothing to send or hash.
@@ -1177,6 +1201,7 @@ def paid_run(
     from . import plan as planning
 
     require_supported_providers(config)
+    require_measured_requests(config, selected_profiles(config, profile_selector))
     today = today or clock.today_utc()
     if resolved is None:
         notes: list[dict[str, str]] = []

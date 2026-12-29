@@ -1302,7 +1302,12 @@ def test_init_follows_its_own_advice(project, monkeypatch, capsys, model):
     )
 
     assert code == 0, err
-    assert "Warning" not in err
+    warnings = [line for line in err.splitlines() if "Warning" in line]
+    if model.startswith("gpt-daybreak-"):
+        assert len(warnings) == 1, err
+        assert warnings[0].startswith(f"Warning: openai:{model} is retiring")
+    else:
+        assert not warnings, err
     _plan(monkeypatch, capsys, project / "benchmark.json")
 
 

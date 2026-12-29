@@ -1364,6 +1364,18 @@
     },
     {
       "provider": "openai",
+      "model": "gpt-daybreak-blue-latest",
+      "tier": 3,
+      "reason": "deprecated, no retirement date"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-daybreak-red-latest",
+      "tier": 3,
+      "reason": "deprecated, no retirement date"
+    },
+    {
+      "provider": "openai",
       "model": "gpt-6-astra",
       "tier": 1,
       "reason": "top OpenAI tier, measured 2026-10-29"

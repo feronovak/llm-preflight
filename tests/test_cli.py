@@ -3215,6 +3215,31 @@ def test_audit_source_ci_exits_on_the_verdict(
     assert json.loads(capsys.readouterr().out)["decision"] in {"fail", "inconclusive"}
 
 
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "gpt-daybreak-blue-latest",
+        "gpt-daybreak-red-latest",
+        "openai/gpt-daybreak-red-latest",
+    ],
+)
+def test_audit_source_ci_reports_the_daybreak_latest_aliases(
+    monkeypatch, tmp_path, capsys, reference
+):
+    (tmp_path / "app.py").write_text(f'model = "{reference}"\n')
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["llm-preflight", "--audit-source", str(tmp_path), "--ci", "--json"],
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+    assert exc_info.value.code == 3
+    report = json.loads(capsys.readouterr().out)
+    assert report["decision"] == "inconclusive"
+    assert reference.removeprefix("openai/") in json.dumps(report)
+
+
 def test_audit_source_ci_passes_on_unknown_ids(
     monkeypatch, tmp_path, capsys, retirement_table
 ):

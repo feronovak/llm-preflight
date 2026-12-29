@@ -253,7 +253,8 @@ and output costs $7.50 for the whole request. Twelve-hour cache writes, Fast,
 Batch/Flex and regional processing require their own reviewed overrides.
 The row becomes stale on 2027-01-22; strict pricing then blocks execution.
 OpenAI retirement status remains unknown when its deprecations page does not
-list an ID. Pricing coverage does not establish account access or approval.
+list an ID, except `gpt-daybreak-blue-latest` and `gpt-daybreak-red-latest`,
+which their own model pages call deprecated (`retiring`, no date). Pricing coverage does not establish account access or approval.
 
 The automatic discovery example includes Terra and recommends the Responses
 adapter. Deterministic Chat Completions and Responses fixtures verify text

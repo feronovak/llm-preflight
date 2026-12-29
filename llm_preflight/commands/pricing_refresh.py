@@ -26,7 +26,7 @@ def _with_priced_rows(
 ) -> dict[str, Any]:
     """Put each priced row back where it came from: alias definition or list slot.
 
-    A row whose owner price fields the priced row would lose stays as it was.
+    A row whose owner price fields saving the priced row would lose stays as it was.
     """
     updated = copy.deepcopy(config)
     for index, (raw, row) in enumerate(

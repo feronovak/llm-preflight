@@ -1299,6 +1299,11 @@ _IGNORED_OWNER_ROWS = [
         "base_url": "https://proxy.example.com/v1",
         "pricing_tiers": _BUNDLED_TIERS,
     },
+    {
+        "provider": "openai",
+        "model": "gpt-4.1",
+        "cache_write_input_cost_per_million": 7,
+    },
 ]
 
 
@@ -1310,7 +1315,14 @@ _IGNORED_OWNER_ROWS = [
 @pytest.mark.parametrize(
     "row",
     _IGNORED_OWNER_ROWS,
-    ids=["tiers", "untiered", "input-only", "cached-only", "other-base-url"],
+    ids=[
+        "tiers",
+        "untiered",
+        "input-only",
+        "cached-only",
+        "other-base-url",
+        "write-only",
+    ],
 )
 def test_pricing_refresh_keeps_owner_prices_a_bundled_price_ignores(
     monkeypatch, tmp_path, capsys, row, flags
@@ -1350,7 +1362,9 @@ def test_pricing_refresh_keeps_owner_tiers_behind_an_alias(monkeypatch, tmp_path
     assert saved["models"][1]["pricing_metadata"]["source"] == "official snapshot"
 
 
-def test_kept_owner_tiers_still_warn_and_price_as_before(monkeypatch, tmp_path):
+def test_kept_owner_tiers_still_warn_and_price_as_before(
+    monkeypatch, tmp_path, snapshot_review_day
+):
     config = tmp_path / "benchmark.json"
     config.write_text(json.dumps({"prompt": "ok", "models": _IGNORED_OWNER_ROWS[:2]}))
     before = planning.dry_run_plan(load_config(config))

@@ -3943,6 +3943,8 @@ def _row(model="gpt-5.5", provider="openai", **fields):
         _row(input_cost_per_million=7),
         _row(cached_input_cost_per_million=7),
         _row("qwen4-max", "qwen", cache_write_input_cost_per_million=7),
+        _row(cache_write_input_cost_per_million=7),
+        _row("gemini-4-argon", "gemini", cache_write_input_cost_per_million=7),
         _row(base_url=_PROXY, pricing_tiers=_FAR_OFF_TIERS),
         _row(base_url=_PROXY, input_cost_per_million=7),
         _row("gemini-3.5-flash", "gemini", input_cost_per_million=7),
@@ -3957,6 +3959,8 @@ def _row(model="gpt-5.5", provider="openai", **fields):
         "input-only",
         "cached-only",
         "write-only",
+        "write-only-unlisted",
+        "write-only-gemini",
         "base-url-tiers",
         "base-url-input",
         "redirected",
@@ -3971,7 +3975,6 @@ def test_drops_owner_price(model):
 @pytest.mark.parametrize(
     "model",
     [
-        _row(cache_write_input_cost_per_million=7),
         _row(input_cost_per_million=7, output_cost_per_million=11),
         _row(),
         _row(
@@ -3984,7 +3987,7 @@ def test_drops_owner_price(model):
         ),
         _row("vendor/model", "openrouter", pricing_tiers=[]),
     ],
-    ids=["write-only", "both-rates", "no-price", "snapshot", "catalog", "replaced"],
+    ids=["both-rates", "no-price", "snapshot", "catalog", "replaced"],
 )
 def test_drops_no_owner_price(model):
     catalog = [_row("vendor/model", "openrouter", **_RATES)]

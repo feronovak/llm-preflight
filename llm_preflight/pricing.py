@@ -710,13 +710,18 @@ def _ignored_price_fields(
 def drops_owner_price(model: Mapping[str, Any], priced: Mapping[str, Any]) -> bool:
     """Whether saving `priced` over `model` would lose an owner price field.
 
-    A catalog replacement does not count: it is listed as a price change.
+    Under a package label every owner field is lost, also one `priced` keeps:
+    a later snapshot takes it for its own. A catalog replacement does not
+    count: it is listed as a price change.
     """
-    return (
-        _price_source(model) not in (*_CATALOG_SOURCES, *_SNAPSHOT_SOURCES)
-        and _price_source(priced) not in _CATALOG_SOURCES
-        and bool(_ignored_price_fields(model, priced))
-    )
+    source = _price_source(priced)
+    if _price_source(model) in (*_CATALOG_SOURCES, *_SNAPSHOT_SOURCES):
+        return False
+    if source in _CATALOG_SOURCES:
+        return False
+    if source in _SNAPSHOT_SOURCES:
+        return any(model.get(field) is not None for field in _OWNER_PRICE_FIELDS)
+    return bool(_ignored_price_fields(model, priced))
 
 
 def _entry_key(model: dict[str, Any]) -> tuple[str, str, str]:

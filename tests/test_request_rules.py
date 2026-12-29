@@ -554,3 +554,85 @@ def test_responses_adapter_keeps_its_own_rules(
     )
 
     assert _cli(monkeypatch, path, "--dry-run") in (0, None)
+
+
+_TAKES_IMAGES = {"provider": "openai", "model": "gpt-5.5"}
+
+
+@pytest.mark.parametrize(
+    "route,message",
+    [
+        (
+            {
+                "provider": "openai",
+                "model": "gpt-5.5",
+                "name": "responses",
+                "adapter": "openai_responses",
+            },
+            "the OpenAI Responses adapter does not support input_images",
+        ),
+        (
+            {"provider": "anthropic", "model": "claude-sonnet-5-6"},
+            "the Anthropic adapter does not support input_images",
+        ),
+    ],
+)
+def test_text_only_adapter_is_refused_before_an_earlier_model_is_sent(
+    tmp_path, monkeypatch, capsys, route, message
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "shot.png").write_bytes(_PNG)
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(key, "test-key")
+    path = tmp_path / "bench.json"
+    path.write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "models": [_TAKES_IMAGES, route],
+                "max_requests": 99,
+                "request": {
+                    "input_images": [{"path": "shot.png", "mime_type": "image/png"}]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    sent = []
+
+    def unexpected_transport(*args, **kwargs):
+        sent.append(args)
+        raise OSError("a refused run must not send")
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", unexpected_transport)
+
+    for arguments in (["--dry-run"], []):
+        assert _cli(monkeypatch, path, *arguments) == 2
+        assert message in capsys.readouterr().err
+    assert _cli(monkeypatch, path, "--doctor") == 1
+    assert message in capsys.readouterr().out
+
+    def tool(name, **arguments):
+        return mcp._response(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": name,
+                    "arguments": {"config": path.name, **arguments},
+                },
+            },
+            tmp_path,
+        )["result"]
+
+    report = tool("validate_config")["structuredContent"]
+    assert report["ok"] is False
+    assert message in json.dumps(report["checks"])
+    for result in (
+        tool("dry_run_plan"),
+        tool("run_preflight", confirm_paid_run=True),
+    ):
+        assert result["isError"] is True
+        assert message in json.dumps(result)
+    assert sent == []

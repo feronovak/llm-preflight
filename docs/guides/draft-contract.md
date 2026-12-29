@@ -372,12 +372,12 @@ model rejects. To check such a part, write it into the contract yourself.
 
 The sample reply used as a pass fixture repeats a list item as often as the
 list's `min_length` (`minItems` in a schema file) asks. When those extra items
-would together add more than 100,000 characters, minimums are left out of the
-draft, the largest number first, until the sample fits, also when you give
-`--responses`. So a minimum that adds less than that on its own can be left out
-too. Its rule becomes `partial` and its note names the number, so you can add it
-to the contract by hand; the contract's own pass fixture then needs a reply that
-long.
+would together add more than 100,000 characters, counted as JSON writes them (a
+non-ASCII character can take 6 or more), minimums are left out of the draft, the
+largest number first, until the sample fits, also when you give `--responses`.
+So a minimum that adds less than that on its own can be left out too. Its rule
+becomes `partial` and its note names the number, so you can add it to the
+contract by hand; the contract's own pass fixture then needs a reply that long.
 
 ## Exit status
 

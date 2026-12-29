@@ -93,6 +93,16 @@ does not say what cache writes cost. It is present only when
 cost limit; when only a price is missing the key is absent. An approval receipt
 does not hash it, so receipts recorded before the key existed still match.
 
+The `test_breakdown` row of a config prompt (the top-level `prompt`, the one
+`--prompt` selects, or a custom prompt that `profiles` or `--tests` selects)
+carries `prompt_sha256`, the same value a saved result records as
+`provenance.prompts[].sha256`, and `validation_sha256`, a hash of the validation
+rule that judges its replies, with credential strings masked. A prompt without
+its own rule takes the top-level `validation`; no rule, `null` and `{}` hash
+alike. `prompt_sha256` is absent when the prompt is not a string. Rows of
+built-in tests have neither key. The plan prints neither the text nor the rule.
+An approval receipt hashes both.
+
 Where `profiles` or `--tests` selects a custom prompt that has its own
 `request`, `presets` or `system_prompt`, its `test_breakdown` row carries
 `request_sha256`: a hash of the request options sent with that prompt, after

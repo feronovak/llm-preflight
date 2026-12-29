@@ -5840,3 +5840,30 @@ def test_dry_run_plan_tool_returns_request_sha256_and_no_system_prompt_text(
     assert "SENTINELSYSTEM" not in json.dumps(content)
     assert code == 0
     assert json.loads(output)["test_breakdown"] == content["test_breakdown"]
+
+
+def test_dry_run_plan_carries_prompt_digests_without_their_text(tmp_path):
+    config = {
+        "prompt": "Name the secret fruit.",
+        "validation": {"allowed_values": ["persimmon"]},
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    }
+    (tmp_path / "benchmark.json").write_text(json.dumps(config), encoding="utf-8")
+
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "dry_run_plan",
+                "arguments": {"config": "benchmark.json"},
+            },
+        },
+        tmp_path,
+    )
+
+    (row,) = response["result"]["structuredContent"]["test_breakdown"]
+    assert len(row["prompt_sha256"]) == len(row["validation_sha256"]) == 64
+    text = json.dumps(response)
+    assert "secret fruit" not in text and "persimmon" not in text

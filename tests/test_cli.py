@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -18,6 +19,7 @@ from llm_preflight.commands import common
 from llm_preflight.commands import init as init_command
 from llm_preflight.commands import run as run_command
 from llm_preflight.config import load_config
+from llm_preflight.contracts import value_fingerprint
 from llm_preflight.decision import build_decision
 
 
@@ -1595,6 +1597,8 @@ def test_main_dry_run_prints_resolved_plan_without_running(
             "name": "config prompt",
             "requests_per_model": 5,
             "details": "5 repetitions",
+            "prompt_sha256": hashlib.sha256(b"hello").hexdigest(),
+            "validation_sha256": value_fingerprint({"type": "nonempty"}),
         }
     ]
     assert output["requests"] == 5

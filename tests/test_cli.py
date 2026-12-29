@@ -7294,14 +7294,24 @@ def test_replay_selection_flags_replace_the_saved_tests(
         assert prompts == sent
 
 
-def test_replay_with_an_empty_prompt_flag_repeats_the_saved_tests(
-    tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize(
+    ("flag", "message"),
+    [
+        ("--prompt", "--prompt needs a prompt name"),
+        ("--env", "--env needs an environment name"),
+    ],
+)
+def test_replay_refuses_an_empty_prompt_or_env_flag(
+    tmp_path, monkeypatch, capsys, flag, message
 ):
     bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, {})
 
-    _replay(monkeypatch, result, "--no-save", "--prompt", "")
+    with pytest.raises(SystemExit) as raised:
+        _replay(monkeypatch, result, "--no-save", flag, "")
 
-    assert _sent_prompts(bodies) == _SENT_TESTS
+    assert raised.value.code == 2
+    assert message in capsys.readouterr().err
+    assert bodies == []
 
 
 @pytest.mark.parametrize(
@@ -8036,11 +8046,8 @@ def test_replay_refuses_a_masked_underscore_key(tmp_path, monkeypatch, capsys):
     assert bodies == []
 
 
-@pytest.mark.parametrize("value", ["", ",", " "])
-@pytest.mark.parametrize("flags", [[], ["--dry-run"], ["--replay"], ["--doctor"]])
-def test_empty_tests_value_is_refused_before_any_request(
-    tmp_path, monkeypatch, capsys, flags, value
-):
+def _selection_run(monkeypatch, tmp_path, *, replay=False):
+    """A mock-only run's arguments and output directory, or those of its replay."""
     config = tmp_path / "benchmark.json"
     config.write_text(
         json.dumps(
@@ -8055,7 +8062,7 @@ def test_empty_tests_value_is_refused_before_any_request(
     )
     output = tmp_path / "out"
     run = ["llm-preflight", str(config), "--output-dir", str(output)]
-    if flags == ["--replay"]:
+    if replay:
         monkeypatch.setattr(sys, "argv", run)
         with pytest.raises(SystemExit) as saving:
             cli.main()
@@ -8063,6 +8070,17 @@ def test_empty_tests_value_is_refused_before_any_request(
         assert saving.value.code == 3
         [saved] = output.glob("*.json")
         run = ["llm-preflight", "--replay", str(saved), "--output-dir", str(output)]
+    return run, output
+
+
+@pytest.mark.parametrize("value", ["", ",", " "])
+@pytest.mark.parametrize("flags", [[], ["--dry-run"], ["--replay"], ["--doctor"]])
+def test_empty_tests_value_is_refused_before_any_request(
+    tmp_path, monkeypatch, capsys, flags, value
+):
+    replay = flags == ["--replay"]
+    run, output = _selection_run(monkeypatch, tmp_path, replay=replay)
+    if replay:
         flags = []
     before = sorted(output.glob("*"))
     capsys.readouterr()
@@ -8076,3 +8094,76 @@ def test_empty_tests_value_is_refused_before_any_request(
     assert "--tests needs at least one test name" in captured.err
     assert captured.out == ""
     assert sorted(output.glob("*")) == before
+
+
+_EMPTY_NAME_REFUSALS = [
+    ("--prompt", "--prompt needs a prompt name"),
+    ("--env", "--env needs an environment name"),
+]
+
+
+@pytest.mark.parametrize(("flag", "message"), _EMPTY_NAME_REFUSALS)
+@pytest.mark.parametrize(
+    "flags",
+    [
+        [],
+        ["--dry-run"],
+        ["--replay"],
+        ["--replay", "--dry-run"],
+        ["--doctor"],
+        ["--pricing-check"],
+        ["--catalog"],
+        ["--contract-check"],
+        ["--audit-source", "."],
+        ["--diff", "a.json", "b.json"],
+        ["--change-plan"],
+        ["--quick", "Reply ok."],
+    ],
+    ids=lambda flags: "".join(flags[:2]) or "run",
+)
+def test_empty_prompt_or_env_value_is_refused_before_any_request(
+    tmp_path, monkeypatch, capsys, flags, flag, message
+):
+    replay = flags[:1] == ["--replay"]
+    run, output = _selection_run(monkeypatch, tmp_path, replay=replay)
+    if replay:
+        flags = flags[1:]
+    before = sorted(output.glob("*"))
+    capsys.readouterr()
+
+    monkeypatch.setattr(sys, "argv", [*run, *flags, flag, ""])
+    with pytest.raises(SystemExit) as raised:
+        cli.main()
+
+    assert raised.value.code == 2
+    captured = capsys.readouterr()
+    assert message in captured.err
+    assert captured.out == ""
+    assert sorted(output.glob("*")) == before
+
+
+@pytest.mark.parametrize(("flag", "message"), _EMPTY_NAME_REFUSALS)
+def test_empty_prompt_or_env_value_is_refused_before_the_config_is_read(
+    tmp_path, monkeypatch, capsys, flag, message
+):
+    missing = str(tmp_path / "missing.json")
+
+    code, captured = _run_main(monkeypatch, capsys, missing, flag, "")
+
+    assert code == 2
+    assert message in captured.err
+
+
+@pytest.mark.parametrize(
+    ("flags", "message"),
+    [
+        (["--prompt", "", "--tests", "ask"], "--prompt needs a prompt name"),
+        (["--prompt", "", "--migration-check"], "--prompt needs a prompt name"),
+    ],
+    ids=["tests", "migration-check"],
+)
+def test_an_empty_name_is_named_before_a_conflict(monkeypatch, capsys, flags, message):
+    code, captured = _run_main(monkeypatch, capsys, *flags)
+
+    assert code == 2
+    assert message in captured.err

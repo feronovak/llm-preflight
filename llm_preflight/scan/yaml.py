@@ -630,7 +630,10 @@ def _lone_word(
     if not listing or indent <= column or busy or scalar_or_block or state.env:
         return False
     key, _, item_indent = listing
-    if item_indent is None and names_model(key):  # as `_mapping_entry_hits` notes
+    # Under a key like a credential's, only the read without a key takes an alias.
+    if not names_model(key):
+        return False
+    if item_indent is None:  # as `_mapping_entry_hits` notes
         state.child = indent if state.child is None else state.child
     at = offset + indent
     state.hits.extend(_yaml_value(doc.text, at, value, key, column))

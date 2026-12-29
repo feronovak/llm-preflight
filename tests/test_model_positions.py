@@ -5131,3 +5131,23 @@ def test_a_known_id_or_list_below_a_lone_marker_is_read_once(
     assert _ids(tmp_path, "c.yaml", text) == [*expected, "gpt-5"]
     assert len(found["references"]) == len(expected) + 1
     assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize("key", ["first_pass_model", "MODEL_API_KEY"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "claude-sonnet-4-latest",
+        "claude-sonnet-4-0",
+        "claude-3-5-sonnet-latest",
+        "claude-3-opus-latest",
+        "gpt-9-tune",
+    ],
+)
+@pytest.mark.parametrize("form", ["{}", "[{}]"], ids=["plain", "list"])
+def test_an_alias_below_a_marker_under_a_credential_like_key_is_reported(
+    tmp_path, key, value, form
+):
+    text = f"{key}:\n  -\n    {form.format(value)}\n"
+
+    assert _ids(tmp_path, "c.yaml", text) == [value]

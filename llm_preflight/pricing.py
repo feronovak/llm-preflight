@@ -1219,10 +1219,8 @@ def _is_owner_price(model: Mapping[str, Any]) -> bool:
     source = _price_source(model)
     if source == "user override":
         return True
-    return _has_explicit_rates(model) and source not in (
-        *_CATALOG_SOURCES,
-        *_SNAPSHOT_SOURCES,
-    )
+    priced = _has_explicit_rates(model) or _has_usable_pricing(model)
+    return priced and source not in (*_CATALOG_SOURCES, *_SNAPSHOT_SOURCES)
 
 
 def _refresh_from_catalog(

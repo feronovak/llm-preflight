@@ -380,6 +380,11 @@ class _State:
     listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
     dashes: tuple[int, ...] = ()  # columns of the lists open under it, outer first
     child: int | None = None  # indent of the entries of a mapping under it
+    mapped: bool = False  # it holds a mapping, so a list in it is another key's
+    # The lists, with their dashes, that a model key inside an item set aside.
+    outer: list[tuple[tuple[str, int, int | None], tuple[int, ...]]] = field(
+        default_factory=list
+    )
     awaiting: bool = False  # the value of the listing key may be on the next line
     depth: int = 0  # flow collections still open from earlier lines
     quote: str = ""  # of a string that is still open
@@ -678,6 +683,11 @@ def _read_line(doc: _Document, state: _State) -> None:
     if state.listing:
         state.in_list = _in_open_list(state, item, alone == "-", due)
         _listed_hits(doc, state, item, alone, next_line)
+        while state.outer and not state.listing:  # the line may go on with it
+            state.listing, state.dashes = state.outer.pop()
+            state.mapped = False
+            state.in_list = _in_open_list(state, item, alone == "-", due)
+            _listed_hits(doc, state, item, alone, next_line=False)
     if ":" in read:  # a key
         _keyed_hits(doc, state, read)
     if ":" in also:
@@ -881,7 +891,10 @@ def _listed_hits(
         state.hits.extend(found)
     elif not state.closes and indent <= key_indent:
         state.listing = None
-    elif not item and item_indent is None and names_model(key):
+    elif not item and item_indent is None:
+        state.mapped = state.mapped or not (lone_dash or state.dashes)
+        if not names_model(key):
+            return
         state.child = indent if state.child is None else state.child
         if indent == state.child and (entry := _YAML_ENTRY.fullmatch(code)):
             state.hits.extend(_entry_hits(doc.text, offset, entry))
@@ -942,6 +955,11 @@ def _key_hits(
         return
     model_key = is_model_key(key)
     if model_key and start == len(read):
+        # Only a list right below its key: one below another key is not its own.
+        dashes = state.dashes
+        if state.listing and not state.mapped and dashes and dashes[-1] < column:
+            state.outer.append(((*state.listing[:2], dashes[0]), dashes))
+        state.mapped = False
         state.listing, state.child, state.awaiting = (key, column, None), None, True
         state.dashes = ()
         return

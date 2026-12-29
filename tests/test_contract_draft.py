@@ -6600,6 +6600,41 @@ def _long_quoted_item(size):
     return _used_by_many(size, "Inner", f'a: list["dict[{_names(size)}]"]')
 
 
+_FIELD = "from pydantic import Field\n"
+
+
+def _lists(item, depth=90):
+    return "list[" * depth + item + "]" * depth
+
+
+def _long_alias(size, char="x"):
+    line = f'a: str = Field(alias="{char * (size // 2)}")'
+    return _FIELD + _used_by_many(size, "Inner", line)
+
+
+def _long_name(size):
+    return _used_by_many(size, "Inner", f"{'x' * (size // 2)}: str")
+
+
+def _long_parent_name(size):
+    inner = _class("Inner", *_lines(size // 2, "f{0}: str"))
+    return _HEAD + inner + _class("M", f"{'x' * (size // 2)}: Inner")
+
+
+def _many_options(size):
+    options = ", ".join(_lines(size // 2, "o{0}=1"))
+    return _FIELD + _used_by_many(size, "Inner", f"a: str = Field({options})")
+
+
+def _listed_model(size):
+    return _used_by_many(size, "Inner", f"a: {_lists('str')}")
+
+
+def _many_minimums(size):
+    lines = _lines(size, "g{0}: list[str] = Field(min_length=1000)")
+    return _HEAD + _FIELD + _class("M", *lines)
+
+
 def _takes_linear_time(tmp_path, assert_linear_time, build, target=None):
     """Under 3x per doubling up to 40 KB, and under 1 s of CPU at 40 KB."""
 
@@ -6666,6 +6701,12 @@ def test_a_long_assignment_chain_takes_linear_time(tmp_path, assert_linear_time)
         _large_default,
         _long_quoted_annotation,
         _long_quoted_item,
+        _long_alias,
+        _long_name,
+        _long_parent_name,
+        _many_options,
+        _listed_model,
+        _many_minimums,
     ],
     ids=[
         "reused",
@@ -6677,6 +6718,12 @@ def test_a_long_assignment_chain_takes_linear_time(tmp_path, assert_linear_time)
         "large-default",
         "long-quoted",
         "long-quoted-item",
+        "long-alias",
+        "long-name",
+        "long-parent-name",
+        "many-options",
+        "nested-lists",
+        "many-minimums",
     ],
 )
 def test_reused_nested_models_take_linear_time(tmp_path, assert_linear_time, build):
@@ -6749,7 +6796,7 @@ def test_models_nested_past_the_limit_are_left_out_and_named(tmp_path, count):
     ]
 
 
-def _past_the_cap(tmp_path):
+def _past_the_cap(tmp_path, *more):
     values = _class("Big", *(f"V{i} = {i}" for i in range(10_001)), base="Enum")
     model = _class(
         "M",
@@ -6757,6 +6804,7 @@ def _past_the_cap(tmp_path):
         "first: Big",
         "inner: Inner",
         "after: str",
+        *more,
     )
     (tmp_path / "app.py").write_text(
         "from enum import Enum\nfrom pydantic import BaseModel, ConfigDict\n"
@@ -6779,6 +6827,271 @@ def test_plain_fields_after_the_cap_are_still_drafted(tmp_path):
 
     assert _schema(report)["properties"]["after"] == {"type": "string"}
     assert "after" in _schema(report)["required"]
+
+
+def _nested_functions(size):
+    """90 functions, each with a call site, around a body that grows with `size`."""
+    functions = "".join(
+        f"{' ' * depth}def f{depth}(client):\n"
+        f"{' ' * (depth + 1)}client.create(response_format=M)\n"
+        for depth in range(90)
+    )
+    body = f"{' ' * 90}x = [{'a,' * (size // 2)}]\n"
+    return _HEAD + _class("M", "name: str") + functions + body
+
+
+def test_functions_nested_90_deep_take_linear_time(tmp_path, assert_linear_time):
+    _takes_linear_time(tmp_path, assert_linear_time, _nested_functions)
+
+
+def _saved_draft_passes(tmp_path, report):
+    path = tmp_path / "draft.json"
+    contract_draft.write_config(report, path, replace=False)
+    return check_contract(load_config(path))["ok"]
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        _long_alias,
+        _long_name,
+        _long_parent_name,
+        lambda size: _long_alias(size // 2, "\u00e9"),
+        _many_options,
+        _listed_model,
+    ],
+    ids=["alias", "name", "parent-name", "non-ascii-alias", "options", "lists"],
+)
+def test_long_text_gives_a_bounded_draft(tmp_path, build):
+    (tmp_path / "app.py").write_text(build(40_000), encoding="utf-8")
+
+    report = build_report(tmp_path, "app.py:M")
+
+    assert len(json.dumps(report)) < 5_000_000
+    assert _saved_draft_passes(tmp_path, report) is True
+
+
+def test_ninety_nested_lists_in_many_models_give_a_note(tmp_path):
+    models = [_class(f"M{i}", f"child: {_lists(f'M{i - 1}')}") for i in range(1, 32)]
+    (tmp_path / "app.py").write_text(_HEAD + _class("M0", "a: str") + "".join(models))
+
+    report = build_report(tmp_path, f"app.py:M{31}")
+
+    assert report["ok"] is True
+    assert "it is inside more than 32 lists or annotations, so it is left out" in [
+        i["reason"] for i in report["not_inferred"]
+    ]
+
+
+def test_a_field_with_a_long_path_past_the_cap_is_left_out_and_named(tmp_path):
+    name = "x" * 80
+    report = _past_the_cap(tmp_path, f"{name}: str")
+
+    assert name not in _schema(report)["properties"]
+    assert "additionalProperties" not in _schema(report)
+    assert (name, contract_draft._TOO_LONG) in [
+        (i["construct"], i["reason"]) for i in report["not_inferred"]
+    ]
+
+
+_HUGE = "Field(min_length=1000000)"
+_HUGE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "a": {"type": "array", "minItems": 1_000_000, "items": {"type": "string"}}
+    },
+    "required": ["a"],
+}
+
+
+def _listed_app(tmp_path, *lines):
+    head = (
+        "from typing import Annotated\n"
+        "from pydantic import BaseModel, Field, field_validator\n"
+    )
+    (tmp_path / "app.py").write_text(head + _class("M", *lines))
+    return build_report(tmp_path, "app.py:M")
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        f"list[str] = {_HUGE}",
+        (
+            "Annotated[list[Annotated[list[str], Field(min_length=1000)]], "
+            "Field(min_length=1000)]"
+        ),
+        f"list[Annotated[list[str], {_HUGE}]]",
+        None,
+    ],
+    ids=["model", "nested-lists", "list-in-list", "schema-file"],
+)
+def test_a_huge_min_length_is_left_out_and_named(tmp_path, annotation):
+    if annotation:
+        report = _listed_app(tmp_path, f"a: {annotation}")
+    else:
+        (tmp_path / "schema.json").write_text(json.dumps(_HUGE_SCHEMA))
+        report = build_report(tmp_path, "schema.json")
+
+    assert len(json.dumps(report)) < 5_000_000
+    (rule,) = [r for r in report["rules"] if "is not enforced" in r["note"]]
+    assert rule["status"] == "partial"
+    assert "at least 1000" in rule["note"]
+    assert _saved_draft_passes(tmp_path, report) is True
+
+
+def test_a_small_min_length_next_to_a_huge_one_is_kept(tmp_path):
+    report = _listed_app(
+        tmp_path, "a: list[str] = Field(min_length=3)", f"b: list[str] = {_HUGE}"
+    )
+
+    properties = _schema(report)["properties"]
+    assert properties["a"]["minItems"] == 3
+    assert "minItems" not in properties["b"]
+
+
+def test_only_as_many_large_minimums_as_needed_are_left_out(tmp_path):
+    fields = ["identifier", "description", "category", "explanation", "recommendation"]
+    source = _HEAD + _FIELD + _class("Item", *(f"{name}: str" for name in fields))
+    source += _class(
+        "M",
+        "rows: list[Item] = Field(min_length=1000)",
+        "tags: list[str] = Field(min_length=101)",
+    )
+    (tmp_path / "app.py").write_text(source)
+
+    report = build_report(tmp_path, "app.py:M")
+
+    properties = _schema(report)["properties"]
+    assert "minItems" not in properties["rows"]
+    assert properties["tags"]["minItems"] == 101
+    assert _saved_draft_passes(tmp_path, report) is True
+
+
+def test_one_of_two_equal_large_minimums_is_kept(tmp_path):
+    line = "list[str] = Field(min_length=6000)"
+    report = _listed_app(tmp_path, f"a: {line}", f"b: {line}")
+
+    properties = _schema(report)["properties"].values()
+    assert sorted(p.get("minItems", 0) for p in properties) == [0, 6000]
+    assert _saved_draft_passes(tmp_path, report) is True
+
+
+@pytest.mark.parametrize("item", ["'Inner'", "Inner | None"])
+def test_a_type_inside_too_many_lists_is_named_as_written(tmp_path, item):
+    model = _class("M", f"a: {_lists(item, 33)}")
+    (tmp_path / "app.py").write_text(_HEAD + _class("Inner", "a: str") + model)
+
+    report = build_report(tmp_path, "app.py:M")
+
+    assert [i["construct"] for i in report["not_inferred"]] == [item]
+
+
+def test_a_deep_union_under_many_nested_lists_gives_a_note(tmp_path):
+    models = [_class(f"M{i}", f"child: list[M{i - 1}]") for i in range(2, 32)]
+    deep = _class("M1", f"child: list[M0] | {_lists('str', 150)}")
+    last = _class("M0", "a: str")
+    (tmp_path / "app.py").write_text(_HEAD + last + deep + "".join(models))
+    (tmp_path / "wrapped.py").write_text(
+        _HEAD
+        + _class("M0", f"a: list[list[{_lists('str', 150)} | None]]")
+        + "".join(_class(f"M{i}", f"child: list[M{i - 1}]") for i in range(1, 31))
+    )
+
+    for target in ("app.py:M31", "wrapped.py:M30"):
+        assert build_report(tmp_path, target)["ok"] is True
+
+
+def test_a_huge_min_length_next_to_a_field_a_validator_opens(tmp_path):
+    report = _listed_app(
+        tmp_path,
+        "a: str",
+        f"b: list[str] = {_HUGE}",
+        '@field_validator("a", mode="before")',
+        "def check(cls, value):",
+        "    return value",
+    )
+
+    assert "minItems" not in _schema(report)["properties"]["b"]
+    assert _saved_draft_passes(tmp_path, report) is True
+
+
+def test_a_sample_under_the_limit_keeps_min_length(tmp_path):
+    report = _listed_app(tmp_path, "a: list[str] = Field(min_length=1000)")
+
+    assert _schema(report)["properties"]["a"]["minItems"] == 1000
+
+
+def _required_only_schema(tmp_path, key, count):
+    """A schema file whose items require a key that has no property."""
+    items = {"type": "object", "required": [key]}
+    schema = {"type": "array", "minItems": count, "items": items}
+    (tmp_path / "schema.json").write_text(json.dumps(schema))
+    return build_report(tmp_path, "schema.json")
+
+
+def _required_only_model(tmp_path, key, count):
+    """A model whose validator opens every field, so only the keys are required."""
+    fields = [f"{key}{i}: str" for i in range(5)]
+    validator = [
+        '@field_validator("*", mode="before")',
+        "def check(cls, value):",
+        "    return value",
+    ]
+    source = "from pydantic import BaseModel, Field, field_validator\n"
+    source += _class("Item", *fields, *validator)
+    source += _class("M", f"rows: list[Item] = Field(min_length={count})")
+    (tmp_path / "app.py").write_text(source, encoding="utf-8")
+    return build_report(tmp_path, "app.py:M")
+
+
+@pytest.mark.parametrize(
+    "build, key, count",
+    [
+        (_required_only_schema, "k" * 20, 90_000),
+        (_required_only_model, "explanation", 50_000),
+        (_required_only_schema, "é" * 20, 2_000),
+    ],
+    ids=["schema-file", "opened-fields", "escaped-key"],
+)
+def test_required_keys_without_a_property_count_in_the_sample(
+    tmp_path, build, key, count
+):
+    report = build(tmp_path, key, count)
+
+    assert len(json.dumps(report)) < 1_000_000
+    (rule,) = [r for r in report["rules"] if "is not enforced: a sample" in r["note"]]
+    assert rule["status"] == "partial"
+    assert f"at least {count} items" in rule["note"]
+    assert _saved_draft_passes(tmp_path, report) is True
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "string"},
+        {"type": "boolean"},
+        {"type": "integer", "minimum": 10**20},
+        {"type": "number", "maximum": -1.5},
+        {"type": "string", "enum": ['é"\n']},
+        {"type": "array", "enum": [["é", 1]]},
+        {"type": "object", "enum": [{"é": [1, 2]}]},
+        {"type": "array"},
+        {"type": "array", "minItems": 3},
+        {"type": "array", "items": {"type": "object"}, "minItems": 3},
+        {"type": "array", "items": {"type": "array", "maxItems": 0}},
+        {"type": "object"},
+        {
+            "type": "object",
+            "properties": {"é": {"type": "string"}, "b": {"type": "integer"}},
+            "required": ["é", "no property", "ü"],
+        },
+    ],
+)
+def test_the_sample_size_is_the_length_of_the_sample_as_json_escapes_it(schema):
+    written = json.dumps(contract_draft._synth(schema), separators=(",", ":"))
+
+    assert contract_draft._sample_size(schema, frozenset()) == len(written)
 
 
 def test_a_reused_model_lists_its_validator_and_base_notes_at_each_use(tmp_path):

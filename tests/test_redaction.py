@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -549,7 +550,14 @@ def test_long_run_after_x_api_key_is_masked_in_linear_time(run):
         'x-api-key: "bearer',
         'x-api-key: "ab x-api-key',
     ):
-        redact_secrets(prefix + long_run + "z")
+        text = prefix + long_run + "z"
+        started = time.perf_counter()
+        printed = redact_secrets(text)
+        # Linear work takes about a second here; quadratic work takes minutes.
+        assert time.perf_counter() - started < 20
+        if prefix == 'x-api-key: "':
+            # A second quote right behind the first closes an empty value.
+            assert printed == (text if run == '"' else prefix + "[REDACTED]")
 
 
 @pytest.mark.parametrize(

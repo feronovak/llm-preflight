@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Callable
@@ -233,13 +234,35 @@ def _is_sensitive_key(key: str) -> bool:
     )
 
 
-def _redact_text(value: str) -> str:
+def _redact_text(
+    value: str,
+    patterns: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = (
+        _SECRET_TEXT_PATTERNS
+    ),
+) -> str:
     redacted = value
     for credential in sorted(_REGISTERED_CREDENTIALS, key=len, reverse=True):
         redacted = redacted.replace(credential, REDACTED)
-    for pattern, replacement in _SECRET_TEXT_PATTERNS:
+    for pattern, replacement in patterns:
         redacted = pattern.sub(replacement, redacted)
     return redacted
+
+
+def redact_as_json_writes(text: str) -> str:
+    """`text` with what only its JSON form shows to be a key masked too.
+
+    JSON writes `é` as `\\u00e9`, which ends a word where `é` does not. The
+    quoted `x-api-key` pattern is left to the plain text: escaped newlines
+    would carry it past the end of its line.
+    """
+    written = json.dumps(text)[1:-1]
+    masked = _redact_text(written, _SECRET_TEXT_PATTERNS[:-1])
+    if masked == written:
+        return text
+    try:
+        return str(json.loads(f'"{masked}"'))
+    except ValueError:
+        return REDACTED
 
 
 def _redact_headers(value: Any) -> Any:

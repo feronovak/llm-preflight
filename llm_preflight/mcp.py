@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from . import __version__, clock, constants, mcp_schema
-from .redaction import FILE_CREDENTIALS, redact_secrets
+from .redaction import FILE_CREDENTIALS, redact_as_json_writes, redact_secrets
 
 # Each function imports the rest itself, so that code loads when a tool is
 # called and `tools/list` stays quick.
@@ -451,20 +451,25 @@ def _gate_selection(arguments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _redact_text_only(value: Any) -> Any:
+class _MaskedJson(str):
+    """JSON serialized from a masked value. A text pattern run over it could
+    take a closing quote or the rest of the document for a value."""
+
+
+def _redact_text_only(value: Any, mask: Callable[[str], Any] = redact_secrets) -> Any:
     """Redact string values and names, never a name's value: a schema property
     called `password` is a name, not a credential. `main()` uses it as the final
     pass over every response."""
     if isinstance(value, dict):
         return {
-            redact_secrets(key) if isinstance(key, str) else key: _redact_text_only(
-                item
-            )
+            mask(key) if isinstance(key, str) else key: _redact_text_only(item, mask)
             for key, item in value.items()
         }
     if isinstance(value, list):
-        return [_redact_text_only(item) for item in value]
-    return redact_secrets(value) if isinstance(value, str) else value
+        return [_redact_text_only(item, mask) for item in value]
+    if isinstance(value, _MaskedJson) or not isinstance(value, str):
+        return value
+    return mask(value)
 
 
 def _first_difference(before: Any, after: Any, path: str = "config") -> str | None:
@@ -580,6 +585,9 @@ def _tool_result(
     redact_keys: bool = True,
 ) -> dict[str, Any]:
     safe = redact_secrets(value) if redact_keys else value
+    if standard:
+        # This client also reads `safe` as JSON text, which is not masked again.
+        safe = _redact_text_only(_redact_text_only(safe), redact_as_json_writes)
     # A 2026-07-28 client reads the JSON from `structuredContent`, so its text is
     # one line: the error, the CLI's first line or else `brief`. An older client
     # also gets the serialized JSON as text.
@@ -588,7 +596,8 @@ def _tool_result(
         line = safe["error"] if error else summary or brief
     content = [{"type": "text", "text": redact_secrets(line)}] if line else []
     if standard:
-        content.append({"type": "text", "text": json.dumps(safe, sort_keys=True)})
+        text = _MaskedJson(json.dumps(safe, sort_keys=True))
+        content.append({"type": "text", "text": text})
     result: dict[str, Any] = {
         "content": content,
         "structuredContent": safe,

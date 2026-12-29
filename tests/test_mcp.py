@@ -5904,3 +5904,109 @@ def test_dry_run_plan_carries_prompt_digests_without_their_text(tmp_path):
     assert len(row["prompt_sha256"]) == len(row["validation_sha256"]) == 64
     text = json.dumps(response)
     assert "secret fruit" not in text and "persimmon" not in text
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"prompt": "Explain the error: 'x-api-key: ' is missing."},
+        {"prompt": 'Fix this log line: x-api-key: "abc'},
+        {"prompt": "The header line ends with x-api-key: "},
+        {"prompt": "hi", "validation": {"contains": "x-api-key:"}},
+    ],
+)
+def test_serialized_json_text_is_not_masked_again(
+    settings, tmp_path, monkeypatch, capsys
+):
+    _migrate_rows(monkeypatch)
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "name": "bench",
+                "models": [{"provider": "openai", "model": "old"}],
+                **settings,
+            }
+        )
+    )
+
+    result = _stdio_call(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        {"name": "migrate_plan", "arguments": {"config": "benchmark.json"}},
+    )[0]["result"]
+
+    assert result["isError"] is False
+    assert json.loads(result["content"][-1]["text"]) == result["structuredContent"]
+
+
+def test_serialized_json_text_holds_no_secret(tmp_path, monkeypatch, capsys):
+    _migrate_rows(monkeypatch)
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "name": "bench",
+                "prompt": 'x-api-key: "synthetic-value" and Bearer abcdefghij0123456789',
+                "_api_key": "synthetic-value",  # pragma: allowlist secret
+                "models": [{"provider": "openai", "model": "old"}],
+            }
+        )
+    )
+
+    result = _stdio_call(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        {"name": "migrate_plan", "arguments": {"config": "benchmark.json"}},
+    )[0]["result"]
+
+    text = result["content"][-1]["text"]
+    assert "synthetic-value" not in text
+    assert "abcdefghij0123456789" not in text
+    assert json.loads(text) == result["structuredContent"]
+
+
+def test_resource_text_is_sent_whole(tmp_path, monkeypatch, capsys):
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "resources/read",
+        "params": {"uri": mcp.SAFE_WORKFLOW_URI},
+    }
+
+    reply = _serve(monkeypatch, capsys, tmp_path, [json.dumps(request)])[0]
+
+    assert reply["result"]["contents"][0]["text"] == mcp.SAFE_WORKFLOW
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "Key sk-synthetickeyです was rejected",
+        "Sent Bearer abcdefghij0123456789 and sk-synthetickeyé\nnext line",
+    ],
+)
+def test_serialized_json_text_masks_a_key_that_only_its_escapes_delimit(
+    prompt, tmp_path, monkeypatch, capsys
+):
+    _migrate_rows(monkeypatch)
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "name": "bench",
+                "prompt": prompt,
+                "models": [{"provider": "openai", "model": "old"}],
+            }
+        )
+    )
+
+    result = _stdio_call(
+        monkeypatch,
+        capsys,
+        tmp_path,
+        {"name": "migrate_plan", "arguments": {"config": "benchmark.json"}},
+    )[0]["result"]
+
+    text = result["content"][-1]["text"]
+    assert "synthetickey" not in text
+    assert json.loads(text) == result["structuredContent"]

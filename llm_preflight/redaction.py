@@ -125,9 +125,9 @@ def mask_base_urls(value: Any) -> Any:
 
 
 def _is_sensitive_key(key: str) -> bool:
-    # Leading underscores and trailing `_` / `-` are sent as part of the name;
-    # they hide no credential.
-    name = key.casefold().lstrip("_")
+    # Leading and trailing `_` / `-` are sent as part of the name; they hide no
+    # credential.
+    name = key.casefold().lstrip("_-")
     # Tested before the trailing ones are cut: `token_env_` is no `_env` name.
     if name.replace("-", "_").endswith("_env"):
         return False

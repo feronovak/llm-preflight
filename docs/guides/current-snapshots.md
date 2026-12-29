@@ -348,9 +348,11 @@ rate. The September comparison remains historical evidence.
 Gemini 3.6 Flash and later ignore `temperature` and `topP` values that are in
 range, so the default `temperature: 0` does not make their replies repeatable;
 see Google's
-[deprecations page](https://aistudio.google.com/docs/deprecations). The tool
-sends these values unchanged to 3.6 and 3.8 Flash, so an out-of-range value
-gets Google's own HTTP 400.
+[deprecations page](https://aistudio.google.com/docs/deprecations) for 3.6 Flash
+and its
+[Gemini 3.6 notes](https://aistudio.google.com/docs/whats-new-gemini-3.6#api-changes-and-parameter-updates)
+for later models. The tool sends these values unchanged to 3.6 and 3.8 Flash,
+so an out-of-range value gets Google's own HTTP 400.
 
 Argon shares a 1,048,576-token window across input, thinking and output.
 The native GenerateContent adapter supports synchronous requests capped at

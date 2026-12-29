@@ -13,6 +13,7 @@ from .. import catalog as model_catalog
 from .. import clock
 from ..config import apply_model_aliases, check_config, load_config, load_json
 from ..pricing import (
+    drops_owner_price,
     pricing_coverage_report,
     pricing_freshness_report,
     resolve_pricing,
@@ -23,11 +24,17 @@ from . import common
 def _with_priced_rows(
     config: dict[str, Any], priced: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """Put each priced row back where it came from: alias definition or list slot."""
+    """Put each priced row back where it came from: alias definition or list slot.
+
+    A row whose owner price fields saving the priced row would lose stays as it was.
+    """
     updated = copy.deepcopy(config)
     for index, (raw, row) in enumerate(
         zip(config.get("models", []), priced, strict=True)
     ):
+        original = config["aliases"][raw] if isinstance(raw, str) else raw
+        if drops_owner_price(original, row):
+            continue
         if isinstance(raw, str):
             updated["aliases"][raw] = row
         else:

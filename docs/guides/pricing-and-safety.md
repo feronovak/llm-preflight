@@ -239,12 +239,15 @@ from the catalog. `pricing-refresh --write` removes a price that a catalog saved
 earlier when the catalog now lists the model without one; your own prices stay.
 
 `pricing-refresh` treats a price as yours when its `pricing_metadata.source` is
-`user override`, or when the model has both `input_cost_per_million` and
-`output_cost_per_million` and the source is neither a catalog label (`live
+`user override`. It also does when the source is neither a catalog label (`live
 catalog`, `openrouter routed`) nor a package label (`official snapshot`, `models
-overlay`), or there is no source. It keeps your price with its cache rates and
-`pricing_tiers`. To return to catalog prices, remove your prices and their
-`pricing_metadata`, then run `pricing-refresh CONFIG --write`.
+overlay`), or there is no source, and the model has both `input_cost_per_million`
+and `output_cost_per_million`, or, for a model without a bundled price,
+`pricing_tiers` that give every input size an input and an output price. It keeps
+your price with its cache rates and `pricing_tiers`. Tiers that leave some input
+size unpriced, on a row without both rates of its own, are replaced by the catalog
+price. To return to catalog prices, remove your prices, `pricing_tiers` included,
+and their `pricing_metadata`, then run `pricing-refresh CONFIG --write`.
 
 Some OpenRouter models charge more above a prompt size (`pricing.overrides` in the
 listing). Those prices become `pricing_tiers`, so the maximum, the estimate and

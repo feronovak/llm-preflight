@@ -13,7 +13,7 @@ import math
 import os
 import re
 import shlex
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -852,7 +852,8 @@ def _annotated(inner: list[ast.expr], ctx: _Context, where: _Where) -> _Mapped:
 def _wrapped(node: ast.expr, ctx: _Context, where: _Where) -> _Mapped:
     """The type inside a list or `Annotated`, unless too many are around it."""
     if ctx.wrapped >= MAX_NESTED:
-        return _unmapped(ctx, where.file, node, base_name(node), _TOO_WRAPPED)
+        name = base_name(node) or ast.unparse(node)
+        return _unmapped(ctx, where.file, node, name, _TOO_WRAPPED)
     ctx.wrapped += 1
     try:
         return _map(node, ctx, where)
@@ -1514,42 +1515,58 @@ def _note_validators(cls: Class, ctx: _Context) -> set[str]:
 # --- fixtures -------------------------------------------------------------
 
 
-def _item_count(schema: dict[str, Any], short: bool = False) -> int:
-    """How many items a sample list gets; a `short` one ignores `minItems`."""
+def _item_count(schema: dict[str, Any], dropped: frozenset[int]) -> int:
+    """How many items a sample list gets; `dropped` lists ignore `minItems`."""
     fewest = 1 if "items" in schema else 0
-    count = fewest if short else max(schema.get("minItems", 0), fewest)
+    least = 0 if id(schema) in dropped else schema.get("minItems", 0)
+    count = max(least, fewest)
     return int(min(count, schema.get("maxItems", count)))
 
 
-def _sample_size(schema: dict[str, Any], short: bool = False) -> int:
+def _sample_size(schema: dict[str, Any], dropped: frozenset[int]) -> int:
     """About how many characters `_synth` gives, without writing them."""
     if "enum" not in schema and schema["type"] == "array":
-        item = _sample_size(schema["items"], short) if "items" in schema else 9
-        return _item_count(schema, short) * (item + 1)
+        item = _sample_size(schema["items"], dropped) if "items" in schema else 9
+        return _item_count(schema, dropped) * (item + 1)
     if "enum" not in schema and schema["type"] == "object":
         children = schema.get("properties", {}).items()
-        return sum(len(key) + 4 + _sample_size(child, short) for key, child in children)
+        return sum(
+            len(key) + 4 + _sample_size(child, dropped) for key, child in children
+        )
     return len(_text(_synth(schema)))
 
 
+def _minimums(rules: list[dict[str, Any]]) -> list[tuple[dict[str, Any], Any]]:
+    """Each list with a `minItems` and its rule, the largest minimum first."""
+    found: dict[int, tuple[dict[str, Any], Any]] = {}
+    for rule in rules:
+        # A rule holds the very schema that is drafted; a list in a list has none.
+        inner = rule["value"].get("schema") or {}
+        while inner.get("type") == "array":
+            if "minItems" in inner:
+                found.setdefault(id(inner), (inner, rule))
+            inner = inner.get("items", {})
+    return sorted(found.values(), key=lambda item: -item[0]["minItems"])
+
+
 def _drop_long_lists(schema: dict[str, Any], rules: list[dict[str, Any]]) -> None:
-    """Leave out the largest `minItems` until a sample reply is short enough.
+    """Leave out as few `minItems`, largest first, as keeps a sample reply short.
 
     The sample must pass the drafted schema, so it cannot just be cut.
     """
-    fewest = _sample_size(schema, short=True)
-    least = MAX_SAMPLE
-    while _sample_size(schema) - fewest > MAX_SAMPLE:
-        for rule in rules:
-            # A rule holds the very schema that is drafted; a list in a list has none.
-            inner = rule["value"].get("schema") or {}
-            while inner.get("type") == "array":
-                if inner.get("minItems", 0) > least:
-                    note = f"at least {inner.pop('minItems')} items is not enforced: {_LONG_SAMPLE}"
-                    rule["note"] = "; ".join(filter(None, (rule["note"], note)))
-                    rule["status"] = "partial"
-                inner = inner.get("items", {})
-        least //= 10
+    lists = _minimums(rules)
+    ids = [id(inner) for inner, _ in lists]
+    limit = _sample_size(schema, frozenset(ids)) + MAX_SAMPLE
+    # Searched by halves: sizing the sample once per list would be quadratic.
+    count = bisect_left(
+        range(len(ids)),
+        True,
+        key=lambda n: _sample_size(schema, frozenset(ids[:n])) <= limit,
+    )
+    for inner, rule in lists[:count]:
+        note = f"at least {inner.pop('minItems')} items is not enforced: {_LONG_SAMPLE}"
+        rule["note"] = "; ".join(filter(None, (rule["note"], note)))
+        rule["status"] = "partial"
 
 
 def _synth(schema: dict[str, Any]) -> Any:
@@ -1567,7 +1584,7 @@ def _synth(schema: dict[str, Any]) -> Any:
         }
     if kind == "array":
         item = _synth(schema["items"]) if "items" in schema else "example"
-        return [item] * _item_count(schema)
+        return [item] * _item_count(schema, frozenset())
     if kind == "integer":
         low, high = schema.get("minimum"), schema.get("maximum")
         if low is not None:

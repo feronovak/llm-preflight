@@ -6630,6 +6630,11 @@ def _listed_model(size):
     return _used_by_many(size, "Inner", f"a: {_lists('str')}")
 
 
+def _many_minimums(size):
+    lines = _lines(size, "g{0}: list[str] = Field(min_length=1000)")
+    return _HEAD + _FIELD + _class("M", *lines)
+
+
 def _takes_linear_time(tmp_path, assert_linear_time, build, target=None):
     """Under 3x per doubling up to 40 KB, and under 1 s of CPU at 40 KB."""
 
@@ -6701,6 +6706,7 @@ def test_a_long_assignment_chain_takes_linear_time(tmp_path, assert_linear_time)
         _long_parent_name,
         _many_options,
         _listed_model,
+        _many_minimums,
     ],
     ids=[
         "reused",
@@ -6717,6 +6723,7 @@ def test_a_long_assignment_chain_takes_linear_time(tmp_path, assert_linear_time)
         "long-parent-name",
         "many-options",
         "nested-lists",
+        "many-minimums",
     ],
 )
 def test_reused_nested_models_take_linear_time(tmp_path, assert_linear_time, build):
@@ -6941,6 +6948,58 @@ def test_a_small_min_length_next_to_a_huge_one_is_kept(tmp_path):
     properties = _schema(report)["properties"]
     assert properties["a"]["minItems"] == 3
     assert "minItems" not in properties["b"]
+
+
+def test_only_as_many_large_minimums_as_needed_are_left_out(tmp_path):
+    fields = ["identifier", "description", "category", "explanation", "recommendation"]
+    source = _HEAD + _FIELD + _class("Item", *(f"{name}: str" for name in fields))
+    source += _class(
+        "M",
+        "rows: list[Item] = Field(min_length=1000)",
+        "tags: list[str] = Field(min_length=101)",
+    )
+    (tmp_path / "app.py").write_text(source)
+
+    report = build_report(tmp_path, "app.py:M")
+
+    properties = _schema(report)["properties"]
+    assert "minItems" not in properties["rows"]
+    assert properties["tags"]["minItems"] == 101
+    assert _saved_draft_passes(tmp_path, report) is True
+
+
+def test_one_of_two_equal_large_minimums_is_kept(tmp_path):
+    line = "list[str] = Field(min_length=6000)"
+    report = _listed_app(tmp_path, f"a: {line}", f"b: {line}")
+
+    properties = _schema(report)["properties"].values()
+    assert sorted(p.get("minItems", 0) for p in properties) == [0, 6000]
+    assert _saved_draft_passes(tmp_path, report) is True
+
+
+@pytest.mark.parametrize("item", ["'Inner'", "Inner | None"])
+def test_a_type_inside_too_many_lists_is_named_as_written(tmp_path, item):
+    model = _class("M", f"a: {_lists(item, 33)}")
+    (tmp_path / "app.py").write_text(_HEAD + _class("Inner", "a: str") + model)
+
+    report = build_report(tmp_path, "app.py:M")
+
+    assert [i["construct"] for i in report["not_inferred"]] == [item]
+
+
+def test_a_deep_union_under_many_nested_lists_gives_a_note(tmp_path):
+    models = [_class(f"M{i}", f"child: list[M{i - 1}]") for i in range(2, 32)]
+    deep = _class("M1", f"child: list[M0] | {_lists('str', 150)}")
+    last = _class("M0", "a: str")
+    (tmp_path / "app.py").write_text(_HEAD + last + deep + "".join(models))
+    (tmp_path / "wrapped.py").write_text(
+        _HEAD
+        + _class("M0", f"a: list[list[{_lists('str', 150)} | None]]")
+        + "".join(_class(f"M{i}", f"child: list[M{i - 1}]") for i in range(1, 31))
+    )
+
+    for target in ("app.py:M31", "wrapped.py:M30"):
+        assert build_report(tmp_path, target)["ok"] is True
 
 
 def test_a_huge_min_length_next_to_a_field_a_validator_opens(tmp_path):

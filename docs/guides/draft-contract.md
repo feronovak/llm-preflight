@@ -347,8 +347,9 @@ A nested model or enum is written out at every place that uses it, so a small
 file can ask for a very large draft. These limits apply:
 
 - Models are written out at most 32 deep, counting the one you draft.
-- At most 32 `list` or `Annotated` are written around a type, added up over all
-  the nested models.
+- At most 32 wrappers are written around a type, added up over all the nested
+  models: `list`, `set`, `tuple` and other sequences, `Annotated`, `Required`
+  and `NotRequired`.
 - A budget of 10,000: each field and each enum or `Literal` value counts once
   per level of nesting, so deeper ones cost more, and each `not_inferred` note
   counts 1. The third and every further level of lists inside lists counts too.
@@ -360,10 +361,10 @@ Past a limit, this is left out and listed under `not_inferred` at the line of
 its field:
 
 - a further nested model or enum;
-- what is inside the 33rd `list` or `Annotated`;
-- once the budget is used up, a field whose path, with its key, is 80 characters
-  or longer as JSON writes it (a non-ASCII character can take 6). Fields with a
-  shorter path are still drafted.
+- what is inside the 33rd wrapper;
+- once the budget is used up, a field whose path, such as `$.items[].name`, is
+  longer than 80 characters as JSON writes it (a non-ASCII character can take
+  6). Fields with a shorter path are still drafted.
 
 As for any field left out, the object that lacks it does not get
 `additionalProperties: false`, so the draft can accept a reply that the full
@@ -371,10 +372,12 @@ model rejects. To check such a part, write it into the contract yourself.
 
 The sample reply used as a pass fixture repeats a list item as often as the
 list's `min_length` (`minItems` in a schema file) asks. When those extra items
-would add more than 100,000 characters, the largest minimums are left out of the
-draft until the sample fits, also when you give `--responses`. The rule becomes
-`partial` and its note names the number, so you can add it to the contract by
-hand; the contract's own pass fixture then needs a reply that long.
+would together add more than 100,000 characters, minimums are left out of the
+draft, the largest number first, until the sample fits, also when you give
+`--responses`. So a minimum that adds less than that on its own can be left out
+too. Its rule becomes `partial` and its note names the number, so you can add it
+to the contract by hand; the contract's own pass fixture then needs a reply that
+long.
 
 ## Exit status
 

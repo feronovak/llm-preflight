@@ -412,7 +412,7 @@
       "provider": "gemini",
       "model": "gemini-3.5-flash",
       "tier": 3,
-      "reason": "alias that redirects to gemini-3.6-flash"
+      "reason": "deprecated alias that redirects to gemini-3.6-flash"
     },
     {
       "provider": "gemini",

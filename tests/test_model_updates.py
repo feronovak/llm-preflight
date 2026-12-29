@@ -76,24 +76,32 @@ def test_openai_retirement_reaches_source_audit_ci(monkeypatch, tmp_path, capsys
     assert report["references"][0]["retirement"]["replacement"] == "gpt-6-luna"
 
 
-@pytest.mark.parametrize(
-    "model,replacement",
-    [
-        ("gemini-3.5-flash", "gemini-3.6-flash"),
-        ("gemini-3.7-flash", "gemini-3.8-flash"),
-    ],
-)
-def test_gemini_stable_alias_is_active_and_reports_its_route(model, replacement):
+def test_gemini_stable_alias_is_active_and_reports_its_route():
+    model, replacement = "gemini-3.7-flash", "gemini-3.8-flash"
     verdict = retirement_verdict("gemini", model, date(2026, 11, 18))
     assert verdict["status"] == "active"
     assert verdict["decision"] == "pass"
-    assert verdict["as_of"] == "2026-12-22"
+    assert verdict["as_of"] == "2026-12-29"
     assert "retirement_date" not in verdict
     assert "replacement" not in verdict
     assert "next_command" not in verdict
     assert "automatically route" in verdict["reason"]
     assert replacement in verdict["reason"]
     assert "not shutting down" in verdict["reason"]
+
+
+@pytest.mark.parametrize("day", [date(2026, 12, 29), date(2027, 6, 1)])
+def test_gemini_3_5_flash_is_deprecated_without_a_date_and_names_its_route(day):
+    verdict = retirement_verdict("gemini", "gemini-3.5-flash", day)
+    assert (verdict["status"], verdict["decision"]) == ("retiring", "inconclusive")
+    assert verdict["replacement"] == "gemini-3.6-flash"
+    assert verdict["replacement_status"] in {"active", "stale"}
+    assert verdict["routes_to"] == "gemini-3.6-flash"
+    assert "retirement_date" not in verdict
+    assert verdict["reason"].startswith(
+        "deprecated; no shutdown date listed; "
+        "requests automatically route to gemini-3.6-flash"
+    )
 
 
 @pytest.mark.parametrize("model", ["gemini-3.6-flash", "gemini-3.8-flash"])
@@ -114,15 +122,15 @@ def test_gemini_4_argon_is_deprecated_until_its_routing_date():
 
 
 @pytest.mark.parametrize(
-    ("model", "decision", "exit_code"),
+    ("model", "decision", "exit_code", "routed"),
     [
-        ("gemini-3.5-flash", "pass", 0),
-        ("gemini-3.7-flash", "pass", 0),
-        ("gemini-3.1-flash-lite", "inconclusive", 3),
+        ("gemini-3.5-flash", "inconclusive", 3, True),
+        ("gemini-3.7-flash", "pass", 0, True),
+        ("gemini-3.1-flash-lite", "inconclusive", 3, False),
     ],
 )
 def test_gemini_rows_reach_source_audit_ci(
-    monkeypatch, tmp_path, capsys, model, decision, exit_code
+    monkeypatch, tmp_path, capsys, model, decision, exit_code, routed
 ):
     (tmp_path / "app.py").write_text(f'MODEL = "{model}"\n')
     monkeypatch.setattr("llm_preflight.clock.today_utc", lambda: date(2026, 11, 4))
@@ -139,7 +147,7 @@ def test_gemini_rows_reach_source_audit_ci(
     report = json.loads(capsys.readouterr().out)
     assert (report["decision"], status) == (decision, exit_code)
     reason = report["references"][0]["retirement"]["reason"]
-    assert ("automatically route" in reason) == (exit_code == 0)
+    assert ("automatically route" in reason) == routed
 
 
 @pytest.mark.parametrize(
@@ -599,6 +607,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "2026-12-21",
         "2026-12-22",
         "2026-12-23",
+        "2026-12-29",
     }
 
     def retired_on(day):
@@ -611,7 +620,7 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
     assert retired_on("2026-12-18") == {"mai-thinking-1"}
     assert "mai-thinking-1" not in retired_on("2026-12-22")
     assert retired_on("2026-12-21") == {"gemini-4-argon"}
-    assert len(retired_on("2026-12-22")) == 113
+    assert len(retired_on("2026-12-22")) == 107
     assert retired_on("2026-12-22") >= {
         "claude-opus-5-6",
         "claude-sonnet-5-6",
@@ -637,8 +646,6 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         "o3-pro-2025-06-10",
     }
     assert retired_on("2026-12-23") == {
-        "gemini-2.5-pro",
-        "gemini-2.5-flash",
         "minimax-m2.5",
         "minimax-m2.5-highspeed",
         "minimax-m2.7",
@@ -652,9 +659,14 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         for (provider, model), row in PUBLIC_RETIREMENTS.items()
         if provider in {"mistral", "bedrock"} and row["status"] == "retired"
     }
+    # The rows that cite the Gemini deprecations page were re-read on 2026-12-29.
+    assert retired_on("2026-12-29") == {
+        model
+        for (provider, model), row in PUBLIC_RETIREMENTS.items()
+        if provider == "gemini" and model != "gemini-4-argon"
+    }
     # The rows still scheduled to retire (or active) were re-read on 2026-12-19.
     assert retired_on("2026-12-19") == {
-        "gemini-helium",
         "gpt-5.3-codex",
         "gpt-5.1",
         "gpt-5.1-2025-11-13",

@@ -4291,6 +4291,7 @@ def test_declined_answer_claims_no_model_request_only(tmp_path, runs):
             },
             "validation fixtures failed",
         ),
+        ({"repetitions": 0}, "'repetitions' is 0"),
     ],
 )
 def test_a_run_that_cannot_start_is_refused_before_the_question(

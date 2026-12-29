@@ -5002,3 +5002,49 @@ def test_config_dir_note_does_not_move_the_image_folder(tmp_path, where):
     prepared = load_prepared_config(path, "ci")
 
     assert prepared["request"]["input_images"][0]["width"] == 1
+
+
+_MOCK_RUN = {
+    "prompt": "Reply with ok.",
+    "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+    "warmups": 0,
+    "repetitions": 1,
+}
+
+
+def test_saved_result_keeps_sent_underscore_keys():
+    request = {
+        "system_prompt": [{"type": "text", "text": "Be brief.", "_id": "a"}],
+        "provider_options": {"mock": {"response_format": {"_id": "b"}}},
+    }
+
+    result = run_benchmark({**_MOCK_RUN, "request": request})
+
+    for saved in (result["source_config"]["request"], result["settings"]["request"]):
+        assert saved["system_prompt"] == request["system_prompt"]
+        assert saved["provider_options"] == request["provider_options"]
+
+
+def test_saved_result_leaves_out_notes_and_runtime_values():
+    noted = {
+        "_note": "x",
+        "retry": {"_note": "x", "max_attempts": 1},
+        "provider_options": {"_note": "x", "mock": {}},
+    }
+    public = {"retry": {"max_attempts": 1}, "provider_options": {"mock": {}}}
+    config = {
+        **_MOCK_RUN,
+        "_config_dir": "/workspace",
+        "request": noted,
+        "models": [{**_MOCK_RUN["models"][0], "_note": "x"}],
+        "environments": {"tools": {"_note": "x", "request": noted}, "_note": "x"},
+    }
+
+    result = run_benchmark(config)
+
+    assert result["settings"]["request"] == public
+    assert result["source_config"] == {
+        **_MOCK_RUN,
+        "request": public,
+        "environments": {"tools": {"request": public}},
+    }

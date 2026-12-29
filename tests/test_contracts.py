@@ -1177,3 +1177,83 @@ def test_contract_check_labels_each_prompt_fixture():
 
     assert lines[1].startswith("- ok: prompt triage fixture kept ")
     assert lines[2].startswith("- fail: prompt triage fixture broken ")
+
+
+_UNDERSCORE_BASE = {
+    "prompt": "Reply with ok.",
+    "validation": {"exact": "ok"},
+    "models": [{"provider": "mistral", "model": "mistral-small-latest"}],
+}
+
+
+def _config_hash(overrides):
+    config = {**_UNDERSCORE_BASE, **overrides}
+    return provenance(config, config["models"], "", ())["config_sha256"]
+
+
+def _id_schema(kind):
+    return {"type": "object", "properties": {"_id": {"type": kind}}}
+
+
+def _sent(kind):
+    """Each place where a `_` key is sent or validated against, holding `kind`."""
+    model = _UNDERSCORE_BASE["models"][0]
+    section = {"request": {"provider_options": {"mistral": {"_id": kind}}}}
+    return {
+        "provider section": section,
+        "options without sections": {
+            "request": {"provider_options": {"a": {"_id": kind}}}
+        },
+        "system prompt block": {"request": {"system_prompt": [{"_id": kind}]}},
+        "header": {"models": [{**model, "headers": {"_x": kind}}]},
+        "validation": {"validation": {"json_schema": _id_schema(kind)}},
+        "tools": {"tools": [{"name": "t", "input_schema": _id_schema(kind)}]},
+        "prompt schema": {
+            "prompts": [{"name": "a", "validation": {"json_schema": _id_schema(kind)}}]
+        },
+        "environment named tools": {"environments": {"tools": section}},
+    }
+
+
+@pytest.mark.parametrize("place", list(_sent("string")))
+def test_config_hash_moves_with_a_sent_or_validated_underscore_key(place):
+    assert _config_hash(_sent("string")[place]) != _config_hash(_sent("integer")[place])
+
+
+@pytest.mark.parametrize(
+    "noted",
+    [
+        {"_note": "x"},
+        {"_config_dir": "/somewhere"},
+        {"models": [{**_UNDERSCORE_BASE["models"][0], "_note": "x"}]},
+        {"request": {"_note": "x", "retry": {"_note": "x"}}},
+        {"request": {"provider_options": {"mistral": {}, "_note": "x"}}},
+        {"request": {"input_images": [{"_data_base64": "eA=="}]}},
+        {"environments": {"tools": {"_note": "x"}, "_note": "x"}},
+        {"aliases": {"validation": {"model": "m", "_note": "x"}, "_note": "x"}},
+    ],
+)
+def test_config_hash_ignores_notes_and_runtime_values(noted):
+    def strip(value):
+        if isinstance(value, dict):
+            return {k: strip(v) for k, v in value.items() if not k.startswith("_")}
+        if isinstance(value, list):
+            return [strip(item) for item in value]
+        return value
+
+    assert _config_hash(noted) == _config_hash(strip(noted))
+
+
+def test_config_hash_without_kept_underscore_keys_is_unchanged():
+    # The value earlier versions gave, so their records stay comparable.
+    config = {
+        "prompt": "p",
+        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+        "warmups": 0,
+        "repetitions": 1,
+    }
+    noted = {**config, "_note": "x"}
+
+    assert provenance(noted, config["models"], "", ())["config_sha256"] == (
+        "745b64e49652f6ab9812a1faf5b70f596b49a4070ee42c12181271ba6cc9032e"
+    )

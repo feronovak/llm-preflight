@@ -7553,3 +7553,99 @@ def test_replay_ignores_images_of_an_unselected_environment(
     cli.main()
 
     assert "error" not in capsys.readouterr().err
+
+
+_UNDERSCORE_SCHEMA = {
+    "type": "object",
+    "properties": {"_id": {"type": "string"}},
+    "required": ["_id"],
+    "additionalProperties": False,
+}
+
+
+def _underscore_overrides():
+    request = {
+        "system_prompt": [{"type": "text", "text": "Be brief.", "_id": "a"}],
+        "provider_options": {"mistral": {"metadata": {"_id": "b"}}},
+    }
+    return {
+        "validation": {"json_schema": _UNDERSCORE_SCHEMA},
+        "tools": [{"name": "t", "description": "d", "parameters": _UNDERSCORE_SCHEMA}],
+        "request": request,
+    }
+
+
+_UNDERSCORE_PROMPT = {
+    "name": "a",
+    "prompt": "Reply with ok",
+    "validation": {"json_schema": _UNDERSCORE_SCHEMA},
+}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "flags"),
+    [({}, ()), ({"prompts": [_UNDERSCORE_PROMPT]}, ("--tests", "a"))],
+)
+def test_replay_sends_the_same_request_and_contract(
+    tmp_path, monkeypatch, capsys, overrides, flags
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    merged = {**_underscore_overrides(), **overrides}
+    saved = _saved_replay(monkeypatch, tmp_path, capsys, merged, flags)
+    sent = list(bodies)
+    bodies.clear()
+    again = tmp_path / "again"
+    # A replay takes the test selection from the command line, as the run did.
+    argv = ["--replay", str(saved), "--no-env-file", "--output-dir", str(again), *flags]
+
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    with contextlib.suppress(SystemExit):  # the reply fails the schema both times
+        cli.main()
+
+    assert sent
+    assert bodies == sent
+    (replayed,) = again.glob("*.json")
+    first, second = (
+        json.loads(path.read_text())["provenance"] for path in (saved, replayed)
+    )
+    assert second["contract_sha256"] == first["contract_sha256"]
+    assert [row["request_sha256"] for row in second["prompts"]] == [
+        row["request_sha256"] for row in first["prompts"]
+    ]
+
+
+def test_replay_keeps_a_header_named_with_an_underscore(tmp_path, monkeypatch, capsys):
+    _passing_stream(monkeypatch, tmp_path)
+    fake = sys.modules["llm_preflight.client"].open_public_url
+    headers = []
+
+    def opener(request, timeout):
+        headers.append(dict(request.header_items()))
+        return fake(request, timeout)
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", opener)
+    model = {**_REPLAY_BASE["models"][0], "headers": {"_tag": "a", "X-Tag": "b"}}
+    saved = _saved_replay(monkeypatch, tmp_path, capsys, {"models": [model]})
+    sent = list(headers)
+    headers.clear()
+
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--replay", str(saved), "--no-save"]
+    )
+    cli.main()
+
+    assert headers == sent
+    assert "a" in headers[0].values()
+
+
+def test_replay_refuses_a_masked_underscore_key(tmp_path, monkeypatch, capsys):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    request = {"provider_options": {"mistral": {"metadata": {"_token": "blue"}}}}
+    saved = _saved_replay(monkeypatch, tmp_path, capsys, {"request": request})
+    bodies.clear()
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", str(saved), "--no-save")
+
+    assert code == 2
+    assert "provider_options.mistral.metadata._token" in captured.err
+    assert bodies == []

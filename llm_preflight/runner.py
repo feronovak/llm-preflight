@@ -38,10 +38,12 @@ from .config import (
 from .contracts import (
     DEFAULT_REQUEST,
     check_contract,
+    config_without_notes,
     contract_fixtures_declared,
     foundry_route_keys,
     profile_request_options,
     provenance,
+    request_without_notes,
     selection_fingerprint,
     validation_evaluator,
 )
@@ -65,7 +67,7 @@ from .profiles import (
     normalize_golden,
 )
 from .providers import require_supported_providers
-from .redaction import mask_base_urls, redact_secrets, without_private_fields
+from .redaction import mask_base_urls, redact_secrets
 
 if TYPE_CHECKING:
     from .shapes import ModelSummary, PricingEvidence, Result, RunFacts, Totals
@@ -930,7 +932,7 @@ def _settings(setup: _Setup) -> dict[str, Any]:
         "warmups": setup.warmups,
         "concurrency": setup.concurrency,
         "timeout_seconds": setup.timeout,
-        "request": without_private_fields(setup.request_options),
+        "request": request_without_notes(setup.request_options),
         "profiles": [profile["name"] for profile in setup.profiles],
         "suite_repetitions": setup.suite_repetitions,
     }
@@ -1027,7 +1029,7 @@ def _pricing_evidence(setup: _Setup, outcome: _Outcome, today: date) -> PricingE
 
 def _source_config(config: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
     """The config as the result records it, redacted."""
-    source = without_private_fields(config)
+    source = config_without_notes(config)
     if settings.get("preset_output_limit"):
         # A load of a copy lets the preset fill the limit again, not read it as yours.
         source.get("request", {}).pop("max_output_tokens", None)

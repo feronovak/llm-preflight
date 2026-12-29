@@ -233,7 +233,11 @@ def without_credentials(value: Any) -> Any:
 
 
 def without_private_fields(value: Any) -> Any:
-    """Remove runtime-only values before retaining configuration evidence."""
+    """Remove every `_` key, at any depth, such as an input image's data.
+
+    Not for a config or request that is saved or hashed: a deeper `_` key can
+    be one that is sent (see `contracts.config_without_notes`).
+    """
     if isinstance(value, dict):
         return {
             key: without_private_fields(item)

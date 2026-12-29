@@ -328,3 +328,36 @@ def test_env_names_and_other_keys_stay_unmasked(key):
 
     assert redact_secrets(value) == value
     assert without_credentials(value) == value
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "-authorization",
+        "-apikey",
+        "--Authorization",
+        "_-authorization",
+        "-_apikey",
+        "-authorization-",
+    ],
+)
+def test_leading_hyphens_hide_no_credential_key(key):
+    value = {key: "plainvalue123"}
+
+    assert redact_secrets(value) == {key: "[REDACTED]"}
+    assert without_credentials(value) == {key: "[REDACTED]"}
+
+
+@pytest.mark.parametrize("key", ["-api_key", "-api-key", "-x-api-key", "-token"])
+def test_keys_masked_with_a_leading_hyphen_stay_masked(key):
+    assert redact_secrets({key: "plainvalue123"}) == {key: "[REDACTED]"}
+
+
+@pytest.mark.parametrize(
+    "key", ["-api_key_env", "-token_env", "_-token_env", "-monkey", "-env"]
+)
+def test_env_names_and_other_keys_with_a_leading_hyphen_stay_unmasked(key):
+    value = {key: "plainvalue123"}
+
+    assert redact_secrets(value) == value
+    assert without_credentials(value) == value

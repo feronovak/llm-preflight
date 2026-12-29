@@ -16,6 +16,7 @@ from llm_preflight.client import (
     _dearer_write_family,
     _retry_delay,
     create_client,
+    retry_config,
     unpriced_tier_settings,
     validate_native_request_options,
 )
@@ -1775,6 +1776,18 @@ def test_retry_delay_is_never_longer_than_python_accepts(monkeypatch, extra):
     assert _retry_delay(config, 3) == 9_000_000_000
 
 
+_NAN_CAP_RETRY = {
+    "initial_delay_seconds": 1e10,
+    "jitter_seconds": 1e10,
+    "max_delay_seconds": float("nan"),
+    "max_attempts": 3,
+}
+
+
+def test_a_nan_retry_cap_waits_zero_seconds():
+    assert _retry_delay(retry_config({"retry": _NAN_CAP_RETRY}), 1) == 0
+
+
 @pytest.mark.parametrize("concurrency", [1, 2])
 @pytest.mark.parametrize(
     "retry",
@@ -1787,8 +1800,9 @@ def test_retry_delay_is_never_longer_than_python_accepts(monkeypatch, extra):
             "jitter_seconds": 0,
             "max_attempts": 3,
         },
+        _NAN_CAP_RETRY,
     ],
-    ids=["huge_multiplier", "many_attempts", "infinite_multiplier"],
+    ids=["huge_multiplier", "many_attempts", "infinite_multiplier", "nan_cap"],
 )
 def test_huge_retry_settings_do_not_end_a_run_in_a_traceback(
     tmp_path, monkeypatch, retry, concurrency

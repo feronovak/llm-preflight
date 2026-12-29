@@ -159,6 +159,8 @@ def _tiers(tiers: object, setting: str) -> tuple[dict[str, Any], str]:
 
 
 _ENDLESS = {"initial_delay_seconds": 1e10, "max_delay_seconds": 1e10}
+# The client reads a NaN cap as 0, so neither delay is ever waited.
+_NAN_CAP = {"initial_delay_seconds": 1e10, "max_delay_seconds": float("nan")}
 
 _WRONG = [
     ({"repetitions": "5"}, "repetitions"),
@@ -1179,6 +1181,15 @@ def test_bad_run_settings_send_no_request(
         {"request": {"retry": {"max_delay_seconds": float("inf"), "max_attempts": 40}}},
         {"request": {"retry": {"backoff_multiplier": 1e308}}},
         {"request": {"retry": {"max_attempts": 5000}}},
+        {"request": {"retry": _NAN_CAP}},
+        {
+            "request": {
+                "retry": {"jitter_seconds": 1e10, "max_delay_seconds": float("nan")}
+            }
+        },
+        {"prompts": [{"name": "p", "prompt": "a", "request": {"retry": _NAN_CAP}}]},
+        {"environments": {"ci": {"request": {"retry": _NAN_CAP}}}},
+        {"request": {"retry": {**_ENDLESS, "max_delay_seconds": 9_000_000_000}}},
     ],
     ids=lambda extra: json.dumps(extra)[:60],
 )

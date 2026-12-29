@@ -4095,15 +4095,161 @@ def test_fix_pr_edits_a_block_below_a_lone_anchor_only_at_its_span(tmp_path):
         ("models:\n  - &m\n    >-\n      codestral-2405\n      and more words\n", 1),
         ("notes:\n  &m\n  >-\n    codestral-2405\n", 0),
         ("model:\n  &m\n>-\n  codestral-2405\n", 0),
-        ("model:\n  &m\n  zeta-9901\n", 0),
     ],
-    ids=["several-lines", "several-lines-item", "no-model", "mark-outside", "plain"],
+    ids=["several-lines", "several-lines-item", "no-model", "mark-outside"],
 )
 def test_a_lone_anchor_above_no_readable_block_reads_as_before(tmp_path, text, skipped):
     found = _found(tmp_path, "c.yaml", text)
 
     assert _models(found) == []
     assert found["coverage"]["skipped"] == skipped
+
+
+@pytest.mark.parametrize("name", ["zeta-9901", "o1", "o3"])
+@pytest.mark.parametrize("marker", ["-", "&m", "!!str", "- &m", "- !!str", "- -"])
+def test_a_plain_name_below_a_lone_marker_is_reported(tmp_path, marker, name):
+    text = f"models:\n  {marker}\n      {name}\n"
+
+    assert _read(tmp_path, "c.yaml", text) == [(3, name)]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("models:\n  -\n    &m\n    !!str\n    o3\n", [(5, "o3")]),
+        ("model:\n  &m\n  zeta-9901\n", [(3, "zeta-9901")]),
+        ("models:\n-\n  o3\n", [(3, "o3")]),
+        ("models:\n  -\n    # c\n\n    o3\n", [(5, "o3")]),
+        ("env:\n  - name: MODEL\n    value:\n      &m\n      o3\n", [(5, "o3")]),
+        ('models:\n  -\n    "o3"\n', [(3, "o3")]),
+        ("models:\n  -\n    [a-1, o3]\n", [(3, "a-1"), (3, "o3")]),
+        ("models:\r\n  -\r\n    o3\r\n", [(3, "o3")]),
+        ("models:\n  -\n    o1\n  -\n    o3\n", [(3, "o1"), (5, "o3")]),
+        ("models: [\n  &m\n  o3]\n", [(3, "o3")]),
+    ],
+    ids=[
+        "dash-anchor-tag",
+        "anchor-under-key",
+        "dash-at-key-column",
+        "comment-and-blank",
+        "value-of-a-pair",
+        "quoted",
+        "flow-list",
+        "crlf",
+        "two-in-one-list",
+        "in-a-flow",
+    ],
+)
+def test_other_layouts_below_a_lone_marker_are_read(tmp_path, text, expected):
+    assert _read(tmp_path, "c.yaml", text) == expected
+
+
+@pytest.mark.parametrize("marker", ["-", "&m", "!!str"])
+@pytest.mark.parametrize("value", ["*m", "{{ .Values.m }}", "several plain words"])
+def test_any_value_below_a_lone_marker_is_counted_as_without_it(
+    tmp_path, marker, value
+):
+    without = _found(tmp_path, "c.yaml", f"models:\n    {value}\n")["coverage"]
+
+    found = _found(tmp_path, "c.yaml", f"models:\n  {marker}\n    {value}\n")
+
+    assert found["coverage"] == without
+
+
+@pytest.mark.parametrize("marker", ["- &m", "- !!str"])
+def test_an_item_with_a_lone_anchor_or_tag_keeps_its_own_skip(tmp_path, marker):
+    found = _found(tmp_path, "c.yaml", f"models:\n  {marker}\n    o3\n")
+
+    assert _models(found) == [(3, "o3")]
+    assert found["coverage"]["skipped"] == 1
+
+
+@pytest.mark.parametrize("marker", ["-", "&m", "!!str"])
+def test_a_retired_o3_below_a_lone_marker_fails_ci(tmp_path, monkeypatch, marker):
+    (tmp_path / "c.yaml").write_text(f"models:\n  {marker}\n    o3\n", "utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.parametrize("marker", ["-", "&m", "!!str", "- &m"])
+def test_a_known_id_below_a_lone_marker_is_reported_once(tmp_path, marker):
+    found = _found(tmp_path, "c.yaml", f"models:\n  {marker}\n    gpt-4\n")
+
+    assert _models(found) == [(3, "gpt-4")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  -\n  zeta-9901\n",
+        "notes:\n  -\n    zeta-9901\n",
+        "models:\n  - name: a\n    notes:\n      -\n        zeta-9901\n",
+        "notes: |\n  models:\n    -\n      zeta-9901\n",
+        "models:\n  -\n{{ if x }}\n    zeta-9901\n",
+        "models:\n  -\n    {{ x }}\n    zeta-9901\n",
+    ],
+    ids=[
+        "at-marker-column",
+        "no-model",
+        "notes-in-item",
+        "text-of-a-block",
+        "template-line-left",
+        "template-line-deeper",
+    ],
+)
+def test_a_name_not_below_the_marker_stays_unread(tmp_path, text):
+    assert _read(tmp_path, "c.yaml", text) == []
+
+
+@pytest.mark.parametrize("marker", ["-", "&m"])
+def test_a_value_of_several_lines_below_a_lone_marker_is_skipped(tmp_path, marker):
+    text = f"models:\n  {marker}\n    zeta-9901\n    and more words\n"
+
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == []
+    assert found["coverage"]["skipped"] == 1
+
+
+@pytest.mark.parametrize("mark", [">-", "&m >-", "!!str |"])
+def test_a_block_mark_below_a_lone_dash_is_read_once(tmp_path, mark):
+    text = f"models:\n  -\n    {mark}\n      zeta-9901\n"
+
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _read(tmp_path, "c.yaml", text) == [(4, "zeta-9901")]
+    assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_a_name_below_a_lone_marker_only_at_its_span(tmp_path):
+    before = b"models:\r\n  -\r\n    gpt-gone\r\nnote: gpt-gone-x\r\n"
+
+    done, failed, after = _apply(tmp_path, "c.yaml", before)
+
+    assert [len(done), failed] == [1, []]
+    assert after == before.replace(b"    gpt-gone\r\n", b"    gpt-new\r\n")
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: "models:\n" + "  -\n    zeta-9901\n" * n,
+        lambda n: "models:\n" + "  &m\n  zeta-9901\n" * n,
+        lambda n: "models:\n" + "  &m\n" * n + "  zeta-9901\n",
+    ],
+    ids=["dashes", "anchors", "many-anchors"],
+)
+def test_many_names_below_lone_markers_take_linear_time(
+    tmp_path, assert_linear_time, build
+):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
 
 
 @pytest.mark.parametrize(

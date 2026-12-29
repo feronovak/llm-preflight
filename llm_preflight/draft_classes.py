@@ -808,7 +808,8 @@ def _reimports(
     if key not in index.reimports:
         stars = index.stars = index.stars or _build_stars(index)
         bound = _bindings(index, cls.file)
-        top = {node.lineno for node in index.trees[cls.file].body}
+        body = index.trees[cls.file].body
+        top = {n.lineno for n in body if isinstance(n, (ast.Import, ast.ImportFrom))}
         found: list[tuple[int, _Place | None, bool]] = []
         for line, level, to in [*bound.get(cls.name, []), *bound.get("*", [])]:
             source = _module_file(index, level, list(to[:-1]), cls.file)

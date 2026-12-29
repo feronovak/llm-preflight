@@ -4024,6 +4024,22 @@ def test_an_import_that_may_replace_a_declaration_is_not_inferred(tmp_path, a, b
     assert _reasons(report) == [("Base", _LISTED)]
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "if DEBUG: from a import Base",
+        "try: from a import Base\nexcept ImportError:\n    pass",
+    ],
+)
+def test_an_import_on_the_line_of_its_block_may_not_run(tmp_path, line):
+    files = {"a.py": _HEADER + _MODEL.format("x"), "b.py": f"{_OWN}{line}\n\n{_MID}"}
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Base", _LISTED)]
+
+
 def test_a_later_import_that_was_not_read_is_not_inferred(tmp_path):
     root = _files(tmp_path, {"b.py": f"{_OWN}from missing import Base\n\n{_TYPED}"})
 

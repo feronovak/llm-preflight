@@ -18,7 +18,7 @@ from .profiles import (
     evaluate_response,
 )
 from .providers import PROVIDER_OPTION_SECTIONS
-from .redaction import redact_secrets, without_credentials, without_private_fields
+from .redaction import redact_secrets, without_credentials
 
 # The request a run sends with its prompt when the config names none.
 DEFAULT_REQUEST: dict[str, Any] = {"temperature": 0, "max_output_tokens": 256}
@@ -483,7 +483,6 @@ def provenance(
     before it is hashed, so the evidence hash covers exactly what is stored.
     """
     prompts = _prompt_fingerprints(config, profiles, models)
-    clean_config = without_private_fields(config)
     contract = {
         "validator_version": OUTPUT_VALIDATOR_VERSION,
         "validation": config.get("validation", {}),
@@ -530,7 +529,9 @@ def provenance(
     result = {
         "schema_version": 1,
         "validator_version": OUTPUT_VALIDATOR_VERSION,
-        "config_sha256": value_fingerprint(without_credentials(clean_config)),
+        "config_sha256": value_fingerprint(
+            without_credentials(config_without_notes(config))
+        ),
         "contract_sha256": value_fingerprint(without_credentials(contract)),
         "routes_sha256": value_fingerprint(without_credentials(routes)),
         "pricing_sha256": pricing_fingerprint,
@@ -674,7 +675,7 @@ def request_fingerprint(options: dict[str, Any]) -> str:
     """Hash the request options as sent: notes and runtime-only keys dropped,
     credential strings masked, and each input image by its content
     digest, not its path."""
-    request = _without_notes(options)
+    request = request_without_notes(options)
     images = request.get("input_images")
     if isinstance(images, list):
         request["input_images"] = [
@@ -686,24 +687,61 @@ def request_fingerprint(options: dict[str, Any]) -> str:
     return value_fingerprint(without_credentials(request))
 
 
-def _without_notes(options: dict[str, Any]) -> dict[str, Any]:
+def _public(value: dict[str, Any]) -> dict[str, Any]:
+    return {key: item for key, item in value.items() if not key.startswith("_")}
+
+
+def request_without_notes(options: dict[str, Any]) -> dict[str, Any]:
     """A copy without the `_` keys no request body takes: those directly in the
-    request, in `retry` or beside provider sections. Deeper ones are sent, such
-    as a schema property named `_id`."""
-
-    def public(value: dict[str, Any]) -> dict[str, Any]:
-        return {key: item for key, item in value.items() if not key.startswith("_")}
-
-    request = public(options)
+    request, in `retry`, beside provider sections or in an input image. Deeper
+    ones are sent, such as a schema property named `_id`."""
+    request = _public(options)
     if isinstance(request.get("retry"), dict):
-        request["retry"] = public(request["retry"])
+        request["retry"] = _public(request["retry"])
     provider_options = request.get("provider_options")
     if (
         isinstance(provider_options, dict)
         and provider_options.keys() & PROVIDER_OPTION_SECTIONS
     ):
-        request["provider_options"] = public(provider_options)
+        request["provider_options"] = _public(provider_options)
+    images = request.get("input_images")
+    if isinstance(images, list):
+        request["input_images"] = [
+            _public(image) if isinstance(image, dict) else image for image in images
+        ]
     return request
+
+
+# Sent or validated as written, so a `_` key inside is not a note.
+_VERBATIM_SETTINGS = frozenset({"headers", "system_prompt", "tools", "validation"})
+
+
+def config_without_notes(config: dict[str, Any]) -> dict[str, Any]:
+    """A copy of a config without notes and runtime-only values: the `_` keys
+    that no request or check reads."""
+    public: dict[str, Any] = {}
+    for key, value in _public(config).items():
+        if key in _VERBATIM_SETTINGS:
+            public[key] = value
+        elif key == "request" and isinstance(value, dict):
+            public[key] = request_without_notes(value)
+        elif key in ("aliases", "environments") and isinstance(value, dict):
+            # Keyed by the user's names: one called `tools` is not that setting.
+            public[key] = {
+                name: _setting_without_notes(entry)
+                for name, entry in _public(value).items()
+            }
+        else:
+            public[key] = _setting_without_notes(value)
+    return public
+
+
+def _setting_without_notes(value: Any) -> Any:
+    if isinstance(value, dict):
+        return config_without_notes(value)
+    if isinstance(value, list):
+        return [_setting_without_notes(item) for item in value]
+    return value
 
 
 def foundry_route_keys(model: Mapping[str, Any]) -> dict[str, Any]:

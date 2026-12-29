@@ -113,7 +113,7 @@ a change to either voids the approval, also when no cost figure moves. A prompt
 without its own rule takes the top-level `validation`, so a change there counts
 for it, and does not count for a prompt with its own rule. Not covered:
 `validation_fixtures` and top-level `tools`, neither of which is sent or judges a
-reply, a `_` note in `validation`, an unselected prompt and the validator version.
+reply, an unselected prompt and the validator version.
 Built-in tests have no digests: their text and rules come with the package.
 
 A prompt run through `profiles` or `--tests` is also bound by its own `request`,

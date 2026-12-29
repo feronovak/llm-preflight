@@ -1,6 +1,6 @@
 # Draft an output contract from your own Python models
 
-**Last reviewed:** 2026-12-27
+**Last reviewed:** 2026-12-29
 
 You have a Pydantic model, dataclass or TypedDict that your application parses
 a model reply into. `draft-contract` reads that code and drafts the output
@@ -272,6 +272,7 @@ fingerprint.
   stays `inferred`).
 - `not_inferred` lists what could not be expressed, with `source`, `construct`
   and `reason`, and the construct is never written to the config. That covers
+  a model or enum past the [size limits](#read-limits),
   a `@field_validator`, an `Annotated` validator such as `AfterValidator`, a
   `Union`, a custom `__get_validators__`, and an `Optional[X]` field: it
   accepts `null`, which the subset cannot say, so the field is left out of
@@ -341,6 +342,28 @@ skipped, and reading stops at 5,000 files or 32 MiB, with
 that does not parse, a Python file whose syntax tree is more than 200 levels
 deep (a very long chain of `+` or `elif`), a file that cannot be read and a
 file that is not UTF-8 are skipped and listed under `files.skipped`.
+
+A nested model or enum is written out at every place that uses it, so a small
+file can ask for a very large draft. Two limits apply:
+
+- Models are written out at most 32 deep, counting the one you draft.
+- A budget of 10,000: each field and each enum or `Literal` value counts once
+  per level of nesting, so deeper ones cost more, each `not_inferred` note
+  counts 1, and long field names, paths and annotations count extra.
+
+Past either limit, a further nested model or enum is left out and listed under
+`not_inferred` at the line of its field. Plain fields are still drafted. As for
+any field left out, the object that lacks it does not get
+`additionalProperties: false`, so the draft can accept a reply that the full
+model rejects. To check such a part, write it into the contract yourself.
+
+The limits do not count everything. A long `alias`, which is written as the
+key, and the notes on rules about `Field` options that are not enforced are
+written in full at every use. A model with a very long `alias` or many such
+options, used by many fields, can still take many seconds and give hundreds of
+megabytes. Nor do the limits cover the sample reply used as a pass fixture: it
+repeats a list item as often as the list's `min_length` asks, so a very large
+`min_length` still gives a very large draft.
 
 ## Exit status
 

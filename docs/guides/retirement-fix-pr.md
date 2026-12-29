@@ -42,6 +42,9 @@ is not an object and `cachedContent` in `provider_options`. It also refuses a
 `request.max_output_tokens` that is not a positive whole number or is above
 65,536.
 
+A replacement on the Anthropic adapter or with `adapter: openai_responses`
+refuses `request.input_images`.
+
 ## Set it up
 
 1. In the repository, turn on **Settings > Actions > General > Allow GitHub

@@ -51,6 +51,8 @@ image-capable model hosted through Model Studio be configured as an
 The Anthropic and OpenAI Responses adapters, Z.ai `glm-5.3`, and the native
 Moonshot, MiniMax, Mistral, Meta, Cohere, Foundry and Bedrock routes reject `input_images`; native
 DeepSeek, Qwen and the other Z.ai models send multipart `image_url` content.
+A config that sends images to a route that rejects them is refused as a whole:
+no model in it is sent a request, and `--dry-run` reports the same refusal.
 
 Keep the contract mechanical. For example, check an OCR response against a
 JSON Schema, or require a routing label from an allowed set. Use a stable,

@@ -350,7 +350,7 @@ All notable changes to this project are documented here.
 - `retirement-pr` stops at a read-only file with exit 2, after changing earlier files and writing no body.
 - Call-site check: `thinking` with `budget_tokens` and no `type` is taken to need no change, so `--fail-on-call-sites` passes.
 - `draft-contract` silently drops annotated Enum members and TypedDict keys like `_id`, and requires `Annotated[NotRequired[...]]` keys.
-- `temperature: NaN` is sent, `--env ""` is ignored, and an image set only in an environment is refused for lack of a config file.
+- `temperature: NaN` is sent, and an image set only in an environment is refused for lack of a config file.
 - The Markdown report prints `n/as` for a missing p95 latency.
 - `pricing-refresh --write` overwrites your own OpenRouter price when it has no `pricing_metadata`.
 - The Anthropic and OpenAI Responses adapters refuse `input_images` only when their turn comes, after the models before them were sent and paid (also in 2.34.1).

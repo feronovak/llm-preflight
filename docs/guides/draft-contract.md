@@ -107,9 +107,9 @@ An `import *` replaces the declared class only if it hands the name on. A module
 with an `__all__` hands on the names it lists; without one, it does not hand on
 a name that starts with `_`. A name that is not handed on leaves the declared
 class in place. The name counts as having both meanings when that is not
-certain: `__all__` is not one plain list of strings, or there is no `__all__`
-and the module binds the name only inside a block, by an assignment or through
-an `import *` of its own.
+certain: `__all__` is not one plain list or tuple of strings, or there is no
+`__all__` and the module binds the name only inside a block, by an assignment or
+through an `import *` of its own.
 
 An import by name from a module that was not read gives no class: unless a later
 import replaces it, a base or a field type is listed under `not_inferred`, and a

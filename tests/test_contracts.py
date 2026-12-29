@@ -1244,6 +1244,9 @@ def test_config_hash_ignores_notes_and_runtime_values(noted):
     assert _config_hash(noted) == _config_hash(strip(noted))
 
 
+_HASH_ON_MAIN = "745b64e49652f6ab9812a1faf5b70f596b49a4070ee42c12181271ba6cc9032e"  # pragma: allowlist secret
+
+
 def test_config_hash_without_kept_underscore_keys_is_unchanged():
     # The value earlier versions gave, so their records stay comparable.
     config = {
@@ -1254,6 +1257,6 @@ def test_config_hash_without_kept_underscore_keys_is_unchanged():
     }
     noted = {**config, "_note": "x"}
 
-    assert provenance(noted, config["models"], "", ())["config_sha256"] == (
-        "745b64e49652f6ab9812a1faf5b70f596b49a4070ee42c12181271ba6cc9032e"
-    )
+    hashed = provenance(noted, config["models"], "", ())["config_sha256"]
+
+    assert hashed == _HASH_ON_MAIN

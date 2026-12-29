@@ -7146,13 +7146,46 @@ def test_replay_selection_flags_replace_the_saved_tests(
         assert prompts == sent
 
 
+@pytest.mark.parametrize("flag", ["--tests", "--prompt"])
+def test_replay_with_an_empty_selection_flag_repeats_the_saved_tests(
+    tmp_path, monkeypatch, capsys, flag
+):
+    bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, {})
+
+    _replay(monkeypatch, result, "--no-save", flag, "")
+
+    assert _sent_prompts(bodies) == _SENT_TESTS
+
+
+@pytest.mark.parametrize(
+    "mode", ["--contract-check", "--doctor", "--pricing-check", "--catalog"]
+)
+def test_replay_mode_that_runs_no_tests_accepts_a_result_that_does_not_name_them(
+    tmp_path, monkeypatch, capsys, mode
+):
+    fixtures = [
+        {"name": "right", "response": "ok", "expect": "pass"},
+        {"name": "wrong", "response": "no", "expect": "fail"},
+    ]
+    bodies, result = _saved_tests_run(
+        monkeypatch, tmp_path, capsys, {"validation_fixtures": fixtures}
+    )
+    _edit_result(result, lambda saved: saved["settings"].pop("profiles"))
+
+    _replay(monkeypatch, result, mode)
+
+    assert capsys.readouterr().out
+    assert bodies == []
+
+
 @pytest.mark.parametrize(
     "names",
     [None, [], "zeta", ["zeta", ""], ["zeta", 1]],
     ids=["missing", "empty", "text", "blank-name", "number"],
 )
+@pytest.mark.parametrize("mode", [[], ["--dry-run"]], ids=["run", "dry-run"])
 def test_replay_refuses_a_result_that_does_not_name_its_tests(
-    tmp_path, monkeypatch, capsys, names
+    tmp_path, monkeypatch, capsys, names, mode
 ):
     bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, {})
 
@@ -7165,7 +7198,7 @@ def test_replay_refuses_a_result_that_does_not_name_its_tests(
     _edit_result(result, edit)
 
     code, captured = _run_main(
-        monkeypatch, capsys, "--replay", str(result), "--no-env-file"
+        monkeypatch, capsys, "--replay", str(result), "--no-env-file", *mode
     )
 
     assert code == 2

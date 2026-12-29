@@ -439,10 +439,9 @@ def _restore_saved_tests(
 ) -> None:
     """Select the tests of a replayed `--tests` run, as if the flag was given again.
 
-    A selection flag given with `--replay` wins.
+    A non-empty selection flag given with `--replay` wins.
     """
-    flags = (args.tests, args.prompt_name)
-    if replayed is None or args.migration_check or flags != (None, None):
+    if replayed is None or args.migration_check or args.tests or args.prompt_name:
         return
     # In the order they ran; `selection.tests` is sorted.
     names = replayed.get("settings", {}).get("profiles")
@@ -708,10 +707,11 @@ def execute(
         _show_change_plan(args, config)
         return None
     common.refuse_exclusions(parser, args, _EXCLUSIONS)
-    # After the exclusions, which judge only the flags that were typed.
-    _restore_saved_tests(parser, args, loaded.replayed)
     config = _reshape(args, config)
     mode = next((run for flag, run in _MODES.items() if getattr(args, flag)), _paid_run)
+    # Only these run tests. After the exclusions, which judge only typed flags.
+    if mode in (_dry_run, _paid_run):
+        _restore_saved_tests(parser, args, loaded.replayed)
     return mode(args, config, environment)
 
 

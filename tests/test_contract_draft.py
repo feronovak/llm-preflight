@@ -7913,3 +7913,26 @@ def test_the_index_is_freed_with_the_report(tmp_path, monkeypatch):
         assert built[0]() is None
     finally:
         gc.enable()
+
+
+def test_lookups_made_before_every_kind_is_settled_are_made_again(tmp_path):
+    item = "class Item(Item):\n    {}: int\n"
+    call = "Item.model_validate_json('')\n"
+    files = {
+        "m01.py": "from m10 import Item\n",
+        "m02.py": "from m03 import Item\nfrom m05 import *\n" + item.format("x2"),
+        "m03.py": "from m06 import *\n" + call,
+        "m04.py": "from m06 import *\nfrom m07 import *\n" + item.format("y6"),
+        "m05.py": "class Item(BaseModel):\n    x5: int\nfrom m04 import *\n" + call,
+        "m06.py": "from m01 import *\n",
+        "m07.py": "from m10 import *\nfrom m02 import *\n",
+        "m10.py": item.format("x10"),
+    }
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+
+    report = build_report(tmp_path)
+
+    assert [found["file"] for found in report["candidates"]] == ["m05.py"]
+    with pytest.raises(ValueError, match=r"target model Item not found in m02\.py"):
+        build_report(tmp_path, "m02.py:Item")

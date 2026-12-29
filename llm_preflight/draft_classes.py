@@ -333,6 +333,9 @@ def _settle_kinds(index: Index) -> None:
     index.resolved, index.takers = set(), {}
     # With one meaning each, these hold whatever was looked up before them.
     before, index.meanings = index.meanings, {}
+    # A lookup kept from before would be skipped, and the order would differ.
+    for kept in (index.starred, index.followed, index.between, index.ordered):
+        kept.clear()
     entries = [item for found in index.classes.values() for item in found]
     for entry in entries:
         entry.known = None

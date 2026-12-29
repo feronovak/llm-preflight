@@ -4184,6 +4184,31 @@ def test_a_named_import_below_a_star_import_wins_in_the_file_passed_through(
     assert report["not_inferred"] == []
 
 
+@pytest.mark.parametrize("use", [_MID, _TYPED])
+@pytest.mark.parametrize(
+    "c",
+    [
+        "try:\n    from a import *\nexcept ImportError:\n    from x import Base\n",
+        "FLAG = True\nif FLAG:\n    from a import *\nelse:\n    from x import Base\n",
+        "DEBUG = False\nfrom a import *\nif DEBUG:\n    from x import Base\n",
+    ],
+)
+def test_a_named_import_that_may_not_run_does_not_replace_a_star_import(
+    tmp_path, c, use
+):
+    files = {
+        "a.py": _HEADER + _MODEL.format("x"),
+        "x.py": _HEADER + _MODEL.format("y"),
+        "c.py": c,
+        "b.py": f"{_OWN}from c import Base\n\n{use}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Base", _LISTED)]
+
+
 @pytest.mark.parametrize("line", ["from c import Base", "from c import *"])
 def test_a_declared_name_read_back_through_an_import_cycle_is_not_inferred(
     tmp_path, line

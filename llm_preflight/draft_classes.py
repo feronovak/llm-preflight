@@ -591,10 +591,16 @@ def _build_stars(index: Index) -> _Stars:
 
 
 def _stars_below(index: Index, file: str, name: str) -> list[_Place]:
-    """What each `import *` below the named imports of `name` in `file` hands on."""
+    """What each `import *` in `file` can bind `name` to: those above a named
+    import of it that surely runs are replaced.
+    """
     stars = index.stars = index.stars or _build_stars(index)
     bound = _bindings(index, file)
-    named = (_position(index, file, item) for item in bound.get(name, []))
+    named = (
+        _position(index, file, item)
+        for item in bound.get(name, [])
+        if item[0] in index.always[file]
+    )
     last = max(named, default=(0, 0))
     found: list[_Place] = []
     for star in bound.get("*", []):

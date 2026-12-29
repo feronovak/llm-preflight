@@ -34,7 +34,10 @@ from .config import (
 from .contracts import (
     DEFAULT_REQUEST,
     profile_request_options,
+    prompt_fingerprint,
     request_fingerprint,
+    validation_evaluator,
+    validation_fingerprint,
 )
 from .eligibility import text_smoke_warnings
 from .presets import preset_warnings
@@ -83,13 +86,17 @@ def _test_breakdown(
     if profile_selector:
         profiles = select_test_profiles(config, profile_selector)
         rows = profile_request_breakdown(profiles, run_counts(config)[2])
-        return _with_request_fingerprints(config, profiles, rows)
+        return _with_prompt_fingerprints(config, profiles, rows)
     repetitions = run_counts(config)[1]
     return [
         {
             "name": config.get("prompt_name", "config prompt"),
             "requests_per_model": repetitions,
             "details": f"{repetitions} repetitions",
+            **_content_fingerprints(
+                config.get("prompt"),
+                validation_evaluator(config.get("validation")),
+            ),
         }
     ]
 
@@ -109,25 +116,37 @@ def _has_own_settings(profile: dict[str, Any]) -> bool:
     )
 
 
-def _with_request_fingerprints(
+def _content_fingerprints(prompt: Any, evaluator: dict[str, Any]) -> dict[str, str]:
+    """Digests of the text a config prompt sends and the rule that judges it.
+
+    The plan prints neither, and a receipt hashes the rows."""
+    digests = {"validation_sha256": validation_fingerprint(evaluator)}
+    # A `null` prompt is refused later, with a message.
+    if isinstance(prompt, str):
+        digests["prompt_sha256"] = prompt_fingerprint(prompt)
+    return digests
+
+
+def _with_prompt_fingerprints(
     config: dict[str, Any],
     profiles: list[dict[str, Any]],
     rows: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Add `request_sha256` to the row of each custom prompt with its own request
-    settings. The plan prints none of them, and a receipt hashes the rows."""
+    """Add the digests to the row of each custom prompt: its text and rule, and
+    `request_sha256` where it has its own request settings."""
     request = _run_request(config)
-    own = {
-        profile["name"]: request_fingerprint(
-            profile_request_options(request, profile, config.get("presets"))
-        )
-        for profile in profiles
-        if profile.get("_custom_prompt") and _has_own_settings(profile)
-    }
-    return [
-        {**row, "request_sha256": own[row["name"]]} if row["name"] in own else row
-        for row in rows
-    ]
+    digests = {}
+    for profile in profiles:
+        if not profile.get("_custom_prompt"):
+            continue
+        (case,) = profile["cases"]
+        added = _content_fingerprints(case["prompt"], case["evaluator"])
+        if _has_own_settings(profile):
+            added["request_sha256"] = request_fingerprint(
+                profile_request_options(request, profile, config.get("presets"))
+            )
+        digests[profile["name"]] = added
+    return [{**row, **digests.get(row["name"], {})} for row in rows]
 
 
 def dry_run_plan(

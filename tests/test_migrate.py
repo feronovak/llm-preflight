@@ -2192,3 +2192,17 @@ def test_a_receipt_step_does_not_look_for_a_work_tree(
 
     assert json.loads(out.out)["call_sites_scan"] is None
     assert asked == []
+
+
+def test_changed_prompt_text_refuses_run_before_any_request(
+    priced, spend, tmp_path, monkeypatch, capsys
+):
+    path, target, receipt = _setup(monkeypatch, capsys, tmp_path, [_m("oldp")])
+    _record(spend, monkeypatch, capsys, target, receipt)
+    # The same length, so no cost figure moves.
+    _edit(path, lambda d: d.update(prompt="yo"))
+    _migrate(monkeypatch, capsys, path, "--output", str(target), "--replace")
+    code, out = _smoke(monkeypatch, capsys, tmp_path, path, target, receipt, "--json")
+    assert code == 1
+    assert json.loads(out.out)["approval"]["state"] == "mismatch"
+    assert _none_spent(spend)

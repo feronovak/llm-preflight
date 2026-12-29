@@ -377,6 +377,7 @@ class _State:
 
     block: int | None = None  # indent of the key that opened a block scalar
     listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
+    dashes: tuple[int, ...] = ()  # columns of the lists open under it, outer first
     child: int | None = None  # indent of the entries of a mapping under it
     awaiting: bool = False  # the value of the listing key may be on the next line
     depth: int = 0  # flow collections still open from earlier lines
@@ -388,6 +389,7 @@ class _State:
     block_scalar: bool = False  # whether that scalar is a block, which may hold `a: b`
     env: _Env | None = None
     # The line being read in full.
+    in_list: bool = False  # it is an item of one of the lists in `dashes`
     offset: int = 0
     raw: str = ""  # as it is written
     shape: str = ""  # with its templates as letters
@@ -673,6 +675,7 @@ def _read_line(doc: _Document, state: _State) -> None:
     if begins and alone and (state.depth or alone[0] in "&![" or alone in doc.known):
         _unkeyed_hits(doc, state, item, due)
     if state.listing:
+        state.in_list = _in_open_list(state, item, alone == "-", due)
         _listed_hits(doc, state, item, alone, next_line)
     if ":" in read:  # a key
         _keyed_hits(doc, state, read)
@@ -780,6 +783,38 @@ def _unkeyed_hits(
         state.hits.extend(_bare_hits(doc, at, value, beyond, beyond_item))
 
 
+def _in_open_list(
+    state: _State, item: re.Match[str] | None, lone_dash: bool, due: bool
+) -> bool:
+    """Whether the line is an item of a list the listing key holds, at any depth.
+
+    Notes the columns of its dashes. A list below another key is not one of them.
+    """
+    code, indent, dashes = state.code, state.indent, state.dashes
+    if state.in_text or state.depth or state.rest is not None:
+        return False
+    index = bisect_left(dashes, indent)
+    if not (item or lone_dash):
+        if index < len(dashes) and _KEY_LINE.match(code, indent):
+            state.dashes = dashes[:index]  # a key ends the lists it is not inside
+        return False
+    if not dashes:  # the first list, or one below another key of a mapping
+        if state.listing and state.listing[2] not in (None, indent):
+            return False
+    elif dashes[index : index + 1] != (indent,):
+        # Not beside an open list; one starts here only below a dash left alone.
+        above = bisect_left(dashes, state.below)
+        if not (due and above < index and dashes[above] == state.below):
+            return False
+    end = item.start("item") if item and not lone_dash else len(code)
+    own, at = [], indent
+    while at >= 0:
+        own.append(at)
+        at = code.find("-", at + 1, end)
+    state.dashes = (*dashes[:index], *own)
+    return True
+
+
 def _listed_hits(
     doc: _Document,
     state: _State,
@@ -804,7 +839,7 @@ def _listed_hits(
         (item or lone_dash or next_line)
         and not state.in_text
         and column >= key_indent
-        and item_indent in (None, column)
+        and (state.in_list or item_indent in (None, column))
         and (lone_dash or 0 < mark == len(alone) or _BLOCK_MARK.fullmatch(alone, mark))
     ):
         line_end = offset + len(state.raw)
@@ -905,6 +940,7 @@ def _key_hits(
     model_key = is_model_key(key)
     if model_key and start == len(read):
         state.listing, state.child, state.awaiting = (key, column, None), None, True
+        state.dashes = ()
         return
     if not model_key:
         if key == "name":

@@ -128,16 +128,16 @@
       "gpt-3.5-turbo-0301": {"status": "retired", "as_of": "2026-12-22", "source_url": "https://developers.openai.com/api/docs/deprecations", "retirement_date": "2024-09-13"}
     },
     "gemini": {
-      "gemini-3.6-flash": {"status": "active", "as_of": "2026-12-22", "source_url": "https://aistudio.google.com/docs/deprecations"},
-      "gemini-3.8-flash": {"status": "active", "as_of": "2026-12-22", "source_url": "https://aistudio.google.com/docs/deprecations"},
+      "gemini-3.6-flash": {"status": "active", "as_of": "2026-12-29", "source_url": "https://aistudio.google.com/docs/deprecations"},
+      "gemini-3.8-flash": {"status": "active", "as_of": "2026-12-29", "source_url": "https://aistudio.google.com/docs/deprecations"},
       "gemini-4-argon": {"status": "deprecated", "as_of": "2026-12-21", "source_url": "https://aistudio.google.com/docs/models/gemini-4-argon", "retirement_date": "2026-12-15", "replacement": "gemini-4-carbon"},
-      "gemini-4-neon": {"status": "active", "as_of": "2026-12-22", "source_url": "https://aistudio.google.com/docs/deprecations"},
-      "gemini-helium": {"status": "active", "as_of": "2026-12-19", "source_url": "https://aistudio.google.com/docs/deprecations"},
-      "gemini-3.5-flash": {"status": "active", "as_of": "2026-12-22", "source_url": "https://aistudio.google.com/docs/deprecations", "redirected": true, "routes_to": "gemini-3.6-flash"},
-      "gemini-3.7-flash": {"status": "active", "as_of": "2026-12-22", "source_url": "https://aistudio.google.com/docs/deprecations", "redirected": true, "routes_to": "gemini-3.8-flash"},
-      "gemini-3.1-flash-lite": {"status": "deprecated", "as_of": "2026-12-22", "source_url": "https://aistudio.google.com/docs/deprecations", "retirement_date": "2027-05-07", "replacement": "gemini-3.5-flash-lite"},
-      "gemini-2.5-pro": {"status": "retired", "as_of": "2026-12-23", "source_url": "https://aistudio.google.com/docs/deprecations", "retirement_date": "2026-12-01", "replacement": "gemini-3.8-flash", "note": "The page lists a shutdown date and routes requests to the replacement, so these are recorded retired, not as redirects."},
-      "gemini-2.5-flash": {"status": "retired", "as_of": "2026-12-23", "source_url": "https://aistudio.google.com/docs/deprecations", "retirement_date": "2026-12-01", "replacement": "gemini-3.5-flash-lite"}
+      "gemini-4-neon": {"status": "active", "as_of": "2026-12-29", "source_url": "https://aistudio.google.com/docs/deprecations"},
+      "gemini-helium": {"status": "active", "as_of": "2026-12-29", "source_url": "https://aistudio.google.com/docs/deprecations"},
+      "gemini-3.5-flash": {"status": "deprecated", "as_of": "2026-12-29", "source_url": "https://aistudio.google.com/docs/deprecations", "replacement": "gemini-3.6-flash", "redirected": true, "routes_to": "gemini-3.6-flash"},
+      "gemini-3.7-flash": {"status": "active", "as_of": "2026-12-29", "source_url": "https://aistudio.google.com/docs/deprecations", "redirected": true, "routes_to": "gemini-3.8-flash"},
+      "gemini-3.1-flash-lite": {"status": "deprecated", "as_of": "2026-12-29", "source_url": "https://aistudio.google.com/docs/deprecations", "retirement_date": "2027-05-07", "replacement": "gemini-3.5-flash-lite"},
+      "gemini-2.5-pro": {"status": "retired", "as_of": "2026-12-29", "source_url": "https://aistudio.google.com/docs/deprecations", "retirement_date": "2026-12-01", "replacement": "gemini-3.8-flash", "note": "The page lists a shutdown date and routes requests to the replacement, so these are recorded retired, not as redirects."},
+      "gemini-2.5-flash": {"status": "retired", "as_of": "2026-12-29", "source_url": "https://aistudio.google.com/docs/deprecations", "retirement_date": "2026-12-01", "replacement": "gemini-3.5-flash-lite"}
     },
     "bedrock": {
       "anthropic.claude-sonnet-4-5-20250929-v1:0": {"status": "deprecated", "as_of": "2026-12-19", "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-lifecycle-legacy.html", "regions": [{"regions": ["af-south-1", "ap-east-2", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-south-2", "ap-southeast-1", "ap-southeast-2", "ap-southeast-3", "ap-southeast-4", "ap-southeast-5", "ap-southeast-6", "ap-southeast-7", "ca-central-1", "ca-west-1", "eu-central-1", "eu-central-2", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-2", "eu-west-3", "il-central-1", "mx-central-1", "sa-east-1", "us-east-1", "us-east-2", "us-west-1", "us-west-2"], "status": "deprecated", "retirement_date": "2027-04-08"}, {"regions": ["us-gov-east-1", "us-gov-west-1"], "status": "deprecated", "retirement_date": "2027-04-27"}], "note": "Bedrock: the \"Models with a scheduled EOL date\" and \"Models that have reached EOL\" lists of the official lifecycle page, keyed by the base model ID it prints. AWS dates each Region group separately and lists only the Regions an EOL date covers; the verdict reads the Region of base_url. The page names no replacement. Only models with a first-party row above are listed, plus the Amazon Ergo card (\"Lifecycle: Active\", no EOL date)."},
@@ -311,9 +311,9 @@
       "jev-1.14.0": {"input_cost_per_million": 0.042, "output_cost_per_million": 0.0, "as_of": "2026-12-22", "source_url": "https://docs.typesafe.ai/models"}
     },
     "moonshot": {
-      "kimi-k3.1-pro": {"input_cost_per_million": 2, "output_cost_per_million": 10, "as_of": "2026-12-21", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.2, "cache_write_input_cost_per_million": 2},
-      "kimi-k3.1-pro-highspeed": {"input_cost_per_million": 4, "output_cost_per_million": 20, "as_of": "2026-12-21", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.2, "cache_write_input_cost_per_million": 4},
-      "kimi-k3.2-flash": {"input_cost_per_million": 0.3, "output_cost_per_million": 1.2, "as_of": "2026-12-26", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.006, "cache_write_input_cost_per_million": 0.3, "note": "The cache write rate is the 5-minute one. Access on the Kimi API Platform is through sales."}
+      "kimi-k3.1-pro": {"input_cost_per_million": 2, "output_cost_per_million": 10, "as_of": "2026-12-29", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.2, "cache_write_input_cost_per_million": 2},
+      "kimi-k3.1-pro-highspeed": {"input_cost_per_million": 4, "output_cost_per_million": 20, "as_of": "2026-12-29", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.2, "cache_write_input_cost_per_million": 4},
+      "kimi-k3.2-flash": {"input_cost_per_million": 0.3, "output_cost_per_million": 1.2, "as_of": "2026-12-29", "source_url": "https://platform.kimi.ai/docs/pricing/chat", "cached_input_cost_per_million": 0.006, "cache_write_input_cost_per_million": 0.3, "note": "The cache write rate is the 5-minute one."}
     },
     "minimax": {
       "MiniMax-M3.1-Flash": {"input_cost_per_million": 0.15, "output_cost_per_million": 0.6, "as_of": "2026-12-23", "source_url": "https://platform.minimax.io/docs/pricing/overview", "cached_input_cost_per_million": 0.015},

@@ -14,7 +14,7 @@ from llm_preflight import plan as planning
 from llm_preflight.approval import create_approval_receipt
 from llm_preflight.commands import init as init_command
 from llm_preflight.commands import run as run_command
-from llm_preflight.decision import build_decision
+from llm_preflight.decision import build_decision, paired_by_route
 
 TODAY = date(2026, 12, 23)
 URL = "https://example.com/models"
@@ -1991,6 +1991,9 @@ def _part(**extra):
         ("bedrock", "us.openai.gpt-6-sol", _EXPLICIT, True),
         ("bedrock", "us.openai.gpt-5.5", {}, True),
         ("bedrock", "openai.gpt-oss-120b-1:0", {}, True),
+        ("openai", "ft:gpt-6.2-sol:org::abc", {}, False),
+        ("openai", "gpt-daybreak-blue-latest", {}, False),
+        ("openai", "ft:gpt-4.1-2025-04-14:org::abc", {}, True),
     ],
 )
 def test_overlay_price_without_a_write_rate_follows_how_the_model_writes(
@@ -2558,6 +2561,94 @@ def test_report_names_the_missing_write_rate(
 
     assert code == 3, err
     assert _NO_WRITE_RATE_REASON in reporting.report(json.loads(out))
+
+
+def _shared_model_run(project, monkeypatch, capsys, entries, tokens):
+    """Run `entries` against replies with those input counts, in model order."""
+    replies = iter(tokens)
+
+    def send(*_args, **_kwargs):
+        choice = {"delta": {"content": "ok"}, "finish_reason": "stop"}
+        usage = {"prompt_tokens": next(replies), "completion_tokens": 100}
+        event = {"choices": [choice], "usage": usage}
+        return io.BytesIO(f"data: {json.dumps(event)}\n\n".encode())
+
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
+    monkeypatch.setattr("llm_preflight.client.open_public_url", send)
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+    _overlay(project, prices={"openai": {"gpt-6.9-sol": _price()}})
+    config = _config(project, *entries)
+    body = json.loads(config.read_text())
+    config.write_text(json.dumps({**body, "warmups": 0, "repetitions": 1}))
+
+    code, out, err = _run(monkeypatch, capsys, config, "--json")
+
+    assert code == 3, err
+    return json.loads(out)
+
+
+_BARE = _model("gpt-6.9-sol", name="bare")
+_OWNER = _model(
+    "gpt-6.9-sol",
+    name="owner",
+    input_cost_per_million=1.0,
+    output_cost_per_million=2.0,
+)
+
+
+@pytest.mark.parametrize(
+    "entries", [(_BARE, _OWNER), (_OWNER, _BARE)], ids=["bare first", "owner first"]
+)
+def test_report_names_the_missing_write_rate_of_a_shared_model(
+    project, monkeypatch, capsys, entries
+):
+    result = _shared_model_run(project, monkeypatch, capsys, entries, [2000, 2000])
+
+    assert _NO_WRITE_RATE_REASON in reporting.report(result)
+    # The owner's reply alone: 2000 input at $1 and 100 output at $2 per million.
+    assert result["priced_cost_usd"] == pytest.approx(0.0022)
+
+
+@pytest.mark.parametrize(
+    ("entries", "tokens"),
+    [((_OWNER, _BARE), [2000, 10]), ((_BARE, _OWNER), [10, 2000])],
+    ids=["owner first", "bare first"],
+)
+def test_report_checks_each_shared_entry_against_its_own_price(
+    project, monkeypatch, capsys, entries, tokens
+):
+    """A long reply on the owner's price is no write-rate gap of the other entry."""
+    unpriced = _model("gpt-unlisted", name="unpriced")
+
+    result = _shared_model_run(
+        project, monkeypatch, capsys, (*entries, unpriced), [*tokens, 10]
+    )
+
+    assert "unavailable; one or more models lack pricing" in reporting.report(result)
+
+
+def test_paired_by_route_gives_the_nth_row_the_nth_entry_of_its_route():
+    first = {"model": "a", "n": 1}
+    between = {"provider": "openai", "model": "a", "n": 2}
+    second = {"provider": "openai_compatible", "model": "a", "n": 3}
+    third = {"model": "a", "n": 4}
+    others = [
+        {"provider": "openai_compatible", "model": "a", "n": "x"},
+        {"provider": "openai", "model": "a", "n": "y"},
+        {"model": "a", "n": "z"},
+    ]
+
+    pairs = paired_by_route([first, between, second, third], others)
+
+    assert [(row["n"], other and other["n"]) for row, other in pairs] == [
+        (1, "x"),
+        (2, "y"),
+        (3, "z"),
+        (4, None),
+    ]
 
 
 def _saved_openrouter_gpt(project, monkeypatch):

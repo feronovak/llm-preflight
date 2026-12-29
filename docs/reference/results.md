@@ -91,7 +91,8 @@ as a setting (`request.provider_options.service_tier`) or a saved price that
 does not say what cache writes cost. It is present only when
 `maximum_estimated_cost_usd` is `null` and a cause is known, with or without a
 cost limit; when only a price is missing the key is absent. An approval receipt
-does not hash it, so receipts recorded before the key existed still match.
+does not hash it, so this key alone does not stop an earlier receipt from
+matching.
 
 The `test_breakdown` row of a config prompt (the top-level `prompt`, the one
 `--prompt` selects, or a custom prompt that `profiles` or `--tests` selects)

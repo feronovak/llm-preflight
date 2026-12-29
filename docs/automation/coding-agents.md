@@ -199,9 +199,11 @@ After reviewing a dry-run plan, record—not grant—a bounded human decision in
 private local receipt. The receipt contains a review note, expiry, exact plan
 hash, and retry-expanded request/cost bounds. The hash covers that plan with
 strings under credential names masked, except in schema data such as `enum`
-([what is hashed](../guides/proof-of-preflight.md)), including the request and
-each model's id, base URL and mock response. It does not cover the prompt body, which is not
-in the plan. Printed plans stay redacted. No CLI or MCP command accepts the
+([what is hashed](../guides/proof-of-preflight.md)), including the request,
+each model's id, base URL and mock response, and digests of each selected config
+prompt's text and of the validation rule that judges it. The plan prints neither
+the text nor the rule. [What the plan hash covers](change-plans.md#what-the-plan-hash-covers)
+lists what is left out. Printed plans stay redacted. No CLI or MCP command accepts the
 receipt as paid-run authorization; the user must still explicitly authorize a
 live run. `migrate --run` is the one command that requires a recorded receipt first, and it
 still only runs because you passed `--run`. A receipt is unsigned and reusable

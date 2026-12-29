@@ -291,3 +291,40 @@ def test_without_credentials_masks_only_strings_and_null_under_credential_keys(
 ):
     assert without_credentials(value) == hashed
     assert without_credentials(without_credentials(value)) == hashed
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "_authorization_",
+        "api_key_",
+        "api-key-",
+        "apikey__",
+        "x-api-key_",
+        "x-api-key-",
+        "OPENAI_API_KEY_",
+        "Authorization-_",
+    ],
+)
+def test_trailing_separators_hide_no_credential_key(key):
+    value = {key: "plainvalue123"}
+
+    # A text pattern also masks part of an `x-api-key_` name, so only the
+    # values are compared.
+    assert list(redact_secrets(value).values()) == ["[REDACTED]"]
+    assert without_credentials(value) == {key: "[REDACTED]"}
+
+
+@pytest.mark.parametrize("key", ["token_env_", "secret_env-", "password_env__"])
+def test_masked_env_name_with_a_trailing_separator_stays_masked(key):
+    assert redact_secrets({key: "plainvalue123"}) == {key: "[REDACTED]"}
+
+
+@pytest.mark.parametrize(
+    "key", ["api_key_env", "token_env", "api_key_env_", "monkey_", "_", "-"]
+)
+def test_env_names_and_other_keys_stay_unmasked(key):
+    value = {key: "plainvalue123"}
+
+    assert redact_secrets(value) == value
+    assert without_credentials(value) == value

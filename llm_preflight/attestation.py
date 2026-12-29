@@ -50,7 +50,7 @@ from .config import (
     source_digest,
 )
 from .contracts import provenance, selection_fingerprint, value_fingerprint
-from .decision import selection_flags
+from .decision import paired_by_route, selection_flags
 from .git import run_git
 from .github_actions import ci_identity, valid_ci_field, valid_ci_identity
 from .pricing import PRICE_LAYERS, price_layer, resolve_pricing
@@ -2109,19 +2109,8 @@ def _routes(result: Mapping[str, Any]) -> list[dict[str, Any]]:
         }
         for model in result.get("models", [])
     ]
-    # The ledger keeps model order, so the n-th row of a provider and model
-    # pairs with the n-th result model of it, as `replay_config` does.
-    by_route: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-    for model in models:
-        key = (model.get("provider", "openai_compatible"), model["model"])
-        by_route.setdefault(key, []).append(model)
-    taken: dict[tuple[str, str], int] = {}
     routes = []
-    for entry in ledger:
-        key = (entry["provider"], entry["model"])
-        position = taken.get(key, 0)
-        taken[key] = position + 1
-        own = by_route.get(key, [])
+    for entry, model in paired_by_route(ledger, models):
         routes.append(
             {
                 "provider": entry["provider"],
@@ -2129,7 +2118,7 @@ def _routes(result: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "pricingAsOf": _calendar_date(entry.get("as_of")),
                 "priceSource": price_layer(entry),
                 "observedModel": observed_model(
-                    [own[position].get("observed_model")] if position < len(own) else []
+                    [model.get("observed_model")] if model is not None else []
                 ),
             }
         )

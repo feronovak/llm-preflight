@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from .redaction import REDACTED, mask_base_urls, redact_secrets
 
 if TYPE_CHECKING:
     from .shapes import Decision, ModelSummary, Result
 
+_Row = TypeVar("_Row", bound=Mapping[str, Any])
+_Other = TypeVar("_Other", bound=Mapping[str, Any])
 SCHEMA_VERSION = 1
 SAFE_NEXT_COMMAND = "llm-preflight CONFIG --doctor --json"
 _SAFE_IDENTIFIER = re.compile(r"[^A-Za-z0-9._:/@+\-]")
@@ -36,6 +39,29 @@ def result_model_name(model: dict[str, Any]) -> str:
     """The name a result gives a model: its `name` as text, else its model ID."""
     name = model.get("name")
     return str(model.get("model") if name is None else redact_secrets(name))
+
+
+def paired_by_route(
+    rows: Iterable[_Row], others: Iterable[_Other]
+) -> Iterator[tuple[_Row, _Other | None]]:
+    """Each row with the entry of `others` that shares its route, else None.
+
+    A result's pricing ledger keeps model order, so the n-th row of a provider
+    and model belongs to the n-th entry of that provider and model.
+    """
+    by_route: dict[tuple[Any, Any], list[_Other]] = {}
+    for other in others:
+        by_route.setdefault(_route(other), []).append(other)
+    taken: Counter[tuple[Any, Any]] = Counter()
+    for row in rows:
+        route = _route(row)
+        own = by_route.get(route, [])
+        yield row, own[taken[route]] if taken[route] < len(own) else None
+        taken[route] += 1
+
+
+def _route(row: Mapping[str, Any]) -> tuple[Any, Any]:
+    return row.get("provider", "openai_compatible"), row.get("model")
 
 
 def build_decision(result: Result) -> Decision:

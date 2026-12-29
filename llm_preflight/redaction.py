@@ -43,14 +43,35 @@ _LEAD = (
     rf"(?={_CHAIN_CHAR}*?(?:x-api-key|\bbearer)){_CHAIN_CHAR}+"
     rf"(?<![:=])(?=[:=]*(?!{_CHAIN_CHAR}))"
 )
-# A name tail and separator before a value, or else whatever touches the name.
-# Separators alone are no value.
+# The quote that closes a value: escaped as the opening one was, with no letter
+# or digit behind it, which would leave a part of the value in clear.
+_CLOSING_QUOTE = r"(?P=escape)(?P=quote)(?![A-Za-z0-9])"
+# A header name or `Bearer` that ends its line has its value on the next one, so
+# a quoted value stops before it and leaves it to the pattern that masks that.
+_VALUE_ON_NEXT_LINE = (
+    r"\\*(?:x-api-key(?:(?!x-api-key)(?:[A-Za-z0-9_-]|\[REDACTED\]))*|\bbearer)"
+    r"[^\S\r\n]*[:=]{0,3}[^\S\r\n]*[\r\n]"
+)
+# The rest of a quoted value on its line: up to the closing quote, else to the
+# end of the line, that quote being cut off. Each repeat starts a whole run of
+# backslashes, so nothing is left to backtrack to.
+_QUOTED_REST = (
+    rf"(?:(?!{_CLOSING_QUOTE}|{_VALUE_ON_NEXT_LINE})"
+    r"\\*[^\\\r\n][^\\\r\n\"'xXbB]*)+"
+    rf"(?:(?P<close>{_CLOSING_QUOTE})|\\*)"
+)
+# A name tail and separator before a quoted or bare value, or else whatever
+# touches the name. Separators alone are no value. A quoted name is followed by
+# `:` or `=` and a quoted value: `"x-api-key": api_key` is code, not a key.
 _X_API_KEY = re.compile(
     r"(?i)(?P<name>x-api-key)(?:"
-    rf"(?P<tail>[A-Za-z0-9_-]*)(?P<separator>{_SEPARATOR})"
+    r"(?P<tail>[A-Za-z0-9_-]*)"
+    r"(?P<name_quote>\\*[\"'](?=\s*[:=]))?"
+    rf"(?P<separator>{_SEPARATOR})"
+    rf"(?:(?P<opening>(?P<escape>\\*)(?P<quote>[\"'])){_QUOTED_REST}"
     # An already masked value counts, so a second pass keeps the name.
-    rf"(?P<value>(?:{_LEAD}(?:{_SEPARATOR}))*"
-    rf"(?:{re.escape(REDACTED)}|[._~:/+=-]*[A-Za-z0-9]{_CHAIN_CHAR}*))"
+    rf"|(?(name_quote)(?!))(?P<value>(?:{_LEAD}(?:{_SEPARATOR}))*"
+    rf"(?:{re.escape(REDACTED)}|[._~:/+=-]*[A-Za-z0-9]{_CHAIN_CHAR}*)))"
     rf"|(?P<attached>[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*))"
 )
 
@@ -72,7 +93,17 @@ def _mask_x_api_key(match: re.Match[str]) -> str:
         # `tail= word` can be a key with base64 padding.
         and not (separator.startswith("=") and separator != "=")
     )
-    return name + (tail if bare or delimited else REDACTED) + separator + REDACTED
+    return "".join(
+        (
+            name,
+            tail if bare or delimited else REDACTED,
+            match["name_quote"] or "",
+            separator,
+            match["opening"] or "",
+            REDACTED,
+            match["close"] or "",
+        )
+    )
 
 
 _SECRET_TEXT_PATTERNS: list[

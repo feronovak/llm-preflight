@@ -459,3 +459,86 @@ def test_x_api_key_text_keeps_the_name_and_masks_the_value(text, printed):
 )
 def test_x_api_key_name_without_a_value_is_printed_whole(text):
     assert redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    "text, printed",
+    [
+        ('{"x-api-key": "abcdef123"}', '{"x-api-key": "[REDACTED]"}'),
+        ("{'x-api-key': 'abcdef123'}", "{'x-api-key': '[REDACTED]'}"),
+        ('"x-api-key":"abcdef123"', '"x-api-key":"[REDACTED]"'),
+        ('{\\"x-api-key\\": \\"abcdef123\\"}', '{\\"x-api-key\\": \\"[REDACTED]\\"}'),
+        ('x-api-key: "abcdef123"', 'x-api-key: "[REDACTED]"'),
+        ("x-api-key='abcdef123'", "x-api-key='[REDACTED]'"),
+        ('"X-API-Key" = "abcdef123"', '"X-API-Key" = "[REDACTED]"'),
+        ('"x-api-key_v2": "abcdef123"', '"x-api-key_v2": "[REDACTED]"'),
+        ('"x-api-keyabc": "abcdef123"', '"x-api-key[REDACTED]": "[REDACTED]"'),
+        # The whole quoted value is masked, whatever it holds.
+        ('"x-api-key": "abc def, g!h}"', '"x-api-key": "[REDACTED]"'),
+        ('"x-api-key": " abc "', '"x-api-key": "[REDACTED]"'),
+        ('"x-api-key": "ab\'cd", "a": 1', '"x-api-key": "[REDACTED]", "a": 1'),
+        ('"x-api-key": "ab\\"cd", "a": 1', '"x-api-key": "[REDACTED]", "a": 1'),
+        # A quote with a letter or digit behind it closes nothing.
+        ("x-api-key: 'abc'def' rejected", "x-api-key: '[REDACTED]' rejected"),
+        (
+            "'x-api-key: ' or x-api-key: 'abcdef123'",
+            "'x-api-key: '[REDACTED]'",
+        ),
+        (
+            '{\\"x-api-key\\": \\"ab\\\\\\"cd ef\\"}',
+            '{\\"x-api-key\\": \\"[REDACTED]\\"}',
+        ),
+        # A value whose closing quote is cut off.
+        ('"x-api-key": "abc def', '"x-api-key": "[REDACTED]'),
+        ('"x-api-key": "abc def\\', '"x-api-key": "[REDACTED]'),
+        ('\\"x-api-key\\": \\"abc def\\', '\\"x-api-key\\": \\"[REDACTED]'),
+        ('x-api-key="abc def\nretrying', 'x-api-key="[REDACTED]\nretrying'),
+        # A value on the next line stays masked behind an unclosed quote.
+        (
+            'x-api-key: "ab x-api-key:\nef123',
+            'x-api-key: "[REDACTED]x-api-key:\n[REDACTED]',
+        ),
+        (
+            'x-api-key: "ab Bearer\nabcdefghij0123456789',
+            'x-api-key: "[REDACTED]Bearer\n[REDACTED]',
+        ),
+        # The same behind a backslash, and behind a tail that is masked.
+        (
+            'x-api-key: "ab \\x-api-key_AIza%s\nef123' % ("a" * 20),
+            'x-api-key: "[REDACTED]\\x-api-key[REDACTED]\n[REDACTED]',
+        ),
+        # Two values on one line, the second behind a masked one.
+        (
+            'x-api-key: "ab cd", x-api-key: ef123',
+            'x-api-key: "[REDACTED]", x-api-key: [REDACTED]',
+        ),
+    ],
+)
+def test_quoted_x_api_key_value_is_masked(text, printed):
+    assert redact_secrets(text) == printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"x-api-key": api_key}',
+        '"x-api-key": os.environ["KEY"]',
+        '{"x-api-key": ""}',
+        '{\\"x-api-key\\": \\"\\"}',
+        "x-api-key: ''",
+        'Missing "x-api-key" header',
+        "the \"x-api-key\" 'header'",
+    ],
+)
+def test_quoted_x_api_key_name_without_a_quoted_value_is_printed_whole(text):
+    assert redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    "run", ['"', "'", "\\", ":", "=", " ", '\\"', "a\\", "x-api-key", "bearer "]
+)
+def test_long_run_after_x_api_key_is_masked_in_linear_time(run):
+    long_run = run * 200_000
+    for prefix in ("x-api-key", 'x-api-key"', 'x-api-key: "', 'x-api-key: \\\\"'):
+        redact_secrets(prefix + long_run)

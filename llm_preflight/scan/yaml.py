@@ -857,7 +857,9 @@ def _is_template_line(doc: _Document, state: _State) -> bool:
     assert state.listing  # nosec B101  # the caller asked
     # A line of letters inside a template equals its own shape, so a line that
     # begins before the end of the judged templates is not one without any.
-    if state.mapped or (state.shape == state.raw and state.offset >= state.templates[0]):
+    if state.mapped or (
+        state.shape == state.raw and state.offset >= state.templates[0]
+    ):
         return False
     at = state.offset + state.indent
     judged_to, alone = state.templates

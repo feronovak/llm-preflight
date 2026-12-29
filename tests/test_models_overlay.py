@@ -1125,11 +1125,11 @@ def test_plan_hash_ignores_the_models_data_path(project):
     assert len(hashes) == 1
 
 
-def test_receipt_recorded_before_the_flag_still_verifies(project):
-    """The hash recorded for this plan on this day before the flag was added."""
+def test_plan_hash_with_an_overlay_is_pinned(project):
+    """The hash of this plan on this day; the flag adds nothing to it."""
     _retiring_overlay(project, "rows.json")
     config = _config(project, _model("gpt-4.1"))
-    recorded = "dcd7dea3687cd776d55e275d31e2cea453d56d6f7182d35b8c636168fd94b6a1"  # pragma: allowlist secret
+    recorded = "4d3a3b61c183f373be602aed5046e930de8e76d75d6b5835ddac3ee7dcd30157"  # pragma: allowlist secret
 
     assert _hash_with(config, "rows.json") == recorded
 

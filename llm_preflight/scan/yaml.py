@@ -126,7 +126,7 @@ _TEMPLATE = re.compile(
 _TEMPLATE_ENDS = {"{{": "}}", "{%": "%}", "{#": "#}"}
 _OPENER = len("{{")  # a match this long is an opener alone, not a whole template
 # Every character but the ones that end a line.
-_NO_LINE_END = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+_NO_LINE_END = re.compile(f"[^{_LINE_END}]")
 # What may follow a quoted scalar on its line. A quote inside a template ends
 # no scalar, as in `"{{ include "name" . }}"`.
 _SCALAR_END = re.compile(r"\s*(?:[,\]}:#]|$)")
@@ -226,7 +226,7 @@ def known_words(text: str, bundled: frozenset[str]) -> set[str]:
 _USUAL_NEXT = re.compile(r"[ \t]*(?:[,\]}#]|\r?\n(?:[ \t]*[\w.-]+:\s|([ \t]*)-[ \t]))")
 _ONE_LINE = 1 << 30  # a column no line is beyond: the value ends on its line
 _NOT_TEXT = ("#", "<", "%", "{{", "{%", "{#")
-_REST_OF_LINE = re.compile("[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]*")
+_REST_OF_LINE = re.compile(f"[^{_LINE_END}]*")
 _REST_OF_ITEM = re.compile(r"[^\[\]{},'\"#]*")
 # A line, or what it holds of a value, that is only markers, anchors and tags.
 _NO_VALUE = re.compile(r"(?:[ \t]*(?:(?P<mark>[-?:])|[&!][^\s\[\]{},]*)(?!\S))+")
@@ -377,6 +377,7 @@ class _State:
 
     block: int | None = None  # indent of the key that opened a block scalar
     listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
+    dashes: tuple[int, ...] = ()  # columns of the lists open under it, outer first
     child: int | None = None  # indent of the entries of a mapping under it
     awaiting: bool = False  # the value of the listing key may be on the next line
     depth: int = 0  # flow collections still open from earlier lines
@@ -388,6 +389,7 @@ class _State:
     block_scalar: bool = False  # whether that scalar is a block, which may hold `a: b`
     env: _Env | None = None
     # The line being read in full.
+    in_list: bool = False  # it is an item of one of the lists in `dashes`
     offset: int = 0
     raw: str = ""  # as it is written
     shape: str = ""  # with its templates as letters
@@ -673,6 +675,7 @@ def _read_line(doc: _Document, state: _State) -> None:
     if begins and alone and (state.depth or alone[0] in "&![" or alone in doc.known):
         _unkeyed_hits(doc, state, item, due)
     if state.listing:
+        state.in_list = _in_open_list(state, item, alone == "-", due)
         _listed_hits(doc, state, item, alone, next_line)
     if ":" in read:  # a key
         _keyed_hits(doc, state, read)
@@ -780,6 +783,38 @@ def _unkeyed_hits(
         state.hits.extend(_bare_hits(doc, at, value, beyond, beyond_item))
 
 
+def _in_open_list(
+    state: _State, item: re.Match[str] | None, lone_dash: bool, due: bool
+) -> bool:
+    """Whether the line is an item of a list the listing key holds, at any depth.
+
+    Notes the columns of its dashes. A list below another key is not one of them.
+    """
+    code, indent, dashes = state.code, state.indent, state.dashes
+    if state.in_text or state.depth or state.rest is not None:
+        return False
+    index = bisect_left(dashes, indent)
+    if not (item or lone_dash):
+        if index < len(dashes) and _KEY_LINE.match(code, indent):
+            state.dashes = dashes[:index]  # a key ends the lists it is not inside
+        return False
+    if not dashes:  # the first list, or one below another key of a mapping
+        if state.listing and state.listing[2] not in (None, indent):
+            return False
+    elif dashes[index : index + 1] != (indent,):
+        # Not beside an open list; one starts here only below a dash left alone.
+        above = bisect_left(dashes, state.below)
+        if not (due and above < index and dashes[above] == state.below):
+            return False
+    end = item.start("item") if item and not lone_dash else len(code)
+    own, at = [], indent
+    while at >= 0:
+        own.append(at)
+        at = code.find("-", at + 1, end)
+    state.dashes = (*dashes[:index], *own)
+    return True
+
+
 def _listed_hits(
     doc: _Document,
     state: _State,
@@ -794,22 +829,33 @@ def _listed_hits(
     block: list[Hit] = []
     # The pattern can match nothing, so `match` never returns None.
     mark = _YAML_DECORATION.match(alone).end()  # type: ignore[union-attr]
-    column = indent if item else key_indent
+    lone_dash = alone == "-"  # its value is on a later line
+    column = indent if item or lone_dash else key_indent
+    # In a list inside a list, the block is beyond the last dash.
+    inner = len(code) - 1 if lone_dash else column
+    if item and not lone_dash:
+        inner = code.rfind("-", 0, item.start("item"))
     if (
-        (item or next_line)
+        (item or lone_dash or next_line)
         and not state.in_text
         and column >= key_indent
-        and item_indent in (None, column)
-        and (0 < mark == len(alone) or _BLOCK_MARK.fullmatch(alone, mark))
+        and (state.in_list or item_indent in (None, column))
+        and (lone_dash or 0 < mark == len(alone) or _BLOCK_MARK.fullmatch(alone, mark))
     ):
         line_end = offset + len(state.raw)
-        # Below an anchor or tag alone, the block mark is on a later line.
-        lone = mark == len(alone)
-        end = _mark_below(doc.text, line_end, column) if lone else line_end
+        # Below a dash, an anchor or a tag alone, the block mark is on a later line.
+        above = inner if lone_dash else column
+        lone = lone_dash or mark == len(alone)
+        end = _mark_below(doc.text, line_end, above) if lone else line_end
         if end is not None:
-            block += _block_value(doc.text, end, column, key)
+            block += _block_value(doc.text, end, above, key, inner)
+            # Below a dash alone, text that looks like an item is read as one.
+            if lone_dash and block and _MARKERS.match(block[0].value):
+                block.clear()
             state.hits.extend(block)
-    if item and indent >= key_indent:
+    if lone_dash and indent == key_indent and item_indent in (None, indent):
+        state.listing = (key, key_indent, indent)
+    elif item and indent >= key_indent:
         if item_indent in (None, indent):
             state.listing = (key, key_indent, indent)
             # A block that was read is not counted at its mark too.
@@ -820,7 +866,7 @@ def _listed_hits(
                 state.hits.extend(_yaml_value(doc.text, start, rest, key, dash))
     elif (
         next_line
-        and not block
+        and (lone_dash or not block)  # a lone dash is not the block's line
         and (state.depth or indent > key_indent)
         and _is_next_line_value(code[indent:], in_flow=state.depth > 0)
     ):
@@ -894,6 +940,7 @@ def _key_hits(
     model_key = is_model_key(key)
     if model_key and start == len(read):
         state.listing, state.child, state.awaiting = (key, column, None), None, True
+        state.dashes = ()
         return
     if not model_key:
         if key == "name":
@@ -943,7 +990,7 @@ def _note_due(doc: _Document, state: _State, depth_after: int) -> None:
 
 
 def _mark_below(text: str, end: int, column: int) -> int | None:
-    """Where the line of a lone block mark ends, below an anchor or tag alone.
+    """Where the line of a lone block mark ends, below a dash, anchor or tag alone.
 
     Only comments and more anchors and tags may stand between the two.
     """
@@ -960,12 +1007,20 @@ def _mark_below(text: str, end: int, column: int) -> int | None:
     return None
 
 
-def _block_value(text: str, end: int, column: int, key: str) -> Iterator[Hit]:
-    """The value of the block string below `end`, if it is a single line."""
+def _block_value(
+    text: str, end: int, column: int, key: str, inner: int = 0
+) -> Iterator[Hit]:
+    """The value of the block string below `end`, if it is a single line.
+
+    Its text is beyond `column`. Text beyond `inner` too, the last dash of a list
+    inside a list, ends at a line that is not.
+    """
     lines = _CONTENT_LINE.finditer(text, end)
     first, second = next(lines, None), next(lines, None)
-    lone = not second or len(second[1]) <= column
-    if first and len(first[1]) > column and lone:
+    if not first or len(first[1]) <= column:
+        return
+    limit = inner if column < inner < len(first[1]) else column
+    if not second or len(second[1]) <= limit:
         yield from _yaml_value(text, first.start(2), first[2].rstrip(), key, _ONE_LINE)
 
 

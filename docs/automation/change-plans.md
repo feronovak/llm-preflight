@@ -106,14 +106,23 @@ verdicts. It also leaves out `unknown_cost_reason`, the
 A `stale` status counts as `active`. So a release that only re-dates
 rows keeps your approvals, and a changed price or retirement date voids them.
 
+The text of a selected config prompt and the validation rule that judges it are
+covered, as
+[`test_breakdown[].prompt_sha256` and `validation_sha256`](../reference/results.md#dry-run-plan-fields):
+a change to either voids the approval, also when no cost figure moves. A prompt
+without its own rule takes the top-level `validation`, so a change there counts
+for it, and does not count for a prompt with its own rule. Not covered:
+`validation_fixtures` and top-level `tools`, neither of which is sent or judges a
+reply, an unselected prompt and the validator version.
+Built-in tests have no digests: their text and rules come with the package.
+
 A prompt run through `profiles` or `--tests` is also bound by its own `request`,
 `presets` and `system_prompt`, as
 [`test_breakdown[].request_sha256`](../reference/results.md#dry-run-plan-fields):
 a change to one of them voids the approval. The exceptions are a `_` note and a
 changed string under a credential-like key, which still verifies;
 [the field's description](../reference/results.md#dry-run-plan-fields) says which
-`_` keys are notes. Under `--prompt` they are part of the plan's `request`. Prompt text and validation rules are not covered, so a change
-to them is noticed only when it changes something else in the plan.
+`_` keys are notes. Under `--prompt` they are part of the plan's `request`.
 
 The same plan has the same hash on every supported Python version.
 

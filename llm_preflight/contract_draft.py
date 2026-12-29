@@ -22,6 +22,7 @@ from typing import Any
 from . import redaction
 from .config import validate_config_validations
 from .contracts import (
+    OUTPUT_SCHEMA_KEYWORDS,
     SCHEMA_TYPES,
     check_contract,
     validate_output_schema,
@@ -1553,18 +1554,6 @@ def _fail_fixtures(
 
 # --- JSON Schema files ----------------------------------------------------
 
-_SCHEMA_KEYWORDS = {
-    "type",
-    "properties",
-    "required",
-    "items",
-    "minItems",
-    "maxItems",
-    "enum",
-    "additionalProperties",
-    "minimum",
-    "maximum",
-}
 # Annotations carry no constraint, so leaving them out changes no verdict.
 _SCHEMA_ANNOTATIONS = {
     "$schema",
@@ -1718,7 +1707,7 @@ class _SchemaMapper:
     ) -> list[str]:
         dropped = []
         for key in value:
-            if key not in _SCHEMA_KEYWORDS and key not in _SCHEMA_ANNOTATIONS:
+            if key not in OUTPUT_SCHEMA_KEYWORDS and key not in _SCHEMA_ANNOTATIONS:
                 dropped.append(key)
                 self._skip(
                     (*path, key),

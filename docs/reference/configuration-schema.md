@@ -38,7 +38,9 @@ refused.
 
 With `--env`, the config with that environment over it needs the same required
 settings as the file, and each of its prompts needs `name` and `prompt`;
-`prompt_file` is not read inside an environment.
+`prompt_file` is not read inside an environment. Image paths in an environment
+are read from the config file's folder, and checked only when `--env` selects
+that environment.
 
 `migrate` needs no prompt to report, so a file with only `models` is valid for it.
 `pricing-refresh`, and planning a replacement in `migrate --output` or

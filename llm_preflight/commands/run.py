@@ -298,15 +298,8 @@ def _load_replay(parser: argparse.ArgumentParser, args: argparse.Namespace) -> L
         parser.error(str(exc))
     # Before the `--env` overlay, which may raise them.
     saved_limits = {key: config[key] for key in LIMIT_KEYS if key in config}
-    if config.get("request", {}).get("input_images"):
-        if not source_config_path or (
-            not args.trust_result_routes
-            and comparison.is_network_path(source_config_path)
-        ):
-            parser.error(
-                "--replay with input_images requires the recorded source config path"
-            )
-        config["_config_dir"] = str(Path(source_config_path).parent.resolve())
+    # Only the recorded source config path says where the images are.
+    config.pop("_config_dir", None)
     # An env file can redirect traffic, so a result alone never picks one.
     env_path = None
     if source is not None:
@@ -314,6 +307,32 @@ def _load_replay(parser: argparse.ArgumentParser, args: argparse.Namespace) -> L
     elif args.trust_result_routes or args.env_file:
         env_path = Path(source_config_path or args.replay)
     return Loaded(config, env_path, replayed, source, saved_limits)
+
+
+def _names_images(config: dict[str, Any]) -> bool:
+    prompts = config.get("prompts", [])
+    requests = [config.get("request"), *(prompt.get("request") for prompt in prompts)]
+    return any(request and request.get("input_images") for request in requests)
+
+
+def _set_replay_image_folder(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    loaded: Loaded,
+    resolved: dict[str, Any],
+) -> None:
+    """Point a replay with images at the folder of its recorded source config.
+
+    `resolved` has `--env` applied, so another environment's images do not count.
+    """
+    if loaded.replayed is None or not _names_images(resolved):
+        return
+    path = loaded.replayed.get("source_config_path")
+    if not path or (not args.trust_result_routes and comparison.is_network_path(path)):
+        parser.error(
+            "--replay with input_images requires the recorded source config path"
+        )
+    loaded.config["_config_dir"] = str(Path(path).parent.resolve())
 
 
 def _load_file(parser: argparse.ArgumentParser, args: argparse.Namespace) -> Loaded:
@@ -348,9 +367,9 @@ def _apply_environment(
     """The loaded config with `--env` applied, and a replay held to its limits."""
     if loaded.replayed is not None:
         # First: a masked schema also fails validation, with an error that hides why.
-        comparison.refuse_masked_text(
-            resolve_config(loaded.config, args.environment_name), loaded.replayed
-        )
+        resolved = resolve_config(loaded.config, args.environment_name)
+        comparison.refuse_masked_text(resolved, loaded.replayed)
+        _set_replay_image_folder(parser, args, loaded, resolved)
     config = prepare_config(loaded.config, args.environment_name)
     if loaded.replayed is None:
         return config

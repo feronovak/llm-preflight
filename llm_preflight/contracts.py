@@ -28,6 +28,19 @@ _BEHAVIOUR_HEADERS = frozenset({"anthropic-beta", "anthropic-version"})
 
 _TOOL_NAME = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
 SCHEMA_TYPES = {"object", "array", "string", "number", "integer", "boolean"}
+# The keywords the output-schema subset enforces; `draft-contract` writes no other.
+OUTPUT_SCHEMA_KEYWORDS = {
+    "type",
+    "properties",
+    "required",
+    "items",
+    "minItems",
+    "maxItems",
+    "enum",
+    "additionalProperties",
+    "minimum",
+    "maximum",
+}
 _REASON_RESPONSE_CHARS = 80
 
 
@@ -150,19 +163,7 @@ def validate_output_schema(schema: Any, location: str) -> None:  # noqa: C901, P
     """Reject output constraints that the portable validator cannot enforce."""
     if not isinstance(schema, dict):
         raise ValueError(f"{location} must be an object")  # noqa: TRY004 - callers catch ValueError
-    allowed = {
-        "type",
-        "properties",
-        "required",
-        "items",
-        "minItems",
-        "maxItems",
-        "enum",
-        "additionalProperties",
-        "minimum",
-        "maximum",
-    }
-    unknown = sorted(set(schema) - allowed)
+    unknown = sorted(set(schema) - OUTPUT_SCHEMA_KEYWORDS)
     if unknown:
         raise ValueError(
             f"{location}: unsupported output-schema keywords: {', '.join(unknown)}; "
@@ -646,7 +647,7 @@ def _prompt_fingerprints(
     entries = [
         {
             "name": redact_secrets(name),
-            "sha256": hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest(),
+            "sha256": prompt_fingerprint(text),
             "chars": len(text),
             "request_sha256": request_fingerprint(options),
         }
@@ -657,6 +658,16 @@ def _prompt_fingerprints(
         for entry in entries
     }
     return list(unique.values())
+
+
+def prompt_fingerprint(text: str) -> str:
+    """Hash one prompt's text as `provenance.prompts[].sha256` records it."""
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def validation_fingerprint(evaluator: dict[str, Any]) -> str:
+    """Hash the rule a reply is judged by, with credential strings masked."""
+    return value_fingerprint(without_credentials(evaluator))
 
 
 def request_fingerprint(options: dict[str, Any]) -> str:

@@ -754,7 +754,7 @@ def _named(reference: str, ctx: _Context, where: _Where, node: ast.AST) -> _Mapp
     target = model_class(ctx.index, reference, file, at)
     reason = ""
     if target is not None:
-        ordered = order_decides(ctx.index, reference, file, target)
+        ordered = order_decides(ctx.index, reference, file, target, at)
         reason = _ORDER if ordered else ctx.full()
         if not reason:
             return _class_schema(target, ctx, where.path)
@@ -972,6 +972,11 @@ def _enum_values(cls: Class) -> list[Any] | None:
     return values if literal else None
 
 
+def _header(cls: Class) -> At:
+    """Where the base list of `cls` is read."""
+    return At(cls.outer, cls.node.lineno)
+
+
 def _bases(cls: Class, ctx: _Context) -> list[Class]:
     """The direct bases that are models and were read, as written."""
     found = ((base, base_class(ctx.index, cls, base)) for base in cls.node.bases)
@@ -981,7 +986,7 @@ def _bases(cls: Class, ctx: _Context) -> list[Class]:
         if parent is not None
         and parent.kind
         and not order_decides(
-            ctx.index, dotted_name(base, plain=True), cls.file, parent
+            ctx.index, dotted_name(base, plain=True), cls.file, parent, _header(cls)
         )
     ]
 
@@ -1063,7 +1068,9 @@ def _note_unknown_bases(
                     continue
                 several = len(base_classes(ctx.index, entry, base)) > 1
                 reason = _SEVERAL if several else _NO_BASE
-            elif order_decides(ctx.index, reference, entry.file, parent):
+            elif order_decides(
+                ctx.index, reference, entry.file, parent, _header(entry)
+            ):
                 reason = _ORDER
             elif cls.kind == "pydantic" and not parent.kind:
                 defaulted |= _class_attributes(parent)

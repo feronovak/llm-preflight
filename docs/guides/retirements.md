@@ -241,8 +241,11 @@ only in a comment counts. It does not see:
   words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,
   are read only at their own model keys;
 - in a YAML list under a model key, an item on a template's own line, as in
-  `{{ if x }}  - o3`, at or left of the column of that key, and the items after
-  it;
+  `{{ if x }}  - o3`, at any column; where that line is at or left of the column
+  of the key, the items after it too;
+- in YAML, a value or a `[...]` list on the line after a template line that is
+  at or left of the column of its model key, as in `model:`, `{{- if x }}`,
+  `o1` or `models:`, `{{- if x }}`, `[o1, o3]`;
 - in YAML, a list under a model key in one template branch after a mapping in
   the other, as in `models:`, `a: b`, `{{- else }}`, `- o1`;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript

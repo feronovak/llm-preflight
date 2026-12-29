@@ -855,13 +855,14 @@ def _is_template_line(doc: _Document, state: _State) -> bool:
     that stands inside a template, which names no list after it.
     """
     assert state.listing  # nosec B101  # the caller asked
-    if state.mapped:
+    # A line of letters inside a template equals its own shape, so a line that
+    # begins before the end of the judged templates is not one without any.
+    if state.mapped or (state.shape == state.raw and state.offset >= state.templates[0]):
         return False
     at = state.offset + state.indent
     judged_to, alone = state.templates
     if at >= judged_to:
-        # Asked here, as a line of letters inside a template equals its shape.
-        if state.shape == state.raw or state.indent > state.listing[1]:
+        if state.indent > state.listing[1]:
             return False
         index = bisect_right(doc.ends, at)
         if index == len(doc.starts) or doc.starts[index] > at:

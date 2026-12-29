@@ -4040,6 +4040,107 @@ def test_an_import_on_the_line_of_its_block_may_not_run(tmp_path, line):
     assert _reasons(report) == [("Base", _LISTED)]
 
 
+@pytest.mark.parametrize("above", [False, True])
+@pytest.mark.parametrize(
+    ("name", "listed"), [("_Base", ""), ("Base", '__all__ = ["Other"]\n')]
+)
+def test_a_star_import_that_does_not_hand_on_a_name_keeps_the_own_class(
+    tmp_path, name, listed, above
+):
+    own = f"class {name}(BaseModel):\n    own: int\n"
+    use = (_TYPED if above else _MID).replace("Base\n", f"{name}\n")
+    use = use.replace("(Base)", f"({name})")
+    b = (
+        f"{_HEADER}from a import *\n\n{use}\n{own}"
+        if above
+        else f"{_HEADER}{own}\nfrom a import *\n\n{use}"
+    )
+    a = _HEADER + listed + _MODEL.format("x").replace("class Base", f"class {name}")
+
+    report = build_report(_files(tmp_path, {"a.py": a, "b.py": b}), "b.py:Mid")
+
+    assert _from_base(report) == ["own"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize(
+    "a",
+    [
+        '__all__ = ["Base"]\n' + _MODEL.format("x"),
+        '__all__ = ("Other", "Base")\n' + _MODEL.format("x"),
+    ],
+)
+def test_a_star_import_of_a_listed_name_replaces_the_declaration(tmp_path, a):
+    files = {"a.py": _HEADER + a, "b.py": f"{_OWN}from a import *\n\n{_MID}"}
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert _from_base(report) == ["x"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize(
+    "a",
+    [
+        "__all__ = []\n__all__ += NAMES\n" + _MODEL.format("x"),
+        '__all__ = ["Other"]\n__all__.append("Base")\n' + _MODEL.format("x"),
+        "from c import __all__\n" + _MODEL.format("x"),
+        # passed on from a file that may hold it back
+        "from c import *\n",
+    ],
+)
+def test_a_star_import_that_may_not_hand_on_a_name_is_not_inferred(tmp_path, a):
+    files = {
+        "a.py": _HEADER + a,
+        "c.py": _HEADER + '__all__ = ["Base"]\n' + _MODEL.format("y"),
+        "b.py": f"{_OWN}from a import *\n\n{_MID}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Base", _LISTED)]
+
+
+@pytest.mark.parametrize(
+    "a",
+    [
+        # The class stands in a block, so `import *` may bring nothing.
+        "if DEBUG:\n" + textwrap.indent(_MODEL.format("x"), "    "),
+        # The name is set by assignment.
+        "class Other(BaseModel):\n    x: int\n\nBase = Other\n",
+    ],
+)
+def test_a_star_import_that_may_bring_another_thing_is_not_inferred(tmp_path, a):
+    files = {"a.py": _HEADER + a, "b.py": f"{_OWN}from a import *\n\n{_MID}"}
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Base", _LISTED)]
+
+
+@pytest.mark.parametrize(
+    ("init", "b"),
+    [
+        # The package has not run its own `Base` yet, or has: p/b.py cannot tell.
+        ("from .b import Mid\n" + _OWN, f"{_OWN}from . import *\n\n{_MID}"),
+        # The package hands p/b.py its own class back.
+        (
+            _MODEL.format("x") + "from .b import Base\n",
+            f"{_OWN}from . import *\n\n{_MID}",
+        ),
+    ],
+)
+def test_a_package_that_imports_its_module_back_is_not_inferred(tmp_path, init, b):
+    files = {"p/__init__.py": _HEADER + init, "p/b.py": b}
+
+    report = build_report(_files(tmp_path, files), "p/b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Base", _LISTED)]
+
+
 def test_a_later_import_that_was_not_read_is_not_inferred(tmp_path):
     root = _files(tmp_path, {"b.py": f"{_OWN}from missing import Base\n\n{_TYPED}"})
 
@@ -4138,19 +4239,39 @@ def test_a_call_site_takes_the_class_imported_below_a_declaration(
         assert {item["file"] for item in report["candidates"]} == {"a.py", "b.py"}
 
 
-def test_a_ring_of_files_that_import_over_a_declaration_is_read_quickly(tmp_path):
-    files = {
-        f"m{n}.py": f"{_OWN}from m{(n + 1) % 800} import Base\n\n"
-        f"class K{n}(Base):\n    z: int\n"
-        for n in range(800)
-    }
+@pytest.mark.parametrize(
+    ("m", "listed"),
+    [
+        (
+            "{own}from m{next} import Base\n\nclass K{n}(Base):\n    z: int\n",
+            ["Base"],
+        ),
+        (
+            "{own}from m{next} import *\nfrom a import *\n\nclass K{n}(Base):\n    z: int\n",
+            ["Base"],
+        ),
+        # The `import *` lines stand below the class.
+        (
+            "{own}class K{n}({base}):\n    z: int\n\nfrom m{next} import *\nfrom a import *\n",
+            [],
+        ),
+    ],
+)
+def test_a_ring_of_files_that_import_over_a_declaration_is_read_quickly(
+    tmp_path, m, listed
+):
+    files = {"a.py": _OWN + "import m0\n"}
+    for n in range(800):
+        files[f"m{n}.py"] = m.format(
+            own=_OWN, n=n, next=(n + 1) % 800, base=f"K{n + 1}" if n < 799 else "Base"
+        )
     _files(tmp_path, files)
     started = time.monotonic()
 
     report = build_report(tmp_path, "m0.py:K0")
 
     assert time.monotonic() - started < 5
-    assert _not_inferred(report) == ["Base"]
+    assert _not_inferred(report) == listed
 
 
 _PYDANTIC = "from pydantic import BaseModel\n\n"

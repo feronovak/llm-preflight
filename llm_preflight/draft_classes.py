@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import itertools
 import os
 import sys
 from collections.abc import Iterator
@@ -113,6 +114,10 @@ class Index:
     reimports: dict[tuple[str, str, int], list[tuple[int, _Place | None, bool]]] = (
         field(default_factory=dict)
     )
+    always: dict[str, set[int]] = field(default_factory=dict)  # see `_bindings`
+    # file -> its `__all__`: None without one, empty when it is not one plain list
+    listed: dict[str, list[Any] | None] = field(default_factory=dict)
+    rings: dict[str, int] = field(default_factory=dict)  # see `_ring`
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # (file, reference) -> what its named imports lead to, and the `try`s
@@ -155,6 +160,12 @@ def _catches_import(handler: ast.ExceptHandler) -> bool:
     return any(base_name(item) in _IMPORT_ERRORS for item in caught)
 
 
+def _statements_in(node: ast.AST) -> list[ast.AST]:
+    """What stands directly in `node`, its expressions aside: they bind no class."""
+    kinds = (ast.stmt, ast.excepthandler, ast.match_case)
+    return [n for n in ast.iter_child_nodes(node) if isinstance(n, kinds)]
+
+
 def _imports(tree: ast.Module) -> dict[str, list[Import]]:
     # A dict of keys: a file can repeat one import in every function.
     found: dict[str, dict[Import, None]] = {}
@@ -183,7 +194,7 @@ def _imports(tree: ast.Module) -> dict[str, list[Import]]:
             ]
             pending += [(n, tried, after) for n in node.finalbody]
         else:
-            pending += [(n, tried, after) for n in ast.iter_child_nodes(node)]
+            pending += [(n, tried, after) for n in _statements_in(node)]
     return {name: list(items) for name, items in found.items()}
 
 
@@ -197,7 +208,7 @@ def _declared_classes(
 ) -> list[tuple[ast.ClassDef, tuple[ast.AST, ...]]]:
     """Every class under `node`, with the classes and functions around it."""
     found: list[tuple[ast.ClassDef, tuple[ast.AST, ...]]] = []
-    for child in ast.iter_child_nodes(node):
+    for child in _statements_in(node):
         inside = outer
         if isinstance(child, ast.ClassDef):
             found.append((child, outer))
@@ -211,7 +222,9 @@ def _assigned_names(tree: ast.Module) -> set[str]:
     """Names the file binds with an assignment or a `type` statement."""
     alias = getattr(ast, "TypeAlias", ())  # Python 3.12 and later
     targets: list[ast.expr] = []
-    for node in ast.walk(tree):
+    pending: list[ast.AST] = [tree]
+    for node in pending:  # grows while it is read
+        pending += _statements_in(node)
         if isinstance(node, ast.Assign):
             targets += node.targets
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
@@ -686,6 +699,11 @@ def _bindings(index: Index, file: str) -> _Bound:
     if file in index.bindings:
         return index.bindings[file]
     bound = index.bindings[file] = {}
+    kinds = (ast.ClassDef, ast.Import, ast.ImportFrom)
+    # The lines of those in no block: an `if` or a `try` may not run its own.
+    index.always[file] = {
+        node.lineno for node in index.trees[file].body if isinstance(node, kinds)
+    }
     for node in _run_statements(index.trees[file].body):
         if isinstance(node, ast.ClassDef):
             bound.setdefault(node.name, []).append((node.lineno, 0, ()))
@@ -738,20 +756,14 @@ def _run_between(index: Index, source: str, name: str) -> set[str]:
                 lines += [line for line, _, _ in bound["*"]]
         runs = _runs(index, source) if len(lines) > 1 else []
         pending = [to for line, to in runs if min(lines) < line < max(lines)]
-        index.between[source, name] = _run_by(index, pending, source)
+        found = index.between[source, name] = set()
+        while pending:
+            file = pending.pop()
+            # `source` and the packages it is in are still loading
+            if file != source and file not in found and not _holds(file, source):
+                found.add(file)
+                pending += [to for _, to in _runs(index, file)]
     return index.between[source, name]
-
-
-def _run_by(index: Index, pending: list[str], source: str) -> set[str]:
-    """The files that importing `pending` in `source` can run."""
-    found: set[str] = set()
-    while pending:
-        file = pending.pop()
-        # `source` and the packages it is in are still loading
-        if file != source and file not in found and not _holds(file, source):
-            found.add(file)
-            pending += [to for _, to in _runs(index, file)]
-    return found
 
 
 def order_decides(index: Index, reference: str, file: str, meant: Class) -> bool:
@@ -793,6 +805,44 @@ def order_decides(index: Index, reference: str, file: str, meant: Class) -> bool
     return False
 
 
+def _ring(index: Index, file: str) -> int:
+    """The group of files that import each other which `file` is in."""
+    if not index.rings:
+        edges: dict[str, list[str]] = {name: [] for name in index.trees}
+        for name, found in edges.items():
+            for _, level, to in itertools.chain(*_bindings(index, name).values()):
+                for size in range(len(to) + 1):
+                    source = _module_file(index, level, list(to[:size]), name)
+                    # A package `name` is in has started: only what is taken from it.
+                    if source and (size == len(to) - 1 or not _holds(source, name)):
+                        found.append(source)
+        for number, members in enumerate(_star_groups(edges)):
+            index.rings.update(dict.fromkeys(members, number))
+    return index.rings[file]
+
+
+def _handed(index: Index, file: str, name: str) -> bool | None:
+    """Whether `import *` of `file` binds `name`; None where that is not certain."""
+    bound = _bindings(index, file)
+    if file not in index.listed:
+        tree = index.trees[file]
+        used = [n for n in ast.walk(tree) if getattr(n, "id", "") == "__all__"]
+        lists = [
+            getattr(n, "value", n) for n in tree.body if vars(n).get("targets") == used
+        ]
+        items = (
+            getattr(lists[0], "elts", []) if lists and "__all__" not in bound else []
+        )
+        plain = all(isinstance(item, ast.Constant) for item in items)
+        names = [item.value for item in items] if plain else []
+        index.listed[file] = names if used or "__all__" in bound else None
+    listed = index.listed[file]
+    if listed is not None:
+        return name in listed if listed else None
+    lines = {line for line, _, _ in bound.get(name, [])}
+    return not name.startswith("_") and (bool(lines & index.always[file]) or None)
+
+
 def _reimports(
     index: Index, cls: Class, at: At
 ) -> Iterator[tuple[_Place | None, bool]]:
@@ -804,32 +854,31 @@ def _reimports(
     # the place is read there only if nothing else is.
     late = any(not isinstance(node, ast.ClassDef) for node in at.outer)
     start = cls.node.lineno if late or cls.node.lineno < end else 0
-    key = (cls.file, cls.name, start)
+    file, name, _ = key = cls.file, cls.name, start
     if key not in index.reimports:
-        stars = index.stars = index.stars or _build_stars(index)
-        bound = _bindings(index, cls.file)
-        body = index.trees[cls.file].body
-        top = {n.lineno for n in body if isinstance(n, (ast.Import, ast.ImportFrom))}
+        bound = _bindings(index, file)
         found: list[tuple[int, _Place | None, bool]] = []
-        for line, level, to in [*bound.get(cls.name, []), *bound.get("*", [])]:
-            source = _module_file(index, level, list(to[:-1]), cls.file)
+        for line, level, to in [*bound.get(name, []), *bound.get("*", [])]:
+            if not to or line <= start:
+                continue
+            source = _module_file(index, level, list(to[:-1]), file)
             place: _Place | None = (source, to[-1]) if source else None
+            handed: bool | None = True
             if to[-1:] == ("*",):
-                if not source:
+                handed = _handed(index, source, name) if source else False
+                if not source or handed is False:
                     continue  # an `import *` that was not read is not counted
-                place = (stars.group[source], cls.name)
-            if to and line > start:
-                # An import that comes back here can bring the declared class.
-                back = source and any(
-                    to == cls.file
-                    for file in _run_by(index, [source], cls.file)
-                    for _, to in _runs(index, file)
-                )
-                found.append((line, place, line in top and not back))
+                stars = index.stars = index.stars or _build_stars(index)
+                binds = name in _bindings(index, source)
+                place = (source if binds else stars.group[source], name)
+            # An import that comes back here can bring the declared class.
+            back = source and _ring(index, source) == _ring(index, file)
+            sure = line in index.always[file] and handed is True and not back
+            found.append((line, place, sure))
         index.reimports[key] = sorted(found, key=lambda item: -item[0])
-    for line, place, always in index.reimports[key] if not cls.outer else ():
+    for line, place, gone in index.reimports[key] if not cls.outer else ():
         if late or line < end:
-            yield place, always and line < end
+            yield place, gone and line < end
 
 
 def _rebound(index: Index, cls: Class, at: At) -> _Meanings:
@@ -837,7 +886,7 @@ def _rebound(index: Index, cls: Class, at: At) -> _Meanings:
     found: _Meanings = {}
     for place, always in _reimports(index, cls, at):
         led = _without(_meanings(index, place), at) if place else {}
-        if place and isinstance(place[0], int) and not any(led.values()):
+        if place and isinstance(place[0], int) and not led:
             continue  # an `import *` that does not have the name
         found.update(led or {0: None})
         if always:

@@ -13,6 +13,7 @@ import math
 import os
 import re
 import shlex
+import warnings
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
@@ -59,7 +60,7 @@ from .model_data import is_finite_number
 from .profiles import evaluate_consumer_response, evaluate_response
 from .redaction import redact_secrets
 from .scan.files import project_files
-from .scan.python import dotted_name, is_none, parse_source
+from .scan.python import dotted_name, is_none
 
 SCHEMA_VERSION = 1
 MAX_FILE_BYTES = 1024 * 1024
@@ -261,6 +262,7 @@ class _Reader:
 
     def __init__(self, root: Path) -> None:
         self.root = root if root.is_dir() else root.parent
+        self.top = self.root.as_posix()
         selected, _unlisted, selection, _reason = project_files(root)
         self.selection = selection
         self.skipped: list[dict[str, str]] = []
@@ -270,11 +272,13 @@ class _Reader:
         self.exporting: set[str] = set()  # the files that may name `__all__`
         self.json_files: dict[str, Any] = {}
         self.read = 0
-        self._load(selected)
+        with warnings.catch_warnings():  # those the source read would print
+            warnings.simplefilter("ignore")
+            self._load(selected)
 
     def _relative(self, path: Path) -> str:
         # Every path read starts with the root; `relative_to` is slow.
-        return path.as_posix().removeprefix(self.root.as_posix()).lstrip("/")
+        return path.as_posix().removeprefix(self.top).lstrip("/")
 
     def _skip(self, name: str, reason: str) -> None:
         self.skipped.append(_skipped(name, reason))
@@ -282,7 +286,8 @@ class _Reader:
     def _load(self, selected: list[Path]) -> None:
         total = 0
         for path in selected:
-            if path.suffix.casefold() not in _READ_SUFFIXES:
+            suffix = path.suffix.casefold()
+            if suffix not in _READ_SUFFIXES:
                 continue
             name = self._relative(path)
             try:
@@ -298,9 +303,9 @@ class _Reader:
                 break
             total += size
             self.read += 1
-            self._parse(path, name)
+            self._parse(path, name, suffix)
 
-    def _parse(self, path: Path, name: str) -> None:
+    def _parse(self, path: Path, name: str, suffix: str) -> None:
         try:
             text = path.read_bytes().decode("utf-8")
         except OSError:
@@ -313,8 +318,8 @@ class _Reader:
             self._skip(name, "not valid UTF-8")
             return
         try:
-            if path.suffix.casefold() == ".py":
-                tree = parse_source(text, name)
+            if suffix == ".py":
+                tree = ast.parse(text, name)
                 calls = calls_in(tree, MAX_DEPTH)
                 if calls is None:
                     self._skip(name, "nested too deeply to read")

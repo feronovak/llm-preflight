@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
+from weakref import ref
 
 from .scan.python import dotted_name
 
@@ -43,9 +44,16 @@ class Class:
     name: str
     file: str
     node: ast.ClassDef
-    kind: str
+    index: ref[Index]  # weak: the trees are freed with the index, not by a later `gc`
     # The classes and functions the class is declared inside, outermost first.
     outer: tuple[ast.AST, ...] = ()
+    known: str | None = None  # its kind, once worked out
+
+    @property
+    def kind(self) -> str:
+        if self.known is None and (index := self.index()) and not index.settled:
+            _resolve_kind(self, index)
+        return self.known or ""
 
 
 @dataclass(frozen=True)
@@ -105,6 +113,11 @@ class Index:
     modules: dict[str, list[tuple[tuple[str, ...], str]]]
     # file -> names it binds other than by a class or an import
     assigned: dict[str, set[str]]
+    # Whether every class has its kind, the classes looked at for theirs, and by base
+    # the classes based on it; see `_settle_kinds`
+    settled: bool = False
+    resolved: set[int] = field(default_factory=set)
+    takers: dict[int, list[Class]] = field(default_factory=dict)
     # What each place stands for, and each file's `import *` lookups, once known
     meanings: dict[_Place, _Meanings] = field(default_factory=dict)
     starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
@@ -293,6 +306,7 @@ def index_classes(
 ) -> Index:
     index = Index({}, {}, set(python), {}, {}, trees=python)
     index.exporting = index.files if exporting is None else exporting
+    itself = ref(index)
     for file, tree in python.items():
         index.imports[file], statements = _imports(tree)
         index.renamed[file] = _renamed(index.imports[file])
@@ -303,45 +317,61 @@ def index_classes(
         index.depth = max(index.depth, len(parts))
         for node, outer in _kept_classes(tree):
             index.classes.setdefault(node.name, []).append(
-                Class(node.name, file, node, "", outer)
+                Class(node.name, file, node, itself, outer)
             )
-    resolved: set[int] = set()
-    takers: dict[int, list[Class]] = {}  # base -> the classes based on it
-    for entries in index.classes.values():
-        for entry in entries:
-            _resolve_kind(entry, index, resolved, takers)
-    _close_kinds(index, takers)
     return index
 
 
-def _resolve_kind(
-    entry: Class,
-    index: Index,
-    resolved: set[int],
-    takers: dict[int, list[Class]],
-) -> None:
+def _settle_kinds(index: Index) -> None:
+    """Work out the kind of every class, in the order they were read.
+
+    A kind is worked out when it is asked for, as most never are. That gives the same
+    kind only while no name met has several meanings and no class is its own base:
+    from there on, which meaning comes first depends on what was looked up before.
+    """
+    index.settled = True
+    index.resolved, index.takers = set(), {}
+    # With one meaning each, these hold whatever was looked up before them.
+    before, index.meanings = index.meanings, {}
+    entries = [item for found in index.classes.values() for item in found]
+    for entry in entries:
+        entry.known = None
+    for entry in entries:
+        _resolve_kind(entry, index)
+    _close_kinds(index, index.takers)
+    index.meanings = {**before, **index.meanings}
+
+
+def _resolve_kind(entry: Class, index: Index) -> None:
     """Set the kind of `entry`, working each class out once."""
+    resolved, takers, settled = index.resolved, index.takers, index.settled
     if id(entry) in resolved:  # also ends a cycle of bases
         return
     resolved.add(id(entry))
-    entry.kind = own_kind(entry.node)
+    entry.known = own_kind(entry.node) or None
     # A stack, not recursion: a chain of bases can be longer than Python's.
     pending = [(entry, _parents(index, entry))]
     while pending:
         child, parents = pending[-1]
-        parent = None if child.kind else next(parents, None)
+        parent = None if child.known else next(parents, None)
+        if index.settled != settled:  # by a name in the base: every kind is set
+            return
         if parent is None:
+            child.known = child.known or ""
             pending.pop()
             if pending:
-                pending[-1][0].kind = child.kind
+                pending[-1][0].known = child.known or None
             continue
         takers.setdefault(id(parent), []).append(child)
-        if id(parent) in resolved:
-            child.kind = parent.kind
-        else:
+        if id(parent) not in resolved:
             resolved.add(id(parent))
-            parent.kind = own_kind(parent.node)
+            parent.known = own_kind(parent.node) or None
             pending.append((parent, _parents(index, parent)))
+        elif parent.known is None and not settled:  # a cycle of bases
+            _settle_kinds(index)
+            return
+        else:
+            child.known = parent.known or None
 
 
 def _parents(index: Index, cls: Class) -> Iterator[Class]:
@@ -371,7 +401,7 @@ def _close_kinds(index: Index, takers: dict[int, list[Class]]) -> None:
     for parent in known:  # grows while it is read
         for child in takers.get(id(parent), []):
             if not child.kind:
-                child.kind = parent.kind
+                child.known = parent.kind
                 known.append(child)
 
 
@@ -728,6 +758,9 @@ def _meanings(index: Index, start: _Place) -> _Meanings:
         stepped = any(isinstance(file, int) and file < 0 for file, _ in found)
         if stepped and len(set().union(*found.values())) > 1:
             found = _spread(index, start, stepwise=False)
+        if not index.settled and any(len(meant) > 1 for meant in found.values()):
+            _settle_kinds(index)
+            return _meanings(index, start)
         index.meanings.update(found)
     return index.meanings[start]
 

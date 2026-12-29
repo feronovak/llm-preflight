@@ -1,4 +1,5 @@
 import ast
+import gc
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ import textwrap
 import time
 import tracemalloc
 import warnings
+import weakref
 from pathlib import Path
 
 import pytest
@@ -7827,3 +7829,87 @@ def test_a_chain_with_an_imported_base_is_walked_once(tmp_path, monkeypatch, abo
     assert list(_schema(report)["properties"]) == ["a", "b"]
     assert len(ran) < 2 * 100
     assert len(built[0].rings) < 10  # `base.py` does not lead back to the chain
+
+
+def _chain_with_an_imported_base(tmp_path, above=False):
+    """A chain of 100 `import *` files, each with a class based on an imported one."""
+    header = "from pydantic import BaseModel\n"
+    (tmp_path / "base.py").write_text(header + "class Base(BaseModel):\n    a: int\n")
+    for number in range(100):
+        star = f"from m{number + 1} import *\n" if number < 99 else ""
+        own = f"class K{number}(Base):\n    b: int\n"
+        body = own + star if above else star + own
+        (tmp_path / f"m{number}.py").write_text("from base import Base\n" + body)
+
+
+def test_only_the_classes_a_draft_uses_get_a_kind(tmp_path, monkeypatch):
+    _chain_with_an_imported_base(tmp_path)
+    resolved = _counted(monkeypatch, "_resolve_kind")
+
+    report = build_report(tmp_path, "m0.py:K0")
+
+    assert list(_schema(report)["properties"]) == ["a", "b"]
+    assert 0 < len(resolved) < 10
+
+
+def test_several_meanings_settle_every_kind_in_reading_order(tmp_path, monkeypatch):
+    header = "from pydantic import BaseModel\n"
+    item = header + "class Item(BaseModel):\n    {}: int\n"
+    _app(tmp_path, item.format("a"), "a.py")
+    _app(tmp_path, item.format("b"), "b.py")
+    first = (
+        header + "class First(BaseModel):\n    x: int\nFirst.model_validate_json('')\n"
+    )
+    _app(tmp_path, first, "c.py")
+    _app(tmp_path, "from b import *\nfrom a import *\n", "d.py")
+    _app(tmp_path, "from d import *\nItem.model_validate_json('')\n")
+    settled = _counted(monkeypatch, "_settle_kinds")
+
+    report = build_report(tmp_path)
+
+    assert [(c["name"], c["file"]) for c in report["candidates"]] == [
+        ("Item", "a.py"),
+        ("Item", "b.py"),
+        ("First", "c.py"),
+    ]
+    assert len(settled) == 1
+
+
+def test_a_cycle_of_bases_keeps_its_kinds(tmp_path):
+    source = """
+        from pydantic import BaseModel
+
+        class A(B):
+            x: int
+
+        class B(A, BaseModel):
+            y: int
+
+        A.model_validate_json('')
+    """
+
+    report = build_report(_app(tmp_path, source))
+
+    assert report["target"]["kind"] == "pydantic"
+    assert list(_schema(report)["properties"]) == ["y", "x"]
+    assert report["not_inferred"] == []
+
+
+def test_the_index_is_freed_with_the_report(tmp_path, monkeypatch):
+    _chain_with_an_imported_base(tmp_path)
+    built = []
+    original = contract_draft.index_classes
+
+    def kept(*args):
+        index = original(*args)
+        built.append(weakref.ref(index))
+        return index
+
+    monkeypatch.setattr(contract_draft, "index_classes", kept)
+    gc.disable()
+    try:
+        build_report(tmp_path, "m0.py:K0")
+
+        assert built[0]() is None
+    finally:
+        gc.enable()

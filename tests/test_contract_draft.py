@@ -1,3 +1,4 @@
+import ast
 import json
 import os
 import shutil
@@ -1086,6 +1087,7 @@ def test_another_compiled_pattern_sub_is_not_fence_stripping(tmp_path):
 
 
 _FENCE_APP = """
+import ast
 import json
 import re
 from pydantic import BaseModel
@@ -1746,6 +1748,7 @@ def test_responses_for_a_python_model(tmp_path):
 
 
 _TOLERANT_APP = """
+import ast
 import json
 from pydantic import BaseModel
 
@@ -7709,3 +7712,95 @@ def test_the_parser_is_found_in_a_later_function(tmp_path):
 
     consumer = report["config"]["prompts"][0]["validation"]["consumer"]
     assert consumer == "raw_json"
+
+
+def _counted(monkeypatch, name):
+    """Records what each call of the `draft_classes` function `name` returns."""
+    results = []
+    original = getattr(draft_classes, name)
+
+    def counted(*args):
+        results.append(original(*args))
+        return results[-1]
+
+    monkeypatch.setattr(draft_classes, name, counted)
+    return results
+
+
+def test_a_long_star_chain_is_not_listed_for_every_file(tmp_path, monkeypatch):
+    header = "from pydantic import BaseModel\n"
+    (tmp_path / "base.py").write_text(header + "class Base(BaseModel):\n    a: int\n")
+    for number in range(300):
+        star = f"from m{number + 1} import *\n" if number < 299 else ""
+        (tmp_path / f"m{number}.py").write_text(
+            f"from base import Base\n{star}class K{number}(Base):\n    b: int\n"
+        )
+    bound = _counted(monkeypatch, "_binds")
+
+    report = build_report(tmp_path, "m0.py:K0")
+
+    assert list(_schema(report)["properties"]) == ["a", "b"]
+    assert sum(len(sources) for _, sources in bound) < 10 * 300
+
+
+def test_star_meanings_are_not_looked_up_when_nothing_runs_between(
+    tmp_path, monkeypatch
+):
+    _app(tmp_path, "x = 1\n", "b.py")
+    _app(tmp_path, "from b import *\n\nclass Item:\n    a: int\n", "a.py")
+    python = {
+        name: ast.parse((tmp_path / name).read_text()) for name in ("a.py", "b.py")
+    }
+    index = draft_classes.index_classes(python, tmp_path)
+    looked_up = _counted(monkeypatch, "_starred")
+
+    assert draft_classes._run_between(index, "a.py", "Item") == set()
+    assert looked_up == []
+
+
+def test_candidates_of_an_ambiguous_star_name_keep_their_order(tmp_path):
+    item = "from pydantic import BaseModel\nclass Item(BaseModel):\n    a: int\n"
+    _app(tmp_path, "from d import *\nfrom c import *\n", "a.py")
+    _app(tmp_path, "from e import *\nfrom b import *\n", "c.py")
+    for name in ("b.py", "d.py", "e.py"):
+        _app(tmp_path, item, name)
+    _app(tmp_path, item, "f.py")
+    source = "from f import *\nfrom a import *\nItem.model_validate_json('')\n"
+
+    report = build_report(_app(tmp_path, source, "m.py"))
+
+    assert [found["file"] for found in report["candidates"]] == [
+        "f.py",
+        "b.py",
+        "d.py",
+        "e.py",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "depth"),
+    [("a\n", 4), ("1\n", 3), ("f(a)\n", 5), ("a + b\n", 5)],
+)
+def test_depth_limit_counts_names_and_constants(tmp_path, monkeypatch, source, depth):
+    _app(tmp_path, source)
+    monkeypatch.setattr(contract_draft, "MAX_DEPTH", depth)
+
+    at_limit = build_report(tmp_path)
+    monkeypatch.setattr(contract_draft, "MAX_DEPTH", depth - 1)
+    over = build_report(tmp_path)
+
+    assert at_limit["files"]["skipped"] == []
+    assert [item["reason"] for item in over["files"]["skipped"]] == [
+        "nested too deeply to read"
+    ]
+
+
+def test_all_spelled_in_other_letters_is_read(tmp_path):
+    letters = "__\uff41\uff4c\uff4c__"
+    a = _HEADER + f'{letters} = ["Other"]\n' + _MODEL.format("x")
+    b = f"{_OWN}from a import *\n\n{_MID}"
+
+    report = build_report(_files(tmp_path, {"a.py": a, "b.py": b}), "b.py:Mid")
+
+    assert _from_base(report) == ["own"]
+    assert report["not_inferred"] == []

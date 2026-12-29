@@ -14,6 +14,7 @@ from llm_preflight import cli, retirements
 from llm_preflight.commands import audit as audit_command
 from llm_preflight.reporting import audit_exit_code, format_audit_source
 from llm_preflight.scan.audit import audit_source, audit_source_text
+from llm_preflight.scan.files import project_files
 
 TODAY = date(2026, 10, 9)
 
@@ -1184,3 +1185,64 @@ def test_git_paths_outside_the_folder_are_not_read(tmp_path, monkeypatch):
     report = audit_source(root, today=TODAY)
 
     assert [item["path"] for item in report["references"]] == ["app.py"]
+
+
+def test_each_folder_is_resolved_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    for number in range(50):
+        (tmp_path / f"f{number}.py").write_text("x = 1\n")
+    resolved = []
+    original = Path.resolve
+
+    def counted(path, *args, **kwargs):
+        resolved.append(path)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", counted)
+
+    files = project_files(tmp_path)[0]
+
+    assert len(files) == 50
+    assert len(resolved) < 5
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_linked_files_are_selected_by_where_they_lead(tmp_path):
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    for folder in (root / "kept", root / "moved_in", root / "moved_out", outside):
+        folder.mkdir(parents=True)
+    (outside / "o.py").write_text("x = 1\n")
+    for name in ("kept", "moved_in", "moved_out"):
+        (root / name / f"{name}.py").write_text("x = 1\n")
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "add", "."], cwd=root, check=True)
+    # Git still lists what it tracks below a folder that is now a link.
+    (root / "moved_in").rename(root / "target")
+    (root / "moved_in").symlink_to(root / "target")
+    (root / "moved_out").rename(outside / "moved_out")
+    (root / "moved_out").symlink_to(outside / "moved_out")
+    (root / "in.py").symlink_to(root / "kept" / "kept.py")
+    (root / "out.py").symlink_to(outside / "o.py")
+
+    files = project_files(root.resolve())[0]
+
+    assert sorted(path.relative_to(root.resolve()).as_posix() for path in files) == [
+        "in.py",
+        "kept/kept.py",
+        "moved_in/moved_in.py",
+        "target/moved_in.py",
+    ]
+
+
+def test_a_file_in_a_folder_that_may_not_be_entered_is_selected(tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "a.py").write_text("x = 1\n")
+    locked.chmod(0o400)  # names can be listed, files cannot be reached
+    try:
+        files = project_files(tmp_path)[0]
+    finally:
+        locked.chmod(0o700)
+
+    assert [path.name for path in files] == ["a.py"]

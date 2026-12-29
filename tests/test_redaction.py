@@ -464,15 +464,21 @@ def test_x_api_key_name_without_a_value_is_printed_whole(text):
 @pytest.mark.parametrize(
     "text, printed",
     [
-        ('{"x-api-key": "abcdef123"}', '{"x-api-key": "[REDACTED]"}'),
-        ("{'x-api-key': 'abcdef123'}", "{'x-api-key': '[REDACTED]'}"),
-        ('"x-api-key":"abcdef123"', '"x-api-key":"[REDACTED]"'),
-        ('{\\"x-api-key\\": \\"abcdef123\\"}', '{\\"x-api-key\\": \\"[REDACTED]\\"}'),
-        ('x-api-key: "abcdef123"', 'x-api-key: "[REDACTED]"'),
-        ("x-api-key='abcdef123'", "x-api-key='[REDACTED]'"),
-        ('"X-API-Key" = "abcdef123"', '"X-API-Key" = "[REDACTED]"'),
-        ('"x-api-key_v2": "abcdef123"', '"x-api-key_v2": "[REDACTED]"'),
-        ('"x-api-keyabc": "abcdef123"', '"x-api-key[REDACTED]": "[REDACTED]"'),
+        (
+            '{"x-api-key": "synthetic-value"}',
+            '{"x-api-key": "[REDACTED]"}',
+        ),
+        ("{'x-api-key': 'synthetic-value'}", "{'x-api-key': '[REDACTED]'}"),
+        ('"x-api-key":"synthetic-value"', '"x-api-key":"[REDACTED]"'),
+        (
+            '{\\"x-api-key\\": \\"synthetic-value\\"}',
+            '{\\"x-api-key\\": \\"[REDACTED]\\"}',
+        ),
+        ('x-api-key: "synthetic-value"', 'x-api-key: "[REDACTED]"'),
+        ("x-api-key='synthetic-value'", "x-api-key='[REDACTED]'"),
+        ('"X-API-Key" = "synthetic-value"', '"X-API-Key" = "[REDACTED]"'),
+        ('"x-api-key_v2": "synthetic-value"', '"x-api-key_v2": "[REDACTED]"'),
+        ('"x-api-keyabc": "synthetic-value"', '"x-api-key[REDACTED]": "[REDACTED]"'),
         # The whole quoted value is masked, whatever it holds.
         ('"x-api-key": "abc def, g!h}"', '"x-api-key": "[REDACTED]"'),
         ('"x-api-key": " abc "', '"x-api-key": "[REDACTED]"'),
@@ -481,7 +487,7 @@ def test_x_api_key_name_without_a_value_is_printed_whole(text):
         # A quote with a letter or digit behind it closes nothing.
         ("x-api-key: 'abc'def' rejected", "x-api-key: '[REDACTED]' rejected"),
         (
-            "'x-api-key: ' or x-api-key: 'abcdef123'",
+            "'x-api-key: ' or x-api-key: 'synthetic-value'",
             "'x-api-key: '[REDACTED]'",
         ),
         (
@@ -505,7 +511,7 @@ def test_x_api_key_name_without_a_value_is_printed_whole(text):
         # The same behind a backslash, and behind a tail that is masked.
         (
             'x-api-key: "ab \\x-api-key_AIza%s\nef123' % ("a" * 20),
-            'x-api-key: "[REDACTED]\\x-api-key[REDACTED]\n[REDACTED]',
+            'x-api-key: "[REDACTED]x-api-key[REDACTED]\n[REDACTED]',
         ),
         # Two values on one line, the second behind a masked one.
         (

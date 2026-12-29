@@ -1287,6 +1287,99 @@ def test_pricing_refresh_keeps_owner_tiers(monkeypatch, tmp_path, capsys, write)
     assert config.read_text() == saved
 
 
+_BUNDLED_TIERS = [{"input_cost_per_million": 7, "output_cost_per_million": 11}]
+_IGNORED_OWNER_ROWS = [
+    {"provider": "openai", "model": "gpt-5.5", "pricing_tiers": _BUNDLED_TIERS},
+    {"provider": "openai", "model": "gpt-4.1", "pricing_tiers": _BUNDLED_TIERS},
+    {"provider": "openai", "model": "gpt-5.5", "input_cost_per_million": 7},
+    {"provider": "openai", "model": "gpt-4.1", "cached_input_cost_per_million": 7},
+    {
+        "provider": "openai",
+        "model": "gpt-5.5",
+        "base_url": "https://proxy.example.com/v1",
+        "pricing_tiers": _BUNDLED_TIERS,
+    },
+    {
+        "provider": "openai",
+        "model": "gpt-4.1",
+        "cache_write_input_cost_per_million": 7,
+    },
+]
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [[], ["--write"], ["--write", "--json"]],
+    ids=["preview", "write", "write-json"],
+)
+@pytest.mark.parametrize(
+    "row",
+    _IGNORED_OWNER_ROWS,
+    ids=[
+        "tiers",
+        "untiered",
+        "input-only",
+        "cached-only",
+        "other-base-url",
+        "write-only",
+    ],
+)
+def test_pricing_refresh_keeps_owner_prices_a_bundled_price_ignores(
+    monkeypatch, tmp_path, capsys, row, flags
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps({"prompt": "ok", "models": [row]}))
+    args = [str(config), "--offline", *flags]
+
+    _run_pricing_refresh(monkeypatch, *args)
+
+    output = capsys.readouterr().out
+    if "--json" in flags:
+        assert json.loads(output)["changes"] == []
+    else:
+        assert output == "Pricing changes: 0\n"
+    assert json.loads(config.read_text())["models"] == [row]
+    saved = config.read_text()
+    _run_pricing_refresh(monkeypatch, *args)
+    assert config.read_text() == saved
+
+
+def test_pricing_refresh_keeps_owner_tiers_behind_an_alias(monkeypatch, tmp_path):
+    config = tmp_path / "alias.json"
+    owned = _IGNORED_OWNER_ROWS[0]
+    plain = {"provider": "openai", "model": "gpt-4.1"}
+    config.write_text(
+        json.dumps(
+            {"prompt": "ok", "aliases": {"mine": owned}, "models": ["mine", plain]}
+        )
+    )
+
+    _run_pricing_refresh(monkeypatch, str(config), "--offline", "--write")
+
+    saved = json.loads(config.read_text())
+    assert saved["aliases"] == {"mine": owned}
+    assert saved["models"][0] == "mine"
+    assert saved["models"][1]["pricing_metadata"]["source"] == "official snapshot"
+
+
+def test_kept_owner_tiers_still_warn_and_price_as_before(
+    monkeypatch, tmp_path, snapshot_review_day
+):
+    config = tmp_path / "benchmark.json"
+    config.write_text(json.dumps({"prompt": "ok", "models": _IGNORED_OWNER_ROWS[:2]}))
+    before = planning.dry_run_plan(load_config(config))
+
+    _run_pricing_refresh(monkeypatch, str(config), "--offline", "--write")
+    after = planning.dry_run_plan(load_config(config))
+
+    assert [w["code"] for w in after["pricing_warnings"]] == [
+        "owner_price_ignored",
+        "owner_price_ignored",
+    ]
+    assert after["pricing_warnings"] == before["pricing_warnings"]
+    assert after["maximum_estimated_cost_usd"] == before["maximum_estimated_cost_usd"]
+
+
 def test_pricing_refresh_offline_resolves_alias_models(monkeypatch, tmp_path, capsys):
     config = tmp_path / "alias.json"
     config.write_text(

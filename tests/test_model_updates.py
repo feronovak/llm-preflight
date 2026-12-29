@@ -659,12 +659,13 @@ def test_current_release_refreshes_every_reviewed_snapshot_row():
         for (provider, model), row in PUBLIC_RETIREMENTS.items()
         if provider in {"mistral", "bedrock"} and row["status"] == "retired"
     }
-    # The rows that cite the Gemini deprecations page were re-read on 2026-12-29.
+    # The rows that cite the Gemini deprecations page were re-read on 2026-12-29,
+    # and the two Daybreak alias pages were read the same day.
     assert retired_on("2026-12-29") == {
         model
         for (provider, model), row in PUBLIC_RETIREMENTS.items()
         if provider == "gemini" and model != "gemini-4-argon"
-    }
+    } | {"gpt-daybreak-blue-latest", "gpt-daybreak-red-latest"}
     # The rows still scheduled to retire (or active) were re-read on 2026-12-19.
     assert retired_on("2026-12-19") == {
         "gpt-5.3-codex",

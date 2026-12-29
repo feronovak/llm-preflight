@@ -73,6 +73,7 @@ MAX_DEPTH = 200
 # ask for a huge draft. Past either limit a further model or enum is left out.
 MAX_NESTED = 32
 MAX_WRITTEN = 10_000  # fields and enum values, each times its depth, and notes
+MAX_SAMPLE = 100_000  # characters of a sample reply
 
 _READ_SUFFIXES = {".py", ".json"}
 # `_sunder_` and `__dunder__`, as `enum` tells them apart from members.
@@ -133,9 +134,14 @@ _ORDER = "which declaration is imported depends on which file runs first"
 _SEVERAL = "its imports lead to more than one class of this name"
 _OPEN = "it can accept a value of another shape, so what it validates is left out"
 _TOO_DEEP = f"it is nested more than {MAX_NESTED} models deep, so it is left out"
-_TOO_LONG = (
-    "the draft is too long to write out one more model or enum, so it is left out"
+_TOO_WRAPPED = (
+    f"it is inside more than {MAX_NESTED} lists or annotations, so it is left out"
 )
+_TOO_LONG = (
+    "the draft is too long to write out one more model, enum or long name, "
+    "so it is left out"
+)
+_LONG_SAMPLE = "a sample reply of that length is too long to write"
 _NO_BASE = "this base was not found in the files read, so its fields and validators are unknown"
 
 
@@ -175,6 +181,7 @@ class _Site:
     shape: str
     scope: ast.AST
     patterns: set[str]  # the file's names for a fence regex
+    parsing: set[int]  # the file's functions with a response parser in them
     classes: list[Class | None]  # what the name can mean
 
 
@@ -200,6 +207,11 @@ class _Model:
     keys: dict[str, tuple[str | None, str, str]] = field(default_factory=dict)
 
 
+def _extra(text: str) -> int:
+    """What long text counts on top, by its length as JSON writes it."""
+    return (len(json.dumps(text)) - 2) // 80
+
+
 @dataclass
 class _Context:
     index: Index
@@ -210,6 +222,7 @@ class _Context:
     enums: dict[int, list[Any] | None] = field(default_factory=dict)  # their values
     parsed: dict[int, ast.expr | None] = field(default_factory=dict)  # if quoted
     written: int = 0  # against MAX_WRITTEN
+    wrapped: int = 0  # against MAX_NESTED, over all models
 
     def skip(self, file: str, node: ast.AST, construct: str, reason: str) -> None:
         self.spend(0, construct)
@@ -221,7 +234,7 @@ class _Context:
 
     def spend(self, entries: int, text: str) -> None:
         """Count what is about to be written; long text counts per 80 characters."""
-        self.written += (entries + len(text) // 80) * len(self.stack)
+        self.written += (entries + _extra(text)) * len(self.stack)
 
     def full(self) -> str:
         """Why no further model or enum is written out; "" while there is room."""
@@ -325,7 +338,14 @@ def _sites(reader: _Reader, index: Index) -> list[_Site]:
     sites: list[_Site] = []
     for file, tree in reader.python.items():
         fences: set[str] | None = None  # read once, for a file with a call site
-        for call, scope, outer in calls_in(tree):
+        calls = calls_in(tree)
+        parsing = {
+            id(function)
+            for call, _, outer in calls
+            if _is_parser_call(call)
+            for function in outer
+        }
+        for call, scope, outer in calls:
             # A function reads the module's names as they end up.
             line = call.lineno if scope is tree else None
             at = At(outer, line)
@@ -348,7 +368,9 @@ def _sites(reader: _Reader, index: Index) -> list[_Site]:
                 found = classes_named(index, name, file, at) if name else []
                 if any(cls and cls.kind for cls in found):
                     fences = _fence_patterns(tree) if fences is None else fences
-                    site = _Site(file, call.lineno, name, shape, scope, fences, found)
+                    site = _Site(
+                        file, call.lineno, name, shape, scope, fences, parsing, found
+                    )
                     sites.append(site)
     return sorted(sites, key=lambda site: (site.file, site.line, site.name))
 
@@ -526,6 +548,8 @@ def _fence_handling(node: ast.Call, patterns: set[str], reply: set[str]) -> str 
 
 def _consumer(site: _Site) -> tuple[str | None, str | None]:
     """The parser the call site's function applies to the response text."""
+    if not isinstance(site.scope, ast.Module) and id(site.scope) not in site.parsing:
+        return None, None
     nodes = _scope_nodes(site.scope)
     calls = [n for n in nodes if isinstance(n, ast.Call)]
     parsers = [call for call in calls if _is_parser_call(call)]
@@ -808,7 +832,7 @@ def _annotated(inner: list[ast.expr], ctx: _Context, where: _Where) -> _Mapped:
         if reached(ctx.index, file, extra) & {"metadata", "unread"}:
             ctx.skip(file, extra, ast.unparse(extra), _OPEN)
             return _Mapped(None, opened=True)
-    mapped = _map(inner[0], ctx, where)
+    mapped = _wrapped(inner[0], ctx, where)
     for extra in inner[1:]:
         call = field_call(extra)
         if call is not None:
@@ -825,6 +849,17 @@ def _annotated(inner: list[ast.expr], ctx: _Context, where: _Where) -> _Mapped:
     return mapped
 
 
+def _wrapped(node: ast.expr, ctx: _Context, where: _Where) -> _Mapped:
+    """The type inside a list or `Annotated`, unless too many are around it."""
+    if ctx.wrapped >= MAX_NESTED:
+        return _unmapped(ctx, where.file, node, base_name(node), _TOO_WRAPPED)
+    ctx.wrapped += 1
+    try:
+        return _map(node, ctx, where)
+    finally:
+        ctx.wrapped -= 1
+
+
 def _sequence(
     node: ast.Subscript, inner: list[ast.expr], ctx: _Context, where: _Where
 ) -> _Mapped:
@@ -839,7 +874,9 @@ def _sequence(
             ast.unparse(node),
             "a fixed-length tuple has no equivalent",
         )
-    items = _map(inner[0], ctx, replace(where, path=f"{where.path}[]"))
+    if where.path.endswith("[][]"):
+        ctx.spend(1, "")  # three lists deep or more
+    items = _wrapped(inner[0], ctx, replace(where, path=f"{where.path}[]"))
     if items.schema is None:
         return _Mapped({"type": "array"}, notes=["item type not inferred"])
     return _Mapped({"type": "array", "items": items.schema}, notes=items.notes)
@@ -1376,12 +1413,17 @@ def _object_schema(
     required: dict[str, None] = {}  # an ordered set
     noted: set[str] = set()  # reasons that hold for every field, listed once
     for name, (entry, item) in model.fields.items():
-        ctx.spend(1, path + name)
         item = _unquoted_field(item, entry.file, ctx)
         found = model.keys.get(name) or _json_key(
             cls.kind, config, name, (entry, item), ctx
         )
         key, hidden, reason = model.keys[name] = found
+        text = f"{path}{key or name}"
+        if ctx.written >= MAX_WRITTEN and _extra(text):
+            complete = False
+            ctx.skip(entry.file, item, name[:80], _TOO_LONG)
+            continue
+        ctx.spend(1, text)
         if key is None:
             complete = False
             _skip_key(ctx, entry, item, (hidden, reason), noted)
@@ -1408,12 +1450,14 @@ def _object_schema(
             required.setdefault(key)
         else:
             required.pop(key, None)
+        note = "; ".join(dict.fromkeys(mapped.notes))
+        ctx.written += _extra(note[240:])  # a few short notes count nothing
         ctx.rule(
             where.path,
             {"schema": mapped.schema, "required": is_required},
             entry.file,
             item,
-            "; ".join(dict.fromkeys(mapped.notes)),
+            note,
         )
     schema: dict[str, Any] = {"type": "object", "properties": properties}
     if required:
@@ -1470,6 +1514,44 @@ def _note_validators(cls: Class, ctx: _Context) -> set[str]:
 # --- fixtures -------------------------------------------------------------
 
 
+def _item_count(schema: dict[str, Any], short: bool = False) -> int:
+    """How many items a sample list gets; a `short` one ignores `minItems`."""
+    fewest = 1 if "items" in schema else 0
+    count = fewest if short else max(schema.get("minItems", 0), fewest)
+    return int(min(count, schema.get("maxItems", count)))
+
+
+def _sample_size(schema: dict[str, Any], short: bool = False) -> int:
+    """About how many characters `_synth` gives, without writing them."""
+    if "enum" not in schema and schema["type"] == "array":
+        item = _sample_size(schema["items"], short) if "items" in schema else 9
+        return _item_count(schema, short) * (item + 1)
+    if "enum" not in schema and schema["type"] == "object":
+        children = schema.get("properties", {}).items()
+        return sum(len(key) + 4 + _sample_size(child, short) for key, child in children)
+    return len(_text(_synth(schema)))
+
+
+def _drop_long_lists(schema: dict[str, Any], rules: list[dict[str, Any]]) -> None:
+    """Leave out the largest `minItems` until a sample reply is short enough.
+
+    The sample must pass the drafted schema, so it cannot just be cut.
+    """
+    fewest = _sample_size(schema, short=True)
+    least = MAX_SAMPLE
+    while _sample_size(schema) - fewest > MAX_SAMPLE:
+        for rule in rules:
+            # A rule holds the very schema that is drafted; a list in a list has none.
+            inner = rule["value"].get("schema") or {}
+            while inner.get("type") == "array":
+                if inner.get("minItems", 0) > least:
+                    note = f"at least {inner.pop('minItems')} items is not enforced: {_LONG_SAMPLE}"
+                    rule["note"] = "; ".join(filter(None, (rule["note"], note)))
+                    rule["status"] = "partial"
+                inner = inner.get("items", {})
+        least //= 10
+
+
 def _synth(schema: dict[str, Any]) -> Any:
     if "enum" in schema:
         return schema["enum"][0]
@@ -1484,10 +1566,8 @@ def _synth(schema: dict[str, Any]) -> Any:
             },
         }
     if kind == "array":
-        count = max(schema.get("minItems", 0), 1 if "items" in schema else 0)
-        count = min(count, schema.get("maxItems", count))
         item = _synth(schema["items"]) if "items" in schema else "example"
-        return [item for _ in range(count)]
+        return [item] * _item_count(schema)
     if kind == "integer":
         low, high = schema.get("minimum"), schema.get("maximum")
         if low is not None:
@@ -2286,6 +2366,7 @@ def _draft(
     ):
         report["todo"] = ["No field of the model could be inferred; see not_inferred."]
         return report
+    _drop_long_lists(schema, ctx.rules)
     if shape == "list":
         schema = {"type": "array", "items": schema}
     consumer, source = _parser(found)
@@ -2358,6 +2439,7 @@ def _draft_schema_file(
             "No constraint of the schema could be inferred; see not_inferred."
         ]
         return report
+    _drop_long_lists(schema, mapper.rules)
     note = "a schema file has no call site, so no response parser is declared"
     mapper.rules.append(_rule("validation.consumer", None, f"{file}:1", note))
     _finish(report, reader, {"json_schema": schema}, name, recorded, exclude=file)

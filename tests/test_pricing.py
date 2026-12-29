@@ -16,6 +16,7 @@ from llm_preflight.pricing import (
     apply_live_catalog_pricing,
     apply_public_pricing,
     cache_writes_unread,
+    drops_owner_price,
     estimate_sample_cost,
     lacks_rate_for_possible_write,
     owner_price_warnings,
@@ -3917,3 +3918,79 @@ def test_stale_custom_source_openrouter_advice_does_not_refresh():
     assert entry["remediation"] == (
         "refresh the reviewed user override or set a newer as-of date"
     )
+
+
+_FAR_OFF_TIERS = [{"input_cost_per_million": 7, "output_cost_per_million": 11}]
+_PROXY = "https://proxy.example.com/v1"
+
+
+def _row(model="gpt-5.5", provider="openai", **fields):
+    return {"provider": provider, "model": model, **fields}
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        _row(pricing_tiers=_FAR_OFF_TIERS),
+        _row("gpt-4.1", pricing_tiers=_FAR_OFF_TIERS),
+        _row(pricing_tiers=[{**_FAR_OFF_TIERS[0], "up_to_input_tokens": 1000}]),
+        _row(pricing_tiers=[]),
+        _row(pricing_tiers=_FAR_OFF_TIERS, pricing_metadata={"source": "custom"}),
+        _row(
+            pricing_tiers=_FAR_OFF_TIERS,
+            pricing_metadata={"source": "user override"},
+        ),
+        _row(input_cost_per_million=7),
+        _row(cached_input_cost_per_million=7),
+        _row("qwen4-max", "qwen", cache_write_input_cost_per_million=7),
+        _row(cache_write_input_cost_per_million=7),
+        _row("gemini-4-argon", "gemini", cache_write_input_cost_per_million=7),
+        _row(base_url=_PROXY, pricing_tiers=_FAR_OFF_TIERS),
+        _row(base_url=_PROXY, input_cost_per_million=7),
+        _row("gemini-3.5-flash", "gemini", input_cost_per_million=7),
+    ],
+    ids=[
+        "tiers",
+        "untiered",
+        "limited-last-tier",
+        "empty-tiers",
+        "custom-source",
+        "user-override",
+        "input-only",
+        "cached-only",
+        "write-only",
+        "write-only-unlisted",
+        "write-only-gemini",
+        "base-url-tiers",
+        "base-url-input",
+        "redirected",
+    ],
+)
+def test_drops_owner_price(model):
+    priced = resolve_pricing([model], {"today": _TODAY})["models"][0]
+
+    assert drops_owner_price(model, priced)
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        _row(input_cost_per_million=7, output_cost_per_million=11),
+        _row(),
+        _row(
+            pricing_tiers=_FAR_OFF_TIERS,
+            pricing_metadata={"source": "official snapshot"},
+        ),
+        _row(
+            input_cost_per_million=7,
+            pricing_metadata={"source": "live catalog"},
+        ),
+        _row("vendor/model", "openrouter", pricing_tiers=[]),
+    ],
+    ids=["both-rates", "no-price", "snapshot", "catalog", "replaced"],
+)
+def test_drops_no_owner_price(model):
+    catalog = [_row("vendor/model", "openrouter", **_RATES)]
+    priced = resolve_pricing([model], {"today": _TODAY, "catalog": catalog})
+
+    assert not drops_owner_price(model, priced["models"][0])

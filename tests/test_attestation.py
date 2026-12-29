@@ -1770,6 +1770,7 @@ def _selected_run(monkeypatch, capsys, tmp_path, *flags):
             ("--tests", "json", "--smoke"),
             {"smoke": True, "tests": "json"},
         ),
+        (("--tests", "json"), ("--tests", "json,"), {"tests": "json"}),
     ],
     ids=[
         "default",
@@ -1782,6 +1783,7 @@ def _selected_run(monkeypatch, capsys, tmp_path, *flags):
         "env-file",
         "smoke",
         "smoke-and-tests",
+        "tests-with-a-trailing-comma",
     ],
 )
 def test_gate_matches_a_real_run_under_the_same_selection(
@@ -1928,6 +1930,54 @@ def test_gate_refuses_the_selections_a_run_refuses(
 
     assert code == 2
     assert "cannot be combined" in err
+
+
+@pytest.mark.parametrize("output", [(), ("--json",)], ids=["text", "json"])
+@pytest.mark.parametrize("tests", ["", " ", ",", " , "])
+def test_gate_refuses_a_tests_value_that_names_no_test(
+    monkeypatch, capsys, tmp_path, tests, output
+):
+    # A passing default-run record is present, so an ignored value would exit 0.
+    _attest(monkeypatch, capsys, tmp_path)
+
+    code, out, err = _run(
+        monkeypatch,
+        capsys,
+        "gate",
+        *REPO,
+        "--tests",
+        tests,
+        "--records",
+        "results",
+        *output,
+    )
+
+    assert (code, out) == (2, "")
+    assert "--tests needs at least one test name" in err
+
+
+@pytest.mark.parametrize("flags", [("--prompt", "json"), ("--migration-check",)])
+def test_gate_names_the_empty_tests_value_before_a_conflict(
+    monkeypatch, capsys, tmp_path, flags
+):
+    _config(tmp_path, SELECTION_CONFIG)
+    monkeypatch.chdir(tmp_path)
+
+    code, _, err = _run(
+        monkeypatch,
+        capsys,
+        "gate",
+        *REPO,
+        "--tests",
+        ",",
+        *flags,
+        "--records",
+        "results",
+    )
+
+    assert code == 2
+    assert "--tests needs at least one test name" in err
+    assert "cannot be combined" not in err
 
 
 ONE_RUN = {**DEFAULT_SELECTION, "repetitions": 1}

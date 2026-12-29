@@ -344,26 +344,40 @@ deep (a very long chain of `+` or `elif`), a file that cannot be read and a
 file that is not UTF-8 are skipped and listed under `files.skipped`.
 
 A nested model or enum is written out at every place that uses it, so a small
-file can ask for a very large draft. Two limits apply:
+file can ask for a very large draft. These limits apply:
 
 - Models are written out at most 32 deep, counting the one you draft.
+- At most 32 wrappers are written around a type, added up over all the nested
+  models: `list`, `set`, `tuple` and other sequences, `Annotated`, `Required`
+  and `NotRequired`.
 - A budget of 10,000: each field and each enum or `Literal` value counts once
-  per level of nesting, so deeper ones cost more, each `not_inferred` note
-  counts 1, and long field names, paths and annotations count extra.
+  per level of nesting, so deeper ones cost more, and each `not_inferred` note
+  counts 1. The third and every further level of lists inside lists counts too.
+  Long text counts extra: annotations, field paths with the key as it is written
+  (the `alias`, if there is one), and the text of a rule's note past its first
+  240 characters.
 
-Past either limit, a further nested model or enum is left out and listed under
-`not_inferred` at the line of its field. Plain fields are still drafted. As for
-any field left out, the object that lacks it does not get
+Past a limit, this is left out and listed under `not_inferred` at the line of
+its field:
+
+- a further nested model or enum;
+- what is inside the 33rd wrapper;
+- once the budget is used up, a field whose path, such as `$.items[].name`, is
+  longer than 80 characters as JSON writes it (a non-ASCII character can take
+  6). Fields with a shorter path are still drafted.
+
+As for any field left out, the object that lacks it does not get
 `additionalProperties: false`, so the draft can accept a reply that the full
 model rejects. To check such a part, write it into the contract yourself.
 
-The limits do not count everything. A long `alias`, which is written as the
-key, and the notes on rules about `Field` options that are not enforced are
-written in full at every use. A model with a very long `alias` or many such
-options, used by many fields, can still take many seconds and give hundreds of
-megabytes. Nor do the limits cover the sample reply used as a pass fixture: it
-repeats a list item as often as the list's `min_length` asks, so a very large
-`min_length` still gives a very large draft.
+The sample reply used as a pass fixture repeats a list item as often as the
+list's `min_length` (`minItems` in a schema file) asks. When those extra items
+would together add more than 100,000 characters, minimums are left out of the
+draft, the largest number first, until the sample fits, also when you give
+`--responses`. So a minimum that adds less than that on its own can be left out
+too. Its rule becomes `partial` and its note names the number, so you can add it
+to the contract by hand; the contract's own pass fixture then needs a reply that
+long.
 
 ## Exit status
 

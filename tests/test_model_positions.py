@@ -4675,6 +4675,25 @@ _UNDER_ANOTHER_KEY = {
     "templated-mapping-around": _after(
         "  {{- if .Values.a }}\n  {{ .name }}:\n  - model:\n     - a\n"
     ),
+    "templated-key-first": _after(
+        "  {{ .name }}:\n    - model:\n       - a-1\n", "    - o1\n"
+    ),
+    "part-templated-key-first": _after(
+        "  p{{ .name }}:\n    - model:\n       - a-1\n", "    - o1\n"
+    ),
+    "shell-variable-key-first": _after(
+        "  ${NAME}:\n    - model:\n       - a-1\n", "    - o1\n"
+    ),
+    "explicit-key-first": _after(
+        "  ? notes\n  :\n    - model:\n       - a-1\n", "    - o1\n"
+    ),
+    "explicit-key-at-dash-column": _after("  ? notes\n  :\n  - model:\n     - a\n"),
+    "explicit-key-later": _after(
+        "  a: b\n  ? notes\n  :\n    - model:\n       - a\n", "    - o1\n"
+    ),
+    "explicit-key-after-if": _after(
+        "  {{- if a }}\n  ?\n    notes\n  :\n  - model:\n     - a\n"
+    ),
     "new-key": _after("  - model:\n     - a\nnotes:\n"),
     "new-document": _after("  - model:\n     - a\n---\n"),
 }

@@ -493,6 +493,34 @@ def test_dry_run_plan_refuses_a_provider_options_output_limit(tmp_path):
     assert "request.max_output_tokens" in json.dumps(result)
 
 
+def test_dry_run_plan_refuses_a_config_with_no_measured_request(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "repetitions": 0,
+                "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+            }
+        )
+    )
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "dry_run_plan",
+                "arguments": {"config": "benchmark.json"},
+            },
+        },
+        tmp_path,
+    )["result"]
+
+    assert result["isError"] is True
+    assert "'repetitions' is 0" in json.dumps(result)
+
+
 @pytest.mark.parametrize(
     "name,arguments",
     [

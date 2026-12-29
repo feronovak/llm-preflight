@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -27,14 +28,66 @@ _EXPECTED_DATA_KEYS = frozenset(
 # Config sections keyed by names the user chose, so `default` there is a name.
 _NAMED_SECTIONS = ("aliases", "environments")
 
-_SECRET_TEXT_PATTERNS: list[tuple[re.Pattern[str], int | None]] = [
-    (re.compile(r"(?i)(authorization\s*:?\s*bearer\s+)([A-Za-z0-9._:/+=-]+)"), 1),
-    (re.compile(r"(?i)(x-api-key\s*:?\s*)([A-Za-z0-9._:/+=-]+)"), 1),
-    (re.compile(r"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})"), 1),
-    (re.compile(r"\bsk-[A-Za-z0-9._-]+\b"), None),
-    (re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b"), None),
-    (re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b"), None),
-    (re.compile(r"\bLLM_\d+_[A-Za-z0-9_-]{16,}\b"), None),
+_VALUE_CHAR = r"[A-Za-z0-9._:/+=-]"
+# The prefixes of the key patterns below, which need a word boundary that a
+# leading `_` takes away, or a run too long for a word of a name.
+_KEY_SHAPE = re.compile(r"sk-|AIza|xai-|LLM_\d+_|[A-Za-z0-9]{16,}")
+_SEPARATOR = r"\s*[:=]{1,3}\s*|\s+"
+# `~` is a bearer token character, so the value takes it too.
+_CHAIN_CHAR = r"[A-Za-z0-9._~:/+=-]"
+# A word holding `Bearer` or a header name is masked with the value behind it:
+# leaving it out could print that value, or a key glued to the word. It ends at
+# the word's one last character that is no `:` or `=`, so it and the separator
+# cannot split a long run in many ways.
+_LEAD = (
+    rf"(?={_CHAIN_CHAR}*?(?:x-api-key|\bbearer)){_CHAIN_CHAR}+"
+    rf"(?<![:=])(?=[:=]*(?!{_CHAIN_CHAR}))"
+)
+# A name tail and separator before a value, or else whatever touches the name.
+# Separators alone are no value.
+_X_API_KEY = re.compile(
+    r"(?i)(?P<name>x-api-key)(?:"
+    rf"(?P<tail>[A-Za-z0-9_-]*)(?P<separator>{_SEPARATOR})"
+    # An already masked value counts, so a second pass keeps the name.
+    rf"(?P<value>(?:{_LEAD}(?:{_SEPARATOR}))*"
+    rf"(?:{re.escape(REDACTED)}|[._~:/+=-]*[A-Za-z0-9]{_CHAIN_CHAR}*))"
+    rf"|(?P<attached>[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*))"
+)
+
+
+def _mask_x_api_key(match: re.Match[str]) -> str:
+    """Keep the header name, its tail included, and mask the value.
+
+    `x-api-keyabc def` cannot be split into name and value, so both are masked.
+    """
+    name, tail, separator = match["name"], match["tail"], match["separator"]
+    if match["attached"] is not None:
+        return name + REDACTED
+    bare = not tail.strip("_-")
+    delimited = (
+        tail.startswith(("_", "-"))
+        and not _KEY_SHAPE.search(tail)
+        and separator.strip() in {":", "="}
+        and separator.splitlines() == [separator]
+        # `tail= word` can be a key with base64 padding.
+        and not (separator.startswith("=") and separator != "=")
+    )
+    return name + (tail if bare or delimited else REDACTED) + separator + REDACTED
+
+
+_SECRET_TEXT_PATTERNS: list[
+    tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
+] = [
+    (
+        re.compile(rf"(?i)(authorization\s*:?\s*bearer\s+)({_VALUE_CHAR}+)"),
+        rf"\g<1>{REDACTED}",
+    ),
+    (_X_API_KEY, _mask_x_api_key),
+    (re.compile(r"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})"), rf"\g<1>{REDACTED}"),
+    (re.compile(r"\bsk-[A-Za-z0-9._-]+\b"), REDACTED),
+    (re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b"), REDACTED),
+    (re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b"), REDACTED),
+    (re.compile(r"\bLLM_\d+_[A-Za-z0-9_-]{16,}\b"), REDACTED),
 ]
 
 
@@ -146,15 +199,8 @@ def _redact_text(value: str) -> str:
     redacted = value
     for credential in sorted(_REGISTERED_CREDENTIALS, key=len, reverse=True):
         redacted = redacted.replace(credential, REDACTED)
-    for pattern, prefix_group in _SECRET_TEXT_PATTERNS:
-        if prefix_group is None:
-            redacted = pattern.sub(REDACTED, redacted)
-        else:
-
-            def redact_match(match: re.Match[str], group: int = prefix_group) -> str:
-                return match.group(group) + REDACTED
-
-            redacted = pattern.sub(redact_match, redacted)
+    for pattern, replacement in _SECRET_TEXT_PATTERNS:
+        redacted = pattern.sub(replacement, redacted)
     return redacted
 
 

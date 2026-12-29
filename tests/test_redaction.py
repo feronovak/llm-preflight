@@ -361,3 +361,101 @@ def test_env_names_and_other_keys_with_a_leading_hyphen_stay_unmasked(key):
 
     assert redact_secrets(value) == value
     assert without_credentials(value) == value
+
+
+@pytest.mark.parametrize(
+    "text, printed",
+    [
+        ("x-api-key_: abcdef123", "x-api-key_: [REDACTED]"),
+        ("x-api-key_suffix: abcdef123", "x-api-key_suffix: [REDACTED]"),
+        ("x-api-key-v2: abcdef123", "x-api-key-v2: [REDACTED]"),
+        ("x-api-key_ abcdef123", "x-api-key_ [REDACTED]"),
+        ("x-api-key = abcdef123", "x-api-key = [REDACTED]"),
+        ("X-API-Key_=abcdef123", "X-API-Key_=[REDACTED]"),
+        ("x-api-key: abcdef123", "x-api-key: [REDACTED]"),
+        ("x-api-key:abcdef123", "x-api-key:[REDACTED]"),
+        ("x-api-key=abcdef123", "x-api-key=[REDACTED]"),
+        ("x-api-key abcdef123", "x-api-key [REDACTED]"),
+        ("x-api-key == abcdef123", "x-api-key == [REDACTED]"),
+        ("x-api-keyabcdef", "x-api-key[REDACTED]"),
+        ("x-api-key_abc123def", "x-api-key[REDACTED]"),
+        ("x-api-key_abc123def==", "x-api-key[REDACTED]"),
+        ("x-api-keyab.cdef", "x-api-key[REDACTED]"),
+        # Name and value cannot be told apart: both are masked.
+        ("x-api-key_abc123def rejected", "x-api-key[REDACTED] [REDACTED]"),
+        ("x-api-keyabcdef: v1", "x-api-key[REDACTED]: [REDACTED]"),
+        ("x-api-key_abc123def== v1", "x-api-key[REDACTED]== [REDACTED]"),
+        ("x-api-keys x-api-key: v1", "x-api-key[REDACTED] [REDACTED]"),
+        ("x-api-key: x-api-key123", "x-api-key: [REDACTED]"),
+        ("x-api-key_ x-api-key v1", "x-api-key_ [REDACTED]"),
+        ("x-api-key_suffix=abcdef123", "x-api-key_suffix=[REDACTED]"),
+        ("x-api-key_suffix = abcdef123", "x-api-key_suffix = [REDACTED]"),
+        # A tail shaped like a known key is no name.
+        (
+            "x-api-key_sk-ant-api03-abcdefghijkl: invalid",
+            "x-api-key[REDACTED]: [REDACTED]",
+        ),
+        (f"x-api-key_AIza{'a' * 20}: invalid", "x-api-key[REDACTED]: [REDACTED]"),
+        (f"x-api-key-xai-{'a' * 16}: invalid", "x-api-key[REDACTED]: [REDACTED]"),
+        (f"x-api-key_LLM_1_{'a' * 16}: invalid", "x-api-key[REDACTED]: [REDACTED]"),
+        # One `=` after the tail and then a space can be base64 padding.
+        ("x-api-key_abc123def= rejected", "x-api-key[REDACTED]= [REDACTED]"),
+        # A word on the next line is not known to be the value.
+        ("x-api-key_abc123def:\nretrying", "x-api-key[REDACTED]:\n[REDACTED]"),
+        ("x-api-key_abc123def=\nretrying", "x-api-key[REDACTED]=\n[REDACTED]"),
+        ("x-api-key_abc123def\r\n: retrying", "x-api-key[REDACTED]\r\n: [REDACTED]"),
+        # A long run of letters and digits can be a key glued to the name.
+        ("x-api-key-abcdefgh01234567: unauthorized", "x-api-key[REDACTED]: [REDACTED]"),
+        ("x-api-key-abcdefg01234567: v1", "x-api-key-abcdefg01234567: [REDACTED]"),
+        # `Bearer` and its token are one value.
+        ("x-api-key = Bearer abcdefghij0123456789", "x-api-key = [REDACTED]"),
+        ("x-api-key= Bearer abcdefghij0123456789", "x-api-key= [REDACTED]"),
+        ("x-api-key=Bearer abcdefghij0123456789", "x-api-key=[REDACTED]"),
+        ("x-api-key: Bearer abcdefghij0123456789", "x-api-key: [REDACTED]"),
+        ("x-api-key: Bearer v1", "x-api-key: [REDACTED]"),
+        ("x-api-key_: Bearer abcdefghij0123456789", "x-api-key_: [REDACTED]"),
+        ("x-api-key-v2: Bearer abcdefghij0123456789", "x-api-key-v2: [REDACTED]"),
+        (
+            "x-api-keys: Bearer abcdefghij0123456789",
+            "x-api-key[REDACTED]: [REDACTED]",
+        ),
+        (
+            "x-api-key-v2 Bearer abcdefghij0123456789",
+            "x-api-key[REDACTED] [REDACTED]",
+        ),
+        ("Bearer proxy-x-api-key: v1", "Bearer proxy-x-api-key: [REDACTED]"),
+        ("x-api-key: Bearer proxy-x-api-key: v1", "x-api-key: [REDACTED]"),
+        # A second header name and its value are masked together.
+        ("x-api-key-v2:\nproxy-x-api-key: v1", "x-api-key[REDACTED]:\n[REDACTED]"),
+        ("x-api-key=\nproxy-x-api-key: v1", "x-api-key=\n[REDACTED]"),
+        ("x-api-keys proxy-x-api-key: v1", "x-api-key[REDACTED] [REDACTED]"),
+        ("x-api-keys proxy-x-api-key = v1", "x-api-key[REDACTED] [REDACTED]"),
+        # A key glued to the next header's name stays masked.
+        ("x-api-key v1_x-api-key ", "x-api-key [REDACTED] "),
+        ("x-api-key v1-x-api-key:", "x-api-key [REDACTED]"),
+        (
+            "x-api-key_ -Bearer abcdefghij0123456789",
+            "x-api-key_ [REDACTED]",
+        ),
+        # `~` is a bearer token character.
+        ("x-api-key = Bearer abcdefgh~ijklmnop4567", "x-api-key = [REDACTED]"),
+        ("x-api-key-v2: Bearer abcdefgh~ijklmnop4567", "x-api-key-v2: [REDACTED]"),
+        ("x-api-key_: Bearer ~abcdefghijklmnop4567", "x-api-key_: [REDACTED]"),
+        ("x-api-key: ~x-api-key-Bearer abcdefgh~ijklmnop", "x-api-key: [REDACTED]"),
+    ],
+)
+def test_x_api_key_text_keeps_the_name_and_masks_the_value(text, printed):
+    assert redact_secrets(text) == printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "unknown header x-api-key_",
+        "unknown header x-api-key-.",
+        "unknown header x-api-key_: ",
+    ],
+)
+def test_x_api_key_name_without_a_value_is_printed_whole(text):
+    assert redact_secrets(text) == text

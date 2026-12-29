@@ -404,11 +404,15 @@ def _judge(
         reason = f"{row_name} reviewed {as_of} is older than {max_age_days} days"
         return "stale", "inconclusive", reason
     if base_status == "retiring":
-        reason = (
-            f"retirement announced for {retirement_date}"
-            if retirement_date
-            else "deprecated; retirement date to be announced"
-        )
+        if retirement_date:
+            reason = f"retirement announced for {retirement_date}"
+        elif row.get("redirected"):
+            reason = (
+                "deprecated; no shutdown date listed; "
+                f"requests automatically route to {row['routes_to']}"
+            )
+        else:
+            reason = "deprecated; retirement date to be announced"
         return "retiring", "inconclusive", reason + stale_note
     if row.get("redirected"):
         reason = (

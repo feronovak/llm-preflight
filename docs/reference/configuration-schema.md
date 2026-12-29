@@ -85,8 +85,8 @@ a negative cost limit and wrong `discovery` values.
 | `discovery` | `[]` | Provider-catalog sources. |
 | `prompts` | `[]` | Named reusable custom prompt tests. |
 | `profiles` | — | Built-in/custom test selector (string or list of strings); use `all` for built-ins. `--prompt` and `--tests` replace it. |
-| `repetitions` | `5` | Measured runs per model for a single top-level prompt. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
-| `suite_repetitions` | `1` | Repetitions of each case in selected test profiles. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
+| `repetitions` | `5` | Measured runs per model for a single top-level prompt. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). `0` loads, but a run of the top-level prompt is refused before any request, warmups included (exit 2). |
+| `suite_repetitions` | `1` | Repetitions of each case in selected test profiles. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). `0` loads, but a run with a selected test that would get no measured request is refused before any request, warmups included (exit 2). The `load` test still runs: it sends at least one request per concurrency level. |
 | `warmups` | `1` | Per-model warmup calls; per profile when tests are selected. Non-negative integer of at most `10^12`; a negative or larger value is a config error (exit 2; `gate` exits 3 with `config_error`). |
 | `concurrency` | `1` | Parallel calls for a top-level prompt. An integer of at least 1; 0 or less, or a value such as `null` or `"abc"`, is a config error (exit 2; `gate` exits 3 with `config_error`) before any request. |
 | `timeout_seconds` | `120` | Provider connect/read timeout. A finite number above zero and at most `9223372036`. Separately, one request attempt ends as a `timeout` after 30 minutes, or after `timeout_seconds` if that is longer. |

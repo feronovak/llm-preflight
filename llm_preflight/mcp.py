@@ -915,7 +915,7 @@ def _paid_run(
     """Run a live preflight once the user approved it, and save the result."""
     from . import catalog, runner
     from . import plan as planning
-    from .config import require_prompt_selection
+    from .config import require_prompt_selection, selected_profiles
     from .providers import require_supported_providers
 
     confirmed = arguments.get("confirm_paid_run") is True
@@ -929,6 +929,7 @@ def _paid_run(
     # What a run would refuse without a provider is refused before the question.
     runner.require_passing_contract(config)
     require_prompt_selection(config, config.get("profiles"))
+    runner.require_measured_requests(config, selected_profiles(config, None))
     results = _path("results", request.workspace)
     config_path = Path(config["_source_config_path"])
     env_path = _env_path(arguments, config_path, request.workspace, config)

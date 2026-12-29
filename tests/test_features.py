@@ -1575,11 +1575,11 @@ def test_check_budget_rejects_a_negative_run_count(counts, field):
     [
         {},
         {"warmups": 0},
-        {"repetitions": 0},
+        {"profiles": "load", "repetitions": 0},
         {"warmups": -0.5},
         {"profiles": "all", "suite_repetitions": 2},
         {"profiles": "load", "suite_repetitions": 2},
-        {"profiles": "all", "suite_repetitions": 0},
+        {"profiles": "load", "suite_repetitions": 0},
     ],
 )
 def test_budget_and_runner_count_the_same_requests(counts):

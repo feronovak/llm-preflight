@@ -1199,6 +1199,16 @@ def _validate_native_text(
         )
 
 
+def _reject_unsupported_images(model: dict[str, Any], options: dict[str, Any]) -> None:
+    """Refuse images for the two adapters whose request builders take text only."""
+    if not options.get("input_images"):
+        return
+    if model.get("adapter") == "openai_responses":
+        raise ValueError("the OpenAI Responses adapter does not support input_images")
+    if model.get("provider") == "anthropic":
+        raise ValueError("the Anthropic adapter does not support input_images")
+
+
 def validate_native_request_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> None:
@@ -1254,6 +1264,8 @@ def validate_native_request_options(
         _validate_gemini_4_options(model_id, options)
     if rules := _PROVIDER_RULES.get(provider):
         rules(model, options, provider_options)
+    # Last, so that a fault in the route or the settings keeps its own message.
+    _reject_unsupported_images(model, options)
 
 
 def reported_model(value: Any) -> str | None:
@@ -2173,10 +2185,6 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
 
     def body(self, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
         validate_native_request_options(self.model, options)
-        if options.get("input_images"):
-            raise ValueError(
-                "the OpenAI Responses adapter does not support input_images"
-            )
         body: dict[str, Any] = {
             "model": self.model["model"],
             "input": prompt,
@@ -2319,8 +2327,6 @@ class AnthropicClient(ProviderClient):
 
     def body(self, prompt: str, options: dict[str, Any]) -> dict[str, Any]:
         validate_native_request_options(self.model, options)
-        if options.get("input_images"):
-            raise ValueError("the Anthropic adapter does not support input_images")
         body: dict[str, Any] = {
             "model": self.model["model"],
             "messages": [{"role": "user", "content": prompt}],

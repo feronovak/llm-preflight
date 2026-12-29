@@ -302,8 +302,8 @@ JPEG, WEBP, and GIF inputs are supported up to 10 MiB and 20 million pixels.
 The declared MIME type must match the file header. LLM Preflight stores a
 content hash and dimensions, never image bytes, in results. OpenRouter and
 OpenAI-compatible chat routes receive OpenAI multipart image content; Gemini
-receives inline image data. Unsupported adapters fail rather than ignoring an
-image. The pre-run cost plan reports image-input cost as unavailable because
+receives inline image data. Unsupported adapters refuse the run before any
+request rather than ignoring an image. The pre-run cost plan reports image-input cost as unavailable because
 providers meter images differently; completed runs use provider-reported token
 usage when it is available. See [image-to-text contract inputs](../guides/vision-inputs.md)
 for the integration boundaries.

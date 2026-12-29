@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
+from weakref import ref
 
 from .scan.python import dotted_name
 
@@ -33,6 +34,9 @@ OPEN_VALIDATORS = {"BeforeValidator", "WrapValidator", "PlainValidator"}
 CALLED_BY_NAME = {"Field", "field"} | VALIDATOR_DECORATORS | OPEN_VALIDATORS
 _ENUM_BASES = {"Enum", "IntEnum", "StrEnum"}
 _IMPORT_ERRORS = {"ImportError", "ModuleNotFoundError"}
+_NO_CALLS = {ast.Name, ast.Constant, ast.Load, ast.alias, int, str, type(None)}
+# The statements with no block of others in them
+_PLAIN = {k for k in ast.stmt.__subclasses__() if not {"body", "cases"} & {*k._fields}}
 
 
 @dataclass
@@ -40,9 +44,16 @@ class Class:
     name: str
     file: str
     node: ast.ClassDef
-    kind: str
+    index: ref[Index]  # weak: the trees are freed with the index, not by a later `gc`
     # The classes and functions the class is declared inside, outermost first.
     outer: tuple[ast.AST, ...] = ()
+    known: str | None = None  # its kind, once worked out
+
+    @property
+    def kind(self) -> str:
+        if self.known is None and (index := self.index()) and not index.settled:
+            _resolve_kind(self, index)
+        return self.known or ""
 
 
 @dataclass(frozen=True)
@@ -54,6 +65,8 @@ class At:
     base_of: ast.ClassDef | None = None  # set for a name in a base list
 
 
+# A call with its enclosing function (or the module) and its scopes
+Call = tuple[ast.Call, ast.AST, tuple[ast.AST, ...]]
 # What a name can stand for, by id: classes, and None under 0 for anything else.
 # Three entries show an ambiguity, also without the class being defined.
 _Meanings = dict[int, "Class | None"]
@@ -82,9 +95,10 @@ class _Stars:
     """The `import *` graph, with files that import each other as one group."""
 
     group: dict[str, int]  # file -> its group
+    members: list[set[str]]  # group -> its files
     reach: list[int]  # group -> a bit for every group its names can come from
+    sources: list[list[int]]  # group -> the other groups its files star-import
     taken: dict[str, list[int]]  # file -> the groups it star-imports
-    binders: dict[str, set[str]]  # name -> the files that bind it themselves
 
 
 @dataclass
@@ -99,10 +113,16 @@ class Index:
     modules: dict[str, list[tuple[tuple[str, ...], str]]]
     # file -> names it binds other than by a class or an import
     assigned: dict[str, set[str]]
+    # Whether every class has its kind, the classes looked at for theirs, and by base
+    # the classes based on it; see `_settle_kinds`
+    settled: bool = False
+    resolved: set[int] = field(default_factory=set)
+    takers: dict[int, list[Class]] = field(default_factory=dict)
     # What each place stands for, and each file's `import *` lookups, once known
     meanings: dict[_Place, _Meanings] = field(default_factory=dict)
     starred: dict[tuple[str, str], _Meanings] = field(default_factory=dict)
     stars: _Stars | None = None  # built on the first `import *` lookup
+    binders: dict[str, set[str]] = field(default_factory=dict)  # see `_binders`
     trees: dict[str, ast.Module] = field(default_factory=dict)
     # file -> the names `restore_names` changes in it
     renamed: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -120,10 +140,18 @@ class Index:
     depth: int = 0  # the parts of the longest path
     # parts in a module name -> module name -> the files it can mean
     suffixes: dict[int, dict[tuple[str, ...], list[str]]] = field(default_factory=dict)
+    # (level, module, the importer's folder) -> the read file it means
+    found: dict[tuple[int, tuple[str, ...], str], str | None] = field(
+        default_factory=dict
+    )
     always: dict[str, set[int]] = field(default_factory=dict)  # see `_bindings`
     # file -> its `__all__`: None without one, empty when it is not one plain list
     listed: dict[str, list[Any] | None] = field(default_factory=dict)
+    exporting: set[str] = field(default_factory=set)  # files that may name `__all__`
     rings: dict[str, int] = field(default_factory=dict)  # see `_ring`
+    ordered: dict[tuple[Any, ...], bool] = field(
+        default_factory=dict
+    )  # `order_decides`
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     # (file, reference) -> what its named imports lead to, and the `try`s
@@ -173,7 +201,8 @@ def _statements_in(node: ast.AST) -> list[ast.AST]:
     return [item for part in parts for item in getattr(node, part, ())]
 
 
-def _imports(tree: ast.Module) -> dict[str, list[Import]]:
+def _imports(tree: ast.Module) -> tuple[dict[str, list[Import]], list[ast.AST]]:
+    """What the file imports, by local name; and every statement in it."""
     # A dict of keys: a file can repeat one import in every function.
     found: dict[str, dict[Import, None]] = {}
     none: frozenset[ast.AST] = frozenset()
@@ -200,13 +229,14 @@ def _imports(tree: ast.Module) -> dict[str, list[Import]]:
                 for n in node.handlers
             ]
             pending += [(n, tried, after) for n in node.finalbody]
-        else:
+        elif node.__class__ not in _PLAIN:
             pending += [(n, tried, after) for n in _statements_in(node)]
-    return {name: list(items) for name, items in found.items()}
+    statements = [node for node, _, _ in pending]
+    return {name: list(items) for name, items in found.items()}, statements
 
 
-def _module_parts(path: Path) -> tuple[str, ...]:
-    parts = path.with_suffix("").parts
+def _module_parts(root: tuple[str, ...], file: str) -> tuple[str, ...]:
+    parts = (*root, *file.rpartition(".")[0].split("/"))
     return parts[:-1] if parts[-1] == "__init__" else parts
 
 
@@ -216,6 +246,8 @@ def _declared_classes(
     """Every class under `node`, with the classes and functions around it."""
     found: list[tuple[ast.ClassDef, tuple[ast.AST, ...]]] = []
     for child in _statements_in(node):
+        if child.__class__ in _PLAIN:
+            continue
         inside = outer
         if isinstance(child, ast.ClassDef):
             found.append((child, outer))
@@ -225,13 +257,11 @@ def _declared_classes(
     return found
 
 
-def _assigned_names(tree: ast.Module) -> set[str]:
-    """Names the file binds with an assignment or a `type` statement."""
+def _assigned_names(statements: list[ast.AST]) -> set[str]:
+    """Names that `statements` bind with an assignment or a `type` statement."""
     alias = getattr(ast, "TypeAlias", ())  # Python 3.12 and later
     targets: list[ast.expr] = []
-    pending: list[ast.AST] = [tree]
-    for node in pending:  # grows while it is read
-        pending += _statements_in(node)
+    for node in statements:
         if isinstance(node, ast.Assign):
             targets += node.targets
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
@@ -271,57 +301,80 @@ def restore_names(tree: ast.AST, renamed: dict[str, str]) -> None:
             node.func.id = renamed.get(node.func.id, node.func.id)
 
 
-def index_classes(python: dict[str, ast.Module], root: Path) -> Index:
+def index_classes(
+    python: dict[str, ast.Module], root: Path, exporting: set[str] | None = None
+) -> Index:
     index = Index({}, {}, set(python), {}, {}, trees=python)
+    index.exporting = index.files if exporting is None else exporting
+    itself = ref(index)
     for file, tree in python.items():
-        index.imports[file] = _imports(tree)
+        index.imports[file], statements = _imports(tree)
         index.renamed[file] = _renamed(index.imports[file])
         restore_names(tree, index.renamed[file])
-        index.assigned[file] = _assigned_names(tree)
-        parts = _module_parts(root / file)
+        index.assigned[file] = _assigned_names(statements)
+        parts = _module_parts(root.parts, file)
         index.modules.setdefault(parts[-1], []).append((parts, file))
         index.depth = max(index.depth, len(parts))
         for node, outer in _kept_classes(tree):
             index.classes.setdefault(node.name, []).append(
-                Class(node.name, file, node, "", outer)
+                Class(node.name, file, node, itself, outer)
             )
-    resolved: set[int] = set()
-    takers: dict[int, list[Class]] = {}  # base -> the classes based on it
-    for entries in index.classes.values():
-        for entry in entries:
-            _resolve_kind(entry, index, resolved, takers)
-    _close_kinds(index, takers)
     return index
 
 
-def _resolve_kind(
-    entry: Class,
-    index: Index,
-    resolved: set[int],
-    takers: dict[int, list[Class]],
-) -> None:
+def _settle_kinds(index: Index) -> None:
+    """Work out the kind of every class, in the order they were read.
+
+    A kind is worked out when it is asked for, as most never are. That gives the same
+    kind only while no name met has several meanings and no class is its own base:
+    from there on, which meaning comes first depends on what was looked up before.
+    """
+    index.settled = True
+    index.resolved, index.takers = set(), {}
+    # With one meaning each, these hold whatever was looked up before them.
+    before, index.meanings = index.meanings, {}
+    # A lookup kept from before would be skipped, and the order would differ.
+    for kept in (index.starred, index.followed, index.between, index.ordered):
+        kept.clear()
+    entries = [item for found in index.classes.values() for item in found]
+    for entry in entries:
+        entry.known = None
+    for entry in entries:
+        _resolve_kind(entry, index)
+    _close_kinds(index, index.takers)
+    index.meanings = {**before, **index.meanings}
+
+
+def _resolve_kind(entry: Class, index: Index) -> None:
     """Set the kind of `entry`, working each class out once."""
+    resolved, takers, settled = index.resolved, index.takers, index.settled
     if id(entry) in resolved:  # also ends a cycle of bases
         return
     resolved.add(id(entry))
-    entry.kind = own_kind(entry.node)
+    entry.known = own_kind(entry.node) or None
     # A stack, not recursion: a chain of bases can be longer than Python's.
     pending = [(entry, _parents(index, entry))]
     while pending:
         child, parents = pending[-1]
-        parent = None if child.kind else next(parents, None)
+        parent = None if child.known else next(parents, None)
+        if index.settled != settled:  # by a name in the base: every kind is set
+            return
         if parent is None:
+            child.known = child.known or ""
             pending.pop()
             if pending:
-                pending[-1][0].kind = child.kind
+                pending[-1][0].known = child.known or None
             continue
         takers.setdefault(id(parent), []).append(child)
-        if id(parent) in resolved:
-            child.kind = parent.kind
-        else:
+        if id(parent) not in resolved:
             resolved.add(id(parent))
-            parent.kind = own_kind(parent.node)
+            parent.known = own_kind(parent.node) or None
             pending.append((parent, _parents(index, parent)))
+        elif parent.known is None and not settled:  # a cycle of bases
+            _settle_kinds(index)
+            return
+        else:
+            child.known = parent.known or None
 
 
 def _parents(index: Index, cls: Class) -> Iterator[Class]:
@@ -351,12 +404,19 @@ def _close_kinds(index: Index, takers: dict[int, list[Class]]) -> None:
     for parent in known:  # grows while it is read
         for child in takers.get(id(parent), []):
             if not child.kind:
-                child.kind = parent.kind
+                child.known = parent.kind
                 known.append(child)
 
 
 def _module_file(index: Index, level: int, module: list[str], file: str) -> str | None:
     """The read file an import of `module` from `file` means, if exactly one."""
+    key = level, tuple(module), file.rpartition("/")[0]
+    if key not in index.found:
+        index.found[key] = _find_module(index, level, module, file)
+    return index.found[key]
+
+
+def _find_module(index: Index, level: int, module: list[str], file: str) -> str | None:
     if level:
         folder = file.split("/")[:-1]
         if level - 1 > len(folder):
@@ -575,30 +635,42 @@ def _build_stars(index: Index) -> _Stars:
     edges = {file: _star_sources(index, file) for file in sorted(index.files)}
     groups = _star_groups(edges)
     group = {file: number for number, members in enumerate(groups) for file in members}
-    reach = [0] * len(groups)
-    for number in reversed(range(len(groups))):
-        mask = 1 << number
-        for file in groups[number]:
-            for source in edges[file]:
-                mask |= reach[group[source]]
-        reach[number] = mask
     taken = {
         file: sorted({group[source] for source in sources})
         for file, sources in edges.items()
     }
-    binders: dict[str, set[str]] = {}
-    for name, entries in index.classes.items():
-        binders[name] = {item.file for item in entries if not item.outer}
+    sources = [
+        sorted({source for file in members for source in taken[file]} - {number})
+        for number, members in enumerate(groups)
+    ]
+    reach = [1 << number for number in range(len(groups))]
+    for number in reversed(range(len(groups))):
+        for source in sources[number]:
+            reach[number] |= reach[source]
+    return _Stars(group, [set(files) for files in groups], reach, sources, taken)
+
+
+def _binders(index: Index, name: str) -> set[str]:
+    """The files that bind `name` themselves."""
+    if index.binders:
+        return index.binders.get(name, set())
+    binders = index.binders
+    for name_, entries in index.classes.items():
+        binders[name_] = {item.file for item in entries if not item.outer}
     for file in index.files:
-        for name in [*index.imports.get(file, {}), *index.assigned.get(file, ())]:
-            binders.setdefault(name, set()).add(file)
-    return _Stars(group, reach, taken, binders)
+        for name_ in [*index.imports.get(file, {}), *index.assigned.get(file, ())]:
+            binders.setdefault(name_, set()).add(file)
+    return binders.get(name, set())
 
 
 def _imports_back(index: Index, file: str, binding: _Binding) -> bool:
     """Whether the file an import in `file` takes from imports `file` back."""
     source = _module_file(index, binding[1], list(binding[2][:-1]), file)
-    return source is not None and _ring(index, source) == _ring(index, file)
+    if source is None:
+        return False
+    ring = _ring(index, source)
+    # A file that `source` does not lead to got no group just now: not walked.
+    return index.rings.get(file) == ring
 
 
 def _stars_below(index: Index, file: str, name: str) -> list[_Place]:
@@ -622,16 +694,24 @@ def _stars_below(index: Index, file: str, name: str) -> list[_Place]:
     return found
 
 
-def _binds(index: Index, place: _Place) -> tuple[_Meanings, list[_Place]]:
-    """What a place itself makes of its name, or else where it takes it from."""
+def _binds(
+    index: Index, place: _Place, stepwise: bool
+) -> tuple[_Meanings, list[_Place]]:
+    """What a place itself makes of its name, or else where it takes it from.
+
+    A group takes it from every file it reaches; `stepwise`, from its own files and
+    the groups next to it, each written as `~group`.
+    """
     stars = index.stars = index.stars or _build_stars(index)
     file, name = place
     if isinstance(file, int):
-        return {}, [
-            (binder, name)
-            for binder in sorted(stars.binders.get(name, ()))
-            if stars.reach[file] >> stars.group[binder] & 1
-        ]
+        number, binders = file if file >= 0 else ~file, _binders(index, name)
+        if stepwise:
+            steps = [(~source, name) for source in stars.sources[number]]
+            near = sorted(binders & stars.members[number])
+            return {}, [*((binder, name) for binder in near), *steps]
+        reach = stars.reach[number]
+        return {}, [(b, name) for b in sorted(binders) if reach >> stars.group[b] & 1]
     declared = [
         item
         for item in index.classes.get(name, [])
@@ -674,8 +754,22 @@ def _meanings(index: Index, start: _Place) -> _Meanings:
     Each place reached is worked out once for the whole read, so import cycles
     end and a package that imports itself is not walked over and over.
     """
-    if start in index.meanings:
-        return index.meanings[start]
+    if start not in index.meanings:
+        found = _spread(index, start, stepwise=True)
+        # Which meanings are kept, and their order, follow the full listing. It grows
+        # with the square of a chain of `import *`; one meaning does not need it.
+        stepped = any(isinstance(file, int) and file < 0 for file, _ in found)
+        if stepped and len(set().union(*found.values())) > 1:
+            found = _spread(index, start, stepwise=False)
+        if not index.settled and any(len(meant) > 1 for meant in found.values()):
+            _settle_kinds(index)
+            return _meanings(index, start)
+        index.meanings.update(found)
+    return index.meanings[start]
+
+
+def _spread(index: Index, start: _Place, stepwise: bool) -> dict[_Place, _Meanings]:
+    """What the name stands for at `start` and at each place it can come from."""
     found: dict[_Place, _Meanings] = {}
     takers: dict[_Place, list[_Place]] = {}
     pending, seen = [start], {start}
@@ -684,7 +778,7 @@ def _meanings(index: Index, start: _Place) -> _Meanings:
         if place in index.meanings:
             found[place] = index.meanings[place]
             continue
-        found[place], sources = _binds(index, place)
+        found[place], sources = _binds(index, place, stepwise)
         for source in sources:
             takers.setdefault(source, []).append(place)
             if source not in seen:
@@ -698,8 +792,7 @@ def _meanings(index: Index, start: _Place) -> _Meanings:
             if len(found[taker]) < 3 and len(merged) > len(found[taker]):
                 found[taker] = dict(list(merged.items())[:3])
                 changed.append(taker)
-    index.meanings.update(found)
-    return found[start]
+    return found
 
 
 def _starred(index: Index, name: str, file: str, at: At) -> _Meanings:
@@ -723,6 +816,8 @@ def _run_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
     """What a module runs as it is imported, its blocks too, in the order written."""
     for node in body:
         yield node
+        if node.__class__ in _PLAIN:
+            continue
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         checked = isinstance(node, ast.If) and base_name(node.test) == "TYPE_CHECKING"
@@ -794,23 +889,33 @@ def _holds(package: str, file: str) -> bool:
     return name == "__init__.py" and file.startswith(folder and f"{folder}/")
 
 
+def _runs_among(index: Index, source: str, lines: list[int]) -> list[str]:
+    """The files that an import between the first and last of `lines` runs."""
+    runs = _runs(index, source) if len(lines) > 1 else []
+    # An import on the line of a binding can run before it is bound.
+    return [
+        to
+        for line, to in runs
+        if min(lines) < line < max(lines)
+        or (line in lines and line in index.shared[source])
+    ]
+
+
 def _run_between(index: Index, source: str, name: str) -> set[str]:
     """The files that can run between two bindings of `name` in `source`."""
     if (source, name) not in index.between:
         bound = _bindings(index, source)
         lines = [line for line, _, _ in bound.get(name, [])]
+        pending = _runs_among(index, source, lines)
         if lines and "*" in bound:
-            others = _starred(index, name, source, At()).values()
-            if any(not cls or cls.file != source for cls in others):
-                lines += [line for line, _, _ in bound["*"]]
-        runs = _runs(index, source) if len(lines) > 1 else []
-        # An import on the line of a binding can run before it is bound.
-        pending = [
-            to
-            for line, to in runs
-            if min(lines) < line < max(lines)
-            or (line in lines and line in index.shared[source])
-        ]
+            wider = [*lines, *(line for line, _, _ in bound["*"])]
+            more = _runs_among(index, source, wider)
+            # What the `import *` bring is worked out only if it can matter.
+            if more != pending and any(
+                not cls or cls.file != source
+                for cls in _starred(index, name, source, At()).values()
+            ):
+                pending = more
         found = index.between[source, name] = set()
         while pending:
             file = pending.pop()
@@ -824,6 +929,14 @@ def _run_between(index: Index, source: str, name: str) -> set[str]:
 def order_decides(
     index: Index, reference: str, file: str, meant: Class, at: At
 ) -> bool:
+    """`_order_walk`, once: a class is asked about its base several times."""
+    key = reference, file, meant.node, at.line, at.outer, at.base_of
+    if key not in index.ordered:
+        index.ordered[key] = _order_walk(index, reference, file, meant, at)
+    return index.ordered[key]
+
+
+def _order_walk(index: Index, reference: str, file: str, meant: Class, at: At) -> bool:
     """Whether an import can run a file that `reference`, read `at` a place in `file`, comes
     through between two bindings of the name that file takes.
     """
@@ -838,7 +951,6 @@ def order_decides(
         )
     ):
         return False
-    stars = index.stars = index.stars or _build_stars(index)
     start = (file, tuple(reference.split(".")))
     pending, seen = [start], {start}
     for reader, parts in pending:  # grows while it is read
@@ -847,7 +959,7 @@ def order_decides(
         # Most names have one binding: their `import *` need not be walked.
         if "*" in bound and any(
             parts[0] in index.imports[binder] or _run_between(index, binder, parts[0])
-            for binder in stars.binders.get(parts[0], ())
+            for binder in _binders(index, parts[0])
         ):
             taken += [(level, [*to[:-1], *parts]) for _, level, to in bound["*"]]
         for level, full in taken:
@@ -901,6 +1013,8 @@ def _handed(index: Index, file: str, name: str, taker: str) -> bool | None:
     not certain.
     """
     bound = _bindings(index, file)
+    if file not in index.exporting:
+        index.listed[file] = None
     if file not in index.listed:
         tree = index.trees[file]
         used = [n for n in ast.walk(tree) if getattr(n, "id", "") == "__all__"]
@@ -1126,26 +1240,41 @@ def class_reference(node: ast.expr) -> tuple[str, str]:
     return "", ""
 
 
-def calls_in(
-    tree: ast.Module,
-) -> list[tuple[ast.Call, ast.AST, tuple[ast.AST, ...]]]:
-    """Every call with its enclosing function (or the module) and its scopes."""
-    found: list[tuple[ast.Call, ast.AST, tuple[ast.AST, ...]]] = []
+def calls_in(tree: ast.Module, deepest: int) -> list[Call] | None:
+    """Every call with its enclosing function (or the module) and its scopes; None
+    when `tree` is nested deeper than `deepest`.
+    """
+    found: list[Call] = []
 
-    def visit(node: ast.AST, scope: ast.AST, outer: tuple[ast.AST, ...]) -> None:
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.Call):
-                found.append((child, scope, outer))
-            function = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-            holds = function or isinstance(child, ast.ClassDef)
-            visit(
-                child,
-                child if function else scope,
-                (*outer, child) if holds else outer,
-            )
+    def visit(
+        node: ast.AST, scope: ast.AST, outer: tuple[ast.AST, ...], depth: int
+    ) -> bool:
+        depth += 1  # from that of `node` to that of what it holds
+        # The fields in their order, as `ast.iter_child_nodes`, which is slow.
+        for value in node.__dict__.values():
+            for child in value if value.__class__ is list else (value,):
+                kind = child.__class__
+                # These hold no call, and at most one level.
+                if kind in _NO_CALLS and depth < deepest:
+                    continue
+                if not isinstance(child, ast.AST):
+                    continue
+                if depth > deepest:
+                    return False
+                if isinstance(child, ast.Call):
+                    found.append((child, scope, outer))
+                function = kind is ast.FunctionDef or kind is ast.AsyncFunctionDef
+                holds = function or kind is ast.ClassDef
+                if not visit(
+                    child,
+                    child if function else scope,
+                    (*outer, child) if holds else outer,
+                    depth,
+                ):
+                    return False
+        return True
 
-    visit(tree, tree, ())
-    return found
+    return found if visit(tree, tree, (), 1) else None
 
 
 def field_call(value: ast.expr | None) -> ast.Call | None:

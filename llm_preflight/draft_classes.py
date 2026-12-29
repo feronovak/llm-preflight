@@ -109,9 +109,9 @@ class Index:
     leads: dict[tuple[str, bool], set[str]] = field(default_factory=dict)
     bindings: dict[str, _Bound] = field(default_factory=dict)
     runs: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
-    # (file, name) -> its imports as the file loads, last first; see `_reimports`
-    reimports: dict[tuple[str, str], list[tuple[int, _Place | None, bool]]] = field(
-        default_factory=dict
+    # (file, name, line) -> its imports below the line, last first; see `_reimports`
+    reimports: dict[tuple[str, str, int], list[tuple[int, _Place | None, bool]]] = (
+        field(default_factory=dict)
     )
     # (file, name) -> the files that can run between two bindings of the name
     between: dict[tuple[str, str], set[str]] = field(default_factory=dict)
@@ -799,7 +799,12 @@ def _reimports(
     """Where each import that can bind the name of `cls` over it, as read `at` a
     place, takes it from, last first; and whether the class is then surely gone.
     """
-    key = (cls.file, cls.name)
+    end = at.line or sys.maxsize
+    # What a function reads can be bound below it. Elsewhere, a class declared below
+    # the place is read there only if nothing else is.
+    late = any(not isinstance(node, ast.ClassDef) for node in at.outer)
+    start = cls.node.lineno if late or cls.node.lineno < end else 0
+    key = (cls.file, cls.name, start)
     if key not in index.reimports:
         stars = index.stars = index.stars or _build_stars(index)
         bound = _bindings(index, cls.file)
@@ -812,7 +817,7 @@ def _reimports(
                 if not source:
                     continue  # an `import *` that was not read is not counted
                 place = (stars.group[source], cls.name)
-            if to:
+            if to and line > start:
                 # An import that comes back here can bring the declared class.
                 back = source and any(
                     to == cls.file
@@ -821,13 +826,8 @@ def _reimports(
                 )
                 found.append((line, place, line in top and not back))
         index.reimports[key] = sorted(found, key=lambda item: -item[0])
-    end = at.line or sys.maxsize
-    # What a function reads can be bound below it. Elsewhere, a class declared below
-    # the place is read there only if nothing else is.
-    late = any(not isinstance(node, ast.ClassDef) for node in at.outer)
-    start = cls.node.lineno if late or cls.node.lineno < end else 0
     for line, place, always in index.reimports[key] if not cls.outer else ():
-        if line > start and (late or line < end):
+        if late or line < end:
             yield place, always and line < end
 
 

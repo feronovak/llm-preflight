@@ -332,7 +332,7 @@ writes to the cache has an unknown cost at any lifetime:
 | Anthropic (`anthropic`, or an overlay row behind `openrouter` or `bedrock`) | a mark: a `cache_control` with `type: "ephemeral"` or a `ttl`; behind `openrouter` also a `prompt_cache_breakpoint` |
 | Qwen (`qwen`, or an overlay row behind `openrouter`) | a mark outside `tools`, where Alibaba ignores it; a `prompt_cache_breakpoint`; a `prompt_cache_options` with `mode: "implicit"`; with `adapter: openai_responses`, a `prompt_cache_options` without a `mode` (also an empty one) or the model header `x-dashscope-session-cache: enable` |
 | `google/gemini-` behind `openrouter` (overlay row) | a mark or a `prompt_cache_breakpoint` |
-| OpenAI GPT-5.6 and later (overlay row, direct or behind `openrouter` or `bedrock`) | no setting: it writes unless `prompt_cache_options` has `mode: "explicit"` and nothing sets a breakpoint (a `prompt_cache_breakpoint`; behind `openrouter` also a mark). On `bedrock` this switch counts only for [some models](native-providers.md#amazon-bedrock); any other writes whatever the request says |
+| OpenAI GPT-5.6 and later, and the IDs listed below as counting as such (overlay row, direct or behind `openrouter` or `bedrock`) | no setting: it writes unless `prompt_cache_options` has `mode: "explicit"` and nothing sets a breakpoint (a `prompt_cache_breakpoint`; behind `openrouter` also a mark). On `bedrock` this switch counts only for [some models](native-providers.md#amazon-bedrock); any other writes whatever the request says |
 | Gemini 4 and `gemini-helium` on `gemini` (overlay row), from 2027-01-12 | nothing: Google writes eligible context by default. `cacheControl` with mode `OFF` stops it, but llm-preflight does not read that setting yet, so the cost stays unknown |
 | Amazon Ergo on `bedrock` (overlay row) | no setting: it caches without being asked |
 
@@ -376,9 +376,15 @@ stated count and is priced as usual. To turn writes off, set
 `prompt_cache_options.mode` to `"explicit"` with no breakpoint, where the route
 takes it (see above and below). Your own price is used as written.
 
-The OpenRouter aliases `~openai/gpt-astra-latest`, `~openai/gpt-sol-latest`,
-`~openai/gpt-terra-latest` and `~openai/gpt-luna-latest` count as GPT-5.6 or
-later.
+These IDs count as GPT-5.6 or later:
+
+- the OpenRouter aliases `~openai/gpt-latest`, `~openai/gpt-astra-latest`,
+  `~openai/gpt-sol-latest`, `~openai/gpt-terra-latest` and
+  `~openai/gpt-luna-latest`
+- the OpenAI aliases `gpt-daybreak-blue-latest` and `gpt-daybreak-red-latest`,
+  and `gpt-daybreak-blue-` followed by a version of 5.6 or later
+- a fine-tuned `ft:gpt-` ID on a GPT-5.6 or later base. OpenAI's documentation
+  does not say whether these write, so they are priced as if they may
 
 An OpenRouter price read from its catalog follows the same rule. One case
 differs: where the listing was read at every prompt size and states no write

@@ -4928,6 +4928,28 @@ def test_gpt_unreported_writes_cost_the_write_rate(monkeypatch, adapter, details
         ({"provider": "bedrock"}, {}, True),
         ({"provider": "bedrock"}, _GPT_EXPLICIT, False),
         ({"provider": "bedrock", "model": "openai.gpt-5.6-sol"}, _GPT_EXPLICIT, True),
+        ({"model": "ft:gpt-6.2-sol:org::abc"}, {}, True),
+        ({"model": "ft:gpt-5.6-sol-2026-07-09:org:name:abc"}, {}, True),
+        ({"model": "ft:gpt-4.1-2025-04-14:org::abc"}, {}, False),
+        ({"model": "ft:gpt-4o-mini-2024-07-18:org::abc"}, {}, False),
+        ({"model": "ft:gpt-6.2-sol:org::abc"}, _GPT_EXPLICIT, False),
+        (
+            {"model": "gpt-daybreak-blue-latest", "adapter": "openai_responses"},
+            {},
+            True,
+        ),
+        (
+            {"model": "gpt-daybreak-red-latest", "adapter": "openai_responses"},
+            {},
+            True,
+        ),
+        ({"model": "gpt-daybreak-blue-6-sol"}, {}, True),
+        ({"model": "gpt-daybreak-blue-5.5"}, {}, False),
+        (
+            {"provider": "openrouter", "model": "openai/gpt-daybreak-blue-6-sol"},
+            {},
+            True,
+        ),
     ],
 )
 def test_gpt_sample_says_whether_the_request_could_write(
@@ -4959,7 +4981,15 @@ _GPT_ALIASES = [
 ]
 
 
-@pytest.mark.parametrize("model", [*_GPT_ALIASES, "~openai/gpt-sol-latest:floor"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        *_GPT_ALIASES,
+        "~openai/gpt-sol-latest:floor",
+        "~openai/gpt-latest",
+        "~openai/gpt-latest:floor",
+    ],
+)
 def test_gpt_alias_unreported_writes_cost_the_write_rate(monkeypatch, model):
     from llm_preflight.pricing import estimate_sample_cost
 
@@ -4975,6 +5005,40 @@ def test_gpt_alias_unreported_writes_cost_the_write_rate(monkeypatch, model):
 
     assert sample["possible_cache_write"] is True
     assert estimate_sample_cost(sample, listed) == pytest.approx(0.006)
+
+
+@pytest.mark.parametrize(
+    ("model", "adapter"),
+    [
+        ("ft:gpt-6.2-sol:org::abc", None),
+        ("gpt-daybreak-blue-latest", "openai_responses"),
+        ("gpt-daybreak-red-latest", "openai_responses"),
+        ("gpt-daybreak-blue-6-sol", None),
+    ],
+)
+def test_fine_tuned_and_daybreak_replies_cost_the_write_rate(
+    monkeypatch, model, adapter
+):
+    from llm_preflight.pricing import estimate_sample_cost
+
+    sample = _gpt_sample(monkeypatch, adapter, model=model)
+    owned = {
+        "provider": "openai",
+        "model": model,
+        "input_cost_per_million": 2.0,
+        "output_cost_per_million": 10.0,
+        "pricing_metadata": {"source": "user override"},
+    }
+    unrated = {**owned, "pricing_metadata": {"source": "models overlay"}}
+    rated = {**unrated, "cache_write_input_cost_per_million": 2.5}
+    counted = {**sample, "cache_write_input_tokens": 0}
+    short = {**sample, "input_tokens": 1023}
+
+    assert estimate_sample_cost(sample, rated) == pytest.approx(0.006)
+    assert estimate_sample_cost(sample, unrated) is None
+    assert estimate_sample_cost(counted, rated) == pytest.approx(0.005)
+    assert estimate_sample_cost(short, rated) == pytest.approx(0.003046)
+    assert estimate_sample_cost(sample, owned) == pytest.approx(0.005)
 
 
 @pytest.mark.parametrize(

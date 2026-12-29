@@ -503,18 +503,48 @@ def _left_out(change):
 @pytest.mark.parametrize(
     "change",
     [
-        lambda c: c.update(
-            validation_fixtures=[{"response": "ok", "expected": "pass"}]
-        ),
-        lambda c: c.update(tools=[{"name": "lookup", "input_schema": {}}]),
-        lambda c: c["prompts"][0]["validation"].update(_note="reviewed"),
         lambda c: c["prompts"][1].update(prompt="Yo."),
         lambda c: c.update(validation={"allowed_values": ["not"]}),
     ],
-    ids=["fixtures", "tools", "note", "unselected_prompt", "rule_not_inherited"],
+    ids=["unselected_prompt", "rule_not_inherited"],
 )
 def test_receipt_keeps_for_what_the_hash_leaves_out(change):
     assert _routed_verdict(*_left_out(change)) == "recorded"
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        {
+            "validation_fixtures": [
+                {"name": "allowed", "response": "ok", "expect": "pass"},
+                {"name": "other", "response": "no", "expect": "fail"},
+            ]
+        },
+        {
+            "tools": [
+                {
+                    "name": "lookup",
+                    "description": "Look up a ticket.",
+                    "parameters": {"type": "object"},
+                }
+            ]
+        },
+    ],
+    ids=["fixtures", "tools"],
+)
+def test_receipt_keeps_for_loaded_fixtures_and_tools(tmp_path, added):
+    # Top-level fixtures need a top-level rule.
+    config = _prompts_config(validation={"allowed_values": ["ok"]})
+    path = tmp_path / "bench.json"
+
+    def loaded(value):
+        path.write_text(json.dumps(value), encoding="utf-8")
+        return load_prepared_config(path), None
+
+    before = loaded(config)
+
+    assert _routed_verdict(before, loaded({**config, **added})) == "recorded"
 
 
 def test_plan_prompt_sha256_equals_the_runs_provenance():

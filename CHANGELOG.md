@@ -142,6 +142,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: a run in which the prompt or a selected test would get no measured request (`repetitions: 0`, or `suite_repetitions: 0` for a test other than `load`) is now refused before any request, warmups included: it exits 2, MCP `run_preflight` returns a tool error, and no result is saved. Before, it sent its warmups and the other tests' requests, some of them paid, and then exited 1 (`api_failure`). `load` alone still runs with `suite_repetitions: 0`. See [configuration schema](docs/reference/configuration-schema.md).
 - Under `python -m llm_preflight`, a usage error, `--help` and `--version` of the main command now name `python3 -m llm_preflight` instead of `__main__.py`, so the `--help` hint is a command that runs.
 - Breaking: `gate` now refuses an empty `--prompt` or `--env` value, such as one from an unset CI variable: it exits 2 and names the flag, before it reads the config or a record. Before, it kept the empty name in the selection, which no record can match, and exited 1 (blocked) or 3 (cannot decide). To require a default run, leave the flag out. See [`gate`](docs/reference/cli.md).
 - `pricing-refresh --write` no longer replaces or removes your incomplete price fields (`pricing_tiers`, or a single input, output, cached or cache-write rate) on a model with a bundled price, also behind an alias or on another `base_url`. Before, it did so while reporting `Pricing changes: 0`, and later dry runs no longer warned. A cache-write rate set alone on a model whose bundled price has none was saved under `official snapshot`, so a later price could drop it without a warning. Such rows now stay as they were, and a run prices them as before. After an earlier `--write`, restore your prices by hand: put them back and remove the other rates and the `pricing_metadata` it saved. See [pricing confidence](docs/guides/pricing-and-safety.md#pricing-confidence).
@@ -356,7 +357,6 @@ All notable changes to this project are documented here.
 - On `qwen`, `enable_code_interpreter` leaves the maximum cost known, although a provider-run tool can add to it (also in 2.34.1).
 - `draft-contract` can fail a valid reply: `maxItems` on a set, only the values of an Enum with `_missing_`, only the alias under `allow_population_by_field_name` (also in 2.34.1).
 - A key written twice in a config is not refused, and the last value wins. An environment that is not selected is only partly checked (also in 2.34.1).
-- A run with `repetitions: 0` and one warmup sends a paid request and then ends with `api_failure` (also in 2.34.1).
 - `gate --json` does not mask a key-like config path or prompt name (also in 2.34.1).
 - `attest` does not suggest `--config` when the config path in the result is masked (also in 2.34.1).
 - When code joins a retired ID to more text, as in `"<id>" + suffix`, `retirement-pr` replaces the ID, although its guide says joined strings are not edited (also in 2.34.1).

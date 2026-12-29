@@ -388,6 +388,22 @@ def test_env_names_and_other_keys_with_a_leading_hyphen_stay_unmasked(key):
         ("x-api-keys x-api-key: v1", "x-api-key[REDACTED] x-api-key: [REDACTED]"),
         ("x-api-key: x-api-key123", "x-api-key: [REDACTED]"),
         ("x-api-key_ x-api-key v1", "x-api-key_ x-api-key [REDACTED]"),
+        ("x-api-key_suffix=abcdef123", "x-api-key_suffix=[REDACTED]"),
+        ("x-api-key_suffix = abcdef123", "x-api-key_suffix = [REDACTED]"),
+        # A tail shaped like a known key is no name.
+        (
+            "x-api-key_sk-ant-api03-abcdefghijkl: invalid",
+            "x-api-key[REDACTED]: [REDACTED]",
+        ),
+        (f"x-api-key_AIza{'a' * 20}: invalid", "x-api-key[REDACTED]: [REDACTED]"),
+        (f"x-api-key-xai-{'a' * 16}: invalid", "x-api-key[REDACTED]: [REDACTED]"),
+        (f"x-api-key_LLM_1_{'a' * 16}: invalid", "x-api-key[REDACTED]: [REDACTED]"),
+        # One `=` after the tail and then a space can be base64 padding.
+        ("x-api-key_abc123def= rejected", "x-api-key[REDACTED]= [REDACTED]"),
+        # A word on the next line is not known to be the value.
+        ("x-api-key_abc123def:\nretrying", "x-api-key[REDACTED]:\n[REDACTED]"),
+        ("x-api-key_abc123def=\nretrying", "x-api-key[REDACTED]=\n[REDACTED]"),
+        ("x-api-key_abc123def\r\n: retrying", "x-api-key[REDACTED]\r\n: [REDACTED]"),
     ],
 )
 def test_x_api_key_text_keeps_the_name_and_masks_the_value(text, printed):

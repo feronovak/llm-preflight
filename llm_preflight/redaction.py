@@ -29,11 +29,14 @@ _EXPECTED_DATA_KEYS = frozenset(
 _NAMED_SECTIONS = ("aliases", "environments")
 
 _VALUE_CHAR = r"[A-Za-z0-9._:/+=-]"
+# The prefixes of the key patterns below, which need a word boundary that a
+# leading `_` takes away.
+_KEY_PREFIX = re.compile(r"sk-|AIza|xai-|LLM_\d+_")
 # A name tail and separator before a value, or else whatever touches the name.
 # Separators alone are no value, and the next header's name is none either.
 _X_API_KEY = re.compile(
     r"(?i)(?P<name>x-api-key)(?:"
-    r"(?P<tail>[A-Za-z0-9_-]*)(?P<separator>\s*[:=]+\s*|\s+)"
+    r"(?P<tail>[A-Za-z0-9_-]*)(?P<separator>\s*[:=]{1,3}\s*|\s+)"
     r"(?!x-api-key(?:[A-Za-z0-9_-]*\s*[:=]|\s))"
     # An already masked value counts, so a second pass keeps the name.
     rf"(?P<value>{re.escape(REDACTED)}|[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*)"
@@ -50,7 +53,14 @@ def _mask_x_api_key(match: re.Match[str]) -> str:
     if match["attached"] is not None:
         return name + REDACTED
     bare = not tail.strip("_-")
-    delimited = tail.startswith(("_", "-")) and separator.strip() in {":", "="}
+    delimited = (
+        tail.startswith(("_", "-"))
+        and not _KEY_PREFIX.search(tail)
+        and separator.strip() in {":", "="}
+        and separator.splitlines() == [separator]
+        # `tail= word` can be a key with base64 padding.
+        and not (separator.startswith("=") and separator != "=")
+    )
     return name + (tail if bare or delimited else REDACTED) + separator + REDACTED
 
 

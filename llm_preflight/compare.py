@@ -7,13 +7,12 @@ import hashlib
 import json
 import os
 import re
-from collections import Counter
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .config import LIMIT_KEYS, validate_config_shape
-from .decision import legacy_cost_evidence, result_model_name
+from .decision import legacy_cost_evidence, paired_by_route, result_model_name
 from .model_data import OVERLAY_SOURCE, is_finite_number
 from .pricing import PRICE_FIELDS
 from .providers import PROVIDER_DEFAULTS, unsupported_provider
@@ -713,22 +712,14 @@ def replay_config(
 def _ledger_rows(
     result: Result,
 ) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
-    """Each result model with the pricing its replay takes from the ledger.
-
-    The ledger keeps model order, so the n-th result model sharing a provider
-    and model takes the n-th ledger row.
-    """
-    ledger: dict[tuple[str, Any], list[dict[str, Any]]] = {}
-    for entry in result.get("pricing_ledger", []):
-        if isinstance(entry, dict) and entry.get("model"):
-            key = (entry.get("provider", "openai_compatible"), entry["model"])
-            ledger.setdefault(key, []).append(entry)
-    used: Counter[tuple[str, Any]] = Counter()
-    for model in result["models"]:
-        key = (model.get("provider", "openai_compatible"), model["model"])
-        rows = ledger.get(key, [])
-        row = rows[used[key]] if used[key] < len(rows) else {}
-        used[key] += 1
+    """Each result model with the pricing its replay takes from the ledger."""
+    ledger = [
+        entry
+        for entry in result.get("pricing_ledger", [])
+        if isinstance(entry, dict) and entry.get("model")
+    ]
+    for model, entry in paired_by_route(result["models"], ledger):
+        row = entry or {}
         if priced_by_overlay(row):
             # The overlay file may have changed since, so take only the owner's
             # own prices and let this command's layers price the rest.

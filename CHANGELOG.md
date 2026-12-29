@@ -302,6 +302,7 @@ All notable changes to this project are documented here.
 - For a models data file row older than 30 days with an announced retirement, `--audit-source`, `--dry-run` and `init` text now names the file and says the row is old. Before, audit and dry-run text called it a `snapshot row`, and the `init` warning did not say it was old. The `init` warning now says so for an old bundled row too. Verdicts, exit codes and JSON output do not change. See [your own model rows](docs/reference/configuration.md#your-own-model-rows).
 - `--doctor`, `--audit-source`, `--pricing-check` and the text output of `migrate` no longer show a credential-shaped part of a `--models-data` path. A usage error, such as `init` given `--models-data`, now masks credential-shaped text in the arguments it repeats.
 - `--dry-run --json`, also with an approval receipt, and the MCP tool `dry_run_plan` no longer print the bytes of `input_images` given as `data_url`; the MIME type, dimensions and content hash stay, and this change alone leaves existing approval receipts valid (also in 2.34.1). See [input images](docs/reference/configuration-schema.md).
+- When several models in a config share a provider and model, the report now checks each one's replies against its own price when it explains why the total cost is unavailable, so it gives the missing cache-write rate only where that is the cause.
 
 ### Internal
 

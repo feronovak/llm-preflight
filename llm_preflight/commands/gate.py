@@ -11,11 +11,8 @@ from ..attestation import DEFAULT_MAX_AGE_DAYS, gate
 from ..config import canonical_test_selector
 from . import common
 
-# An empty name is in no record, so no record could ever match it.
 _EXCLUSIONS: tuple[common.Exclusion, ...] = (
-    common.EMPTY_TESTS_EXCLUSION,
-    (lambda args: args.prompt_name == "", "--prompt needs a prompt name"),
-    (lambda args: args.environment_name == "", "--env needs an environment name"),
+    *common.EMPTY_SELECTION_EXCLUSIONS,
     *common.SELECTION_EXCLUSIONS,
 )
 

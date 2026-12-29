@@ -439,7 +439,7 @@ def _restore_saved_tests(
 ) -> None:
     """Select the tests of a replayed `--tests` run, as if the flag was given again.
 
-    A non-empty selection flag given with `--replay` wins.
+    A selection flag given with `--replay` wins.
     """
     if replayed is None or args.migration_check or args.tests or args.prompt_name:
         return

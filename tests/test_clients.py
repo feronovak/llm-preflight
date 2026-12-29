@@ -1996,6 +1996,34 @@ def test_transient_socket_errors_are_retried_by_exception_type(monkeypatch):
     assert sample["retry_reasons"] == ["network"]
 
 
+@pytest.mark.parametrize("model", ["gemini-3.5-flash", "gemini-3.6-flash"])
+@pytest.mark.parametrize(
+    "sampling",
+    [
+        {"temperature": 0, "topP": 0.8, "topK": 8},
+        {"temperature": 2.5, "topP": 1.5, "topK": -1},
+    ],
+)
+def test_gemini_3_flash_sends_sampling_values_unchanged(model, sampling):
+    client = create_client({"provider": "gemini", "model": model}, 10)
+    body = client.body(
+        "hello",
+        {
+            "temperature": 0,
+            "max_output_tokens": 42,
+            "provider_options": {"gemini": {"generationConfig": sampling}},
+        },
+    )
+    assert {key: body["generationConfig"][key] for key in sampling} == sampling
+
+
+@pytest.mark.parametrize("model", ["gemini-3.5-flash", "gemini-3.6-flash"])
+def test_gemini_request_ends_with_a_user_turn(model):
+    client = create_client({"provider": "gemini", "model": model}, 10)
+    body = client.body("hello", {"max_output_tokens": 42})
+    assert body["contents"][-1] == {"role": "user", "parts": [{"text": "hello"}]}
+
+
 GEMINI_4_MODELS = [
     "gemini-4-argon",
     "gemini-4-carbon",
@@ -3644,6 +3672,11 @@ _PROMPT_OVERRIDE_ROUTES = [
     ({"provider": "openai", "model": "gpt-6.1-sol"}, "openai", ["prompt"]),
     (
         {"provider": "gemini", "model": "gemini-4-argon"},
+        "gemini",
+        ["model", "contents", "systemInstruction", "system_instruction"],
+    ),
+    (
+        {"provider": "gemini", "model": "gemini-3.6-flash"},
         "gemini",
         ["model", "contents", "systemInstruction", "system_instruction"],
     ),

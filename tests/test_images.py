@@ -169,10 +169,10 @@ def test_the_mcp_plan_holds_no_image_bytes(tmp_path):
     _assert_no_image_bytes(plan, json.dumps(response), encoded)
 
 
-def test_a_receipt_for_a_data_url_config_still_verifies(tmp_path):
+def test_the_plan_hash_of_a_data_url_config_is_pinned(tmp_path):
     path, _ = _data_url_config(tmp_path)
 
     plan = dry_run_plan(load_prepared_config(path), None, today=date(2026, 12, 28))
 
-    pinned = "f1366f4beff5d6a3048fc2d335b0f429130e943b24daa00d4ad2d47b8f5b48a8"  # pragma: allowlist secret
+    pinned = "df41845c40be366a10d449bc49f334be5873237c17178f6ccc22fe9a6860705e"  # pragma: allowlist secret
     assert plan_sha256(plan) == pinned

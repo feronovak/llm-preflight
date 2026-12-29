@@ -6587,12 +6587,35 @@ def _takes_linear_time(tmp_path, assert_linear_time, build, target=None):
         contract_draft.format_report(report)
 
     assert_linear_time(run, app, size=40_000, times=8)
-    spent = []
-    for _ in range(3):
-        start = time.process_time()
-        run(tmp_path / "40000")
-        spent.append(time.process_time() - start)
-    assert min(spent) < 1
+    largest = tmp_path / "40000"
+    name = target(largest) if target else ""
+    assert min(_untraced_seconds(largest, name) for _ in range(3)) < 1
+
+
+# CI runs the tests under coverage, whose tracer slows the code several times,
+# so the limit in seconds is measured in a process of its own.
+_TIMED_DRAFT = """
+import json, pathlib, sys, time
+from llm_preflight import contract_draft
+
+start = time.process_time()
+report = contract_draft.build_report(pathlib.Path(sys.argv[1]), sys.argv[2] or None)
+json.dumps(report)
+contract_draft.format_report(report)
+print(time.process_time() - start)
+"""
+
+
+def _untraced_seconds(root, target):
+    done = subprocess.run(
+        [sys.executable, "-c", _TIMED_DRAFT, str(root), target],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return float(done.stdout)
 
 
 def test_many_call_sites_in_one_function_take_linear_time(tmp_path, assert_linear_time):

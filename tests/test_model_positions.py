@@ -4892,7 +4892,38 @@ def test_a_list_goes_on_past_a_model_key_inside_a_template(tmp_path):
     assert "o1" in _ids(tmp_path, "c.yaml", text)
 
 
-def test_a_line_of_template_letters_inside_a_comment_ends_no_list(tmp_path):
-    text = "models:\n  - a-1\n{{/*\nx\n*/}}\n  - o1\n"
+@pytest.mark.parametrize("opener", ["{{/*", "  {{/*"], ids=["at-key", "deeper"])
+def test_a_line_of_template_letters_inside_a_comment_ends_no_list(tmp_path, opener):
+    text = f"models:\n  - a-1\n{opener}\nx\n*/}}}}\n  - o1\n"
 
     assert "o1" in _ids(tmp_path, "c.yaml", text)
+
+
+_COMMENTED_KEY = {
+    "key-column": ("models:\n  - a-1\n{{- /*\nmodels:\n  - old-model\n*/}}\n  - o1\n"),
+    "dash-column": (
+        "models:\n  - a-1\n{{- /*\n  models:\n  - old-model\n*/}}\n  - o1\n"
+    ),
+    "hash-closer": "models:\n  - a-1\n{#\nmodels:\n#}\n  - o1\n",
+    "deeper-closer": "models:\n  - a-1\n{{/*\nmodels:\n    */}}\n  - o1\n",
+    "before-the-first-item": "models:\n{{/*\nmodels:\n*/}}\n  - o1\n",
+    "two-keys": "models:\n  - a-1\n{{/*\nmodels:\nmodel:\n*/}}\n  - o1\n",
+}
+
+
+@pytest.mark.parametrize("text", _COMMENTED_KEY.values(), ids=list(_COMMENTED_KEY))
+def test_a_model_key_inside_a_template_discards_no_open_list(tmp_path, text):
+    assert "o1" in _ids(tmp_path, "c.yaml", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "args:\n{#\n  models:\n#}\n  - o1\n",
+        "tags:\n  {{/*\nmodels:\n  */}}\n- o1\n",
+        "args:\n{{/*\n  models:\n    */}}\n  - o1\n",
+    ],
+    ids=["hash-closer", "deeper-closer", "closer-below-the-key"],
+)
+def test_a_model_key_inside_a_template_ends_where_the_template_does(tmp_path, text):
+    assert "o1" not in _ids(tmp_path, "c.yaml", text)

@@ -387,15 +387,15 @@ class _State:
     dashes: tuple[int, ...] = ()  # columns of the lists open under it, outer first
     child: int | None = None  # indent of the entries of a mapping under it
     mapped: bool = False  # it holds a mapping, so a list in it is another key's
-    # The lists, with their dashes and the two flags of their keys below, that a
-    # model key inside an item set aside.
-    outer: list[tuple[tuple[str, int, int | None], tuple[int, ...], bool, bool]] = (
-        field(default_factory=list)
+    # The lists, with their dashes and the two marks of their keys below, that a
+    # later model key set aside.
+    outer: list[tuple[tuple[str, int, int | None], tuple[int, ...], bool, int]] = field(
+        default_factory=list
     )
     # Where the templates last judged end, and whether they fill their lines.
     templates: tuple[int, bool] = (0, False)
     passed: bool = False  # such a line stood below the listing key
-    held: bool = False  # the listing key stands inside a template
+    held: int = 0  # where the template that the listing key stands in ends
     awaiting: bool = False  # the value of the listing key may be on the next line
     depth: int = 0  # flow collections still open from earlier lines
     quote: str = ""  # of a string that is still open
@@ -683,6 +683,8 @@ def _read_line(doc: _Document, state: _State) -> None:
     due = state.value_due
     depth_after = _follow_structure(doc, state)
     item = _YAML_ITEM.fullmatch(code) if code.startswith("-", indent) else None
+    if state.held:
+        _end_held(state)
     next_line, state.awaiting = state.awaiting, False
     # A block mark alone, as a list item or on the line after its key.
     alone = item["item"] if item else code[indent:]
@@ -845,21 +847,32 @@ def _pop_outer(state: _State) -> None:
     state.mapped = False
 
 
+def _end_held(state: _State) -> None:
+    """End the list of a key inside a template, where the template ends by this line.
+
+    By position, as a line such as `#}` alone is never judged as a list's line.
+    """
+    end = state.offset + len(state.raw)
+    while state.listing and 0 < state.held <= end:
+        state.awaiting = False
+        if state.outer:
+            _pop_outer(state)
+        else:
+            state.listing, state.held = None, 0
+
+
 def _is_template_line(doc: _Document, state: _State) -> bool:
     """Whether the line leaves the lists as they are: it holds only templates.
 
     For a line no deeper than the listing key, and for the lines inside such a
     template. One that starts in a template is judged with what follows the
     template's end, which may make it a key. In a mapping, a template line ends
-    the listing: a list after it may be another key's. So does one for a key
-    that stands inside a template, which names no list after it.
+    the listing: a list after it may be another key's.
     """
     assert state.listing  # nosec B101  # the caller asked
-    # A line of letters inside a template equals its own shape, so a line that
-    # begins before the end of the judged templates is not one without any.
-    if state.mapped or (
-        state.shape == state.raw and state.offset >= state.templates[0]
-    ):
+    # A line that equals its shape has no template, unless it is all `x`: the
+    # letters that stand for a template, which a line inside one may hold itself.
+    if state.mapped or (state.shape == state.raw and state.raw.strip("x")):
         return False
     at = state.offset + state.indent
     judged_to, alone = state.templates
@@ -875,14 +888,8 @@ def _is_template_line(doc: _Document, state: _State) -> bool:
             index += 1
         alone = bool(_LINE_OVER.match(doc.text, at))
         state.templates = at, alone
-    if not alone:
-        return False
-    while state.held and state.outer:
-        _pop_outer(state)
-    if state.held:
-        return False
-    state.passed = True
-    return True
+    state.passed = state.passed or alone
+    return alone
 
 
 def _take_up_outer(state: _State, next_line: bool) -> None:
@@ -1018,10 +1025,11 @@ def _keyed_hits(doc: _Document, state: _State, read: str) -> None:
         _key_hits(doc, state, match, key, start)
 
 
-def _in_template(doc: _Document, at: int) -> bool:
-    """Whether a template that opens before `at` is still open there."""
+def _template_end(doc: _Document, at: int) -> int:
+    """Where a template that opens before `at` and is still open there ends, or 0."""
     index = bisect_right(doc.ends, at)
-    return index < len(doc.starts) and doc.starts[index] < at
+    inside = index < len(doc.starts) and doc.starts[index] < at
+    return doc.ends[index] if inside else 0
 
 
 def _key_hits(
@@ -1053,12 +1061,15 @@ def _key_hits(
     model_key = is_model_key(key)
     if model_key and start == len(read):
         # Only a list right below its key: one below another key is not its own.
+        # A key inside a template takes the place of no list, at any column.
+        held = _template_end(doc, offset + column)
         dashes = state.dashes
-        if state.listing and not state.mapped and dashes and dashes[-1] < column:
-            listing = (*state.listing[:2], dashes[0])
+        inside = dashes and dashes[-1] < column
+        if state.listing and not state.mapped and (held or inside):
+            item_indent = dashes[0] if dashes else state.listing[2]
+            listing = (*state.listing[:2], item_indent)
             state.outer.append((listing, dashes, state.passed, state.held))
-        state.mapped = state.passed = False
-        state.held = _in_template(doc, offset + column)
+        state.mapped, state.passed, state.held = False, False, held
         state.listing, state.child, state.awaiting = (key, column, None), None, True
         state.dashes = ()
         return

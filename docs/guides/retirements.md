@@ -248,6 +248,9 @@ only in a comment counts. It does not see:
   `o1` or `models:`, `{{- if x }}`, `[o1, o3]`;
 - in YAML, a list under a model key in one template branch after a mapping in
   the other, as in `models:`, `a: b`, `{{- else }}`, `- o1`;
+- in YAML, what follows the first `}}` inside a `{{/* */}}` comment that holds
+  another `{{ }}`: the rest of the comment is read as YAML, which can end a
+  model list or start one;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript
   variables;
 - a Python name's value: a model passed by a name is counted as runtime-built

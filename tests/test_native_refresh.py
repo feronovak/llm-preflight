@@ -623,9 +623,9 @@ def test_reviewed_native_prices_keep_cache_partitions_and_provenance(
         "MiniMax-M3": "2026-12-23",
         "MiniMax-M4": "2026-12-23",
         "MiniMax-M4-Highspeed": "2026-12-23",
-        "kimi-k3.1-pro": "2026-12-21",
-        "kimi-k3.1-pro-highspeed": "2026-12-21",
-        "kimi-k3.2-flash": "2026-12-26",
+        "kimi-k3.1-pro": "2026-12-29",
+        "kimi-k3.1-pro-highspeed": "2026-12-29",
+        "kimi-k3.2-flash": "2026-12-29",
         "claude-mythos-5-1": "2026-12-23",
     }
     assert as_of == held_back.get(model, "2026-12-22")

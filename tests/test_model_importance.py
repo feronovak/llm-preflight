@@ -46,3 +46,8 @@ def test_each_model_is_listed_once():
 def test_row_has_tier_and_reason(row):
     assert row["tier"] in (1, 2, 3)
     assert isinstance(row["reason"], str) and row["reason"].strip()
+
+
+def test_generally_available_kimi_flash_is_tier_two():
+    tiers = {(row["provider"], row["model"]): row["tier"] for row in _rows()}
+    assert tiers[("moonshot", "kimi-k3.2-flash")] == 2

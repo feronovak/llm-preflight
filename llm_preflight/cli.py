@@ -231,6 +231,7 @@ def main() -> None:
         _run_command(command, sys.argv[2:])
         return
     parser = common.Parser(
+        prog=common.display_command(),
         description=(
             "Local, cross-provider preflight for a model change: validate output, "
             "latency, usage, and estimated cost before production."
@@ -455,7 +456,7 @@ _ARGUMENT_EXCLUSIONS: tuple[common.Exclusion, ...] = (
         lambda args: args.no_env_file and args.env_file,
         "--no-env-file cannot be combined with --env-file",
     ),
-    common.EMPTY_TESTS_EXCLUSION,
+    *common.EMPTY_SELECTION_EXCLUSIONS,
     (
         lambda args: args.change_plan and (args.quick or args.replay),
         "--change-plan requires a benchmark configuration, not --quick or --replay",

@@ -42,6 +42,7 @@ from llm_preflight.reporting import (
 from llm_preflight.runner import (
     _profile_progress_callback,
     benchmark_run_lock,
+    paid_run,
     profile_requests,
     run_benchmark,
     save_result,
@@ -5080,3 +5081,101 @@ def test_saved_result_masks_an_underscore_credential_in_a_tool_schema(name):
     assert "plainvalue123" not in json.dumps(result)
     saved = result["source_config"]["tools"][0]["parameters"]["properties"]
     assert saved == {name: "[REDACTED]"}
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"repetitions": 0, "warmups": 1}, "'repetitions' is 0"),
+        ({"repetitions": 0, "warmups": 0}, "'repetitions' is 0"),
+        (
+            {"profiles": "quick-migration-check", "suite_repetitions": 0},
+            "'suite_repetitions' is 0, so quick-migration-check would",
+        ),
+        (
+            {
+                "prompts": [{"name": "mine", "prompt": "hi"}],
+                "profiles": "mine",
+                "suite_repetitions": 0,
+            },
+            "'suite_repetitions' is 0, so mine would",
+        ),
+        (
+            {"profiles": "quick-migration-check,load", "suite_repetitions": 0},
+            "'suite_repetitions' is 0, so quick-migration-check would",
+        ),
+    ],
+)
+def test_run_benchmark_refuses_a_run_with_no_measured_request(
+    monkeypatch, settings, message
+):
+    built = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.create_client",
+        lambda *args, **kwargs: built.append(args),
+    )
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+        **settings,
+    }
+
+    with pytest.raises(ValueError, match=message):
+        run_benchmark(config)
+
+    assert built == []
+
+
+def test_paid_run_refuses_zero_measured_requests_before_discovery(
+    tmp_path, monkeypatch
+):
+    discovered = []
+    monkeypatch.setattr(
+        "llm_preflight.runner.resolve_models",
+        lambda *args, **kwargs: discovered.append(args),
+    )
+    config = {
+        "prompt": "hi",
+        "models": [],
+        "discovery": [{"provider": "openai", "limit": 1}],
+        "repetitions": 0,
+    }
+
+    with pytest.raises(ValueError, match="'repetitions' is 0"):
+        paid_run(config, tmp_path)
+
+    assert discovered == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_load_alone_still_runs_with_zero_suite_repetitions():
+    config = {
+        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+        "profiles": "load",
+        "suite_repetitions": 0,
+    }
+
+    test = run_benchmark(config)["models"][0]["profiles"][0]
+
+    assert [level["summary"]["requests"] for level in test["by_concurrency"]] == [
+        1,
+        5,
+        10,
+    ]
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"profiles": "quick-migration-check", "repetitions": 0},
+        {"suite_repetitions": 0, "repetitions": 1},
+    ],
+)
+def test_an_unused_zero_count_does_not_refuse_a_run(settings):
+    config = {
+        "prompt": "hi",
+        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+        **settings,
+    }
+
+    assert run_benchmark(config)["models"][0]["samples"]

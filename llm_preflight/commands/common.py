@@ -69,10 +69,12 @@ def _tests_name_nothing(args: argparse.Namespace) -> bool:
     return names_no_test(args.tests)
 
 
-# An empty value would read as no flag in some places and as given in others.
-EMPTY_TESTS_EXCLUSION: Exclusion = (
-    _tests_name_nothing,
-    "--tests needs at least one test name",
+# An empty value would read as no flag in some places and as given in others,
+# and no record accepts an empty name.
+EMPTY_SELECTION_EXCLUSIONS: tuple[Exclusion, ...] = (
+    (_tests_name_nothing, "--tests needs at least one test name"),
+    (lambda args: args.prompt_name == "", "--prompt needs a prompt name"),
+    (lambda args: args.environment_name == "", "--env needs an environment name"),
 )
 
 # Each record key a selection rule names: its flag and its parsed argument.

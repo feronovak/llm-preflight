@@ -4605,3 +4605,143 @@ def test_a_later_nested_item_below_another_key_stays_unread(tmp_path):
     assert _counts(_found(tmp_path, "c.yaml", text)) == _counts(
         _found(tmp_path, "c.yaml", without)
     )
+
+
+def _after(inner, later="  - o1\n", head="models:\n"):
+    return head + inner + later
+
+
+def _between(lines):
+    """The layout with lines that hold no key between `models:` and its list."""
+    return _after(lines + "  - model:\n      - zeta-1\n")
+
+
+# Each list item holds a model key without a value, then the outer list goes on.
+_AFTER_MODEL_ITEM = {
+    "issue-example": _after("  - model:\n     - claude-2.1\n"),
+    "inner-dashes-at-key": _after("  - model:\n    - claude-2.1\n"),
+    "no-value": _after("  - model:\n"),
+    "next-line-value": _after("  - model:\n      claude-2.1\n"),
+    "column-0": "models:\n- model:\n  - claude-2.1\n- o1\n",
+    "sibling-key": _after("  - model:\n      - claude-2.1\n    id: a\n"),
+    "two-model-keys": _after(
+        "  - model:\n      - claude-2.1\n    fallback_model:\n      - claude-2.1\n"
+    ),
+    "key-one-deeper": _after("  - cfg:\n    model:\n      - claude-2.1\n"),
+    "nested-dashes": _after("  - - model:\n        - claude-2.1\n"),
+    "three-lists": _after(
+        "  - models:\n    - models:\n      - model:\n          - claude-2.1\n"
+    ),
+    "lone-dash": _after("  -\n    model:\n      - claude-2.1\n"),
+    "comment-and-blank": _after("  - model:\n      - claude-2.1\n\n  # c\n"),
+    "crlf": _after("  - model:\n      - claude-2.1\n").replace("\n", "\r\n"),
+    "block-after": _after("  - model:\n      - claude-2.1\n", "  - >-\n    o1\n"),
+    "two-helm-ifs": _between("  {{- if .Values.a }}\n  {{- if .Values.b }}\n"),
+    "two-jinja-lines": _between("  {% if a %}\n  {% for m in b %}\n"),
+    "template-over-two-lines": _between("  {{- if\n     .Values.a }}\n"),
+    "jinja-comment-over-two-lines": _between("  {# see\n     below #}\n"),
+    "helm-comment-over-two-lines": _between("  {{- /* see\n     below */}}\n"),
+    "anchor-then-if": _between("  &a\n  {{- if .Values.a }}\n"),
+    "colon-in-template": _between('  {{- if .Values.a }}\n  {{- if eq .x "a: b" }}\n'),
+}
+
+
+@pytest.mark.parametrize(
+    "text", _AFTER_MODEL_ITEM.values(), ids=list(_AFTER_MODEL_ITEM)
+)
+def test_an_item_after_an_item_with_its_own_model_key_is_read(tmp_path, text):
+    (tmp_path / "c.yaml").write_bytes(text.encode())
+    found = audit_source(tmp_path, today=TODAY)
+
+    assert _models(found)[-1] == (len(text.splitlines()), "o1")
+    if "claude-2.1" in text:
+        assert "claude-2.1" in [model for _, model in _models(found)]
+
+
+_UNDER_ANOTHER_KEY = {
+    "other-outer-key": _after("  - model:\n     - a\n", head="things:\n"),
+    "notes-beside-model": _after("  - model:\n     - a\n    notes:\n", "      - o1\n"),
+    "notes-in-later-item": _after("  - model:\n     - a\n  - notes:\n", "    - o1\n"),
+    "mapping-around": _after("  notes:\n  - model:\n     - a\n"),
+    "mapping-then-notes": _after(
+        "  p:\n    - model:\n       - a\n    notes:\n", "      - o1\n"
+    ),
+    "mapping-at-dash-column": _after("  p:\n  - model:\n     - a\n  notes:\n"),
+    "model-keys-outer": _after(
+        "  p:\n    - model:\n       - a\n    notes:\n",
+        "      - o1\n",
+        head="model_keys:\n",
+    ),
+    "templated-mapping-around": _after(
+        "  {{- if .Values.a }}\n  {{ .name }}:\n  - model:\n     - a\n"
+    ),
+    "templated-key-first": _after(
+        "  {{ .name }}:\n    - model:\n       - a-1\n", "    - o1\n"
+    ),
+    "part-templated-key-first": _after(
+        "  p{{ .name }}:\n    - model:\n       - a-1\n", "    - o1\n"
+    ),
+    "shell-variable-key-first": _after(
+        "  ${NAME}:\n    - model:\n       - a-1\n", "    - o1\n"
+    ),
+    "explicit-key-first": _after(
+        "  ? notes\n  :\n    - model:\n       - a-1\n", "    - o1\n"
+    ),
+    "explicit-key-at-dash-column": _after("  ? notes\n  :\n  - model:\n     - a\n"),
+    "explicit-key-later": _after(
+        "  a: b\n  ? notes\n  :\n    - model:\n       - a\n", "    - o1\n"
+    ),
+    "explicit-key-after-if": _after(
+        "  {{- if a }}\n  ?\n    notes\n  :\n  - model:\n     - a\n"
+    ),
+    "new-key": _after("  - model:\n     - a\nnotes:\n"),
+    "new-document": _after("  - model:\n     - a\n---\n"),
+}
+
+
+@pytest.mark.parametrize(
+    "text", _UNDER_ANOTHER_KEY.values(), ids=list(_UNDER_ANOTHER_KEY)
+)
+def test_a_list_under_another_key_after_a_model_item_stays_unread(tmp_path, text):
+    assert "o1" not in _ids(tmp_path, "c.yaml", text)
+
+
+def test_a_retired_id_after_a_model_item_fails_ci(tmp_path, monkeypatch):
+    text = _after("  - model:\n     - zeta-1\n")
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+def test_fix_pr_edits_an_item_after_a_model_item_only_at_its_span(tmp_path):
+    before = b"models:\r\n  - model:\r\n     - a\r\n  - o1  # o1\r\n"
+
+    done, failed, after = _apply(tmp_path, "c.yaml", before)
+
+    assert [len(done), failed] == [1, []]
+    assert after == before.replace(b"- o1", b"- gpt-5.6-sol", 1)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: "models:\n" + "  - model:\n     - a\n" * n + "  - o1\n",
+        lambda n: (
+            (
+                "models:\n"
+                + "".join(f"{' ' * i}- model:\n" for i in range(1, 60))
+                + f"{' ' * 61}- a\n  - o1\n"
+            )
+            * (n // 60)
+        ),
+    ],
+    ids=["many-items", "many-closed-at-once"],
+)
+def test_many_model_items_take_linear_time(tmp_path, assert_linear_time, build):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)

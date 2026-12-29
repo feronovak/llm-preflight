@@ -60,7 +60,9 @@ A model is found by where it is, not only by its name:
   lines. A plain value that goes on over a later line is one value: at a model key
   it is counted as skipped, or as runtime-built when it holds a template, and
   elsewhere it is not reported. A list inside a list
-  (`- - ID`, `- [ID]`, `[[ID], ID]`) is read too.
+  (`- - ID`, `- [ID]`, `[[ID], ID]`) is read too. A list goes on after an item
+  whose own model key holds a list or a later value, as `- o1` after `- model:`
+  and its list.
   In a `[...]` list an item in brackets, such as `{id: a}`, is passed over when
   there is a `]` on the list's first line. A block of several lines is not read
   as one value, so IDs listed on unquoted lines under `models: |` are not

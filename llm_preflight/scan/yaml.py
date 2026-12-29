@@ -117,6 +117,8 @@ _KEY_LINE = re.compile(
     r"|[^\"'\[{%#\s][^:#]*(?:(?::(?!\s|$)|(?<!\s)#)[^:#]*)*)"
     r":(?:\s|$)"
 )
+# The `?` that opens a key of a mapping written on lines of its own.
+_EXPLICIT_KEY = re.compile(r"\?(?:\s|$)")
 # The templates that open a span in a YAML file, and what closes each.
 # A template whole on its line. No `{` inside, so that a run of openers is linear.
 _LINE_END = "\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029"
@@ -380,6 +382,11 @@ class _State:
     listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
     dashes: tuple[int, ...] = ()  # columns of the lists open under it, outer first
     child: int | None = None  # indent of the entries of a mapping under it
+    mapped: bool = False  # it holds a mapping, so a list in it is another key's
+    # The lists, with their dashes, that a model key inside an item set aside.
+    outer: list[tuple[tuple[str, int, int | None], tuple[int, ...]]] = field(
+        default_factory=list
+    )
     awaiting: bool = False  # the value of the listing key may be on the next line
     depth: int = 0  # flow collections still open from earlier lines
     quote: str = ""  # of a string that is still open
@@ -676,8 +683,15 @@ def _read_line(doc: _Document, state: _State) -> None:
     if begins and alone and (state.depth or alone[0] in "&![" or alone in doc.known):
         _unkeyed_hits(doc, state, item, due)
     if state.listing:
+        _take_up_outer(state, next_line)
         state.in_list = _in_open_list(state, item, alone == "-", due)
+        _note_mapping(state, item)
         _listed_hits(doc, state, item, alone, next_line)
+        while state.outer and not state.listing:  # the line may go on with it
+            state.listing, state.dashes = state.outer.pop()
+            state.mapped = False
+            state.in_list = _in_open_list(state, item, alone == "-", due)
+            _listed_hits(doc, state, item, alone, next_line=False)
     if ":" in read:  # a key
         _keyed_hits(doc, state, read)
     if ":" in also:
@@ -816,6 +830,32 @@ def _in_open_list(
     return True
 
 
+def _take_up_outer(state: _State, next_line: bool) -> None:
+    """Take up a list set aside, where the line is left of the inner list's key.
+
+    The line is then read once, as an item or a key of that list.
+    """
+    while state.outer and state.listing and state.indent < state.listing[1]:
+        if state.closes or next_line:
+            return
+        state.listing, state.dashes = state.outer.pop()
+        state.mapped = False
+
+
+def _note_mapping(state: _State, item: re.Match[str] | None) -> None:
+    """Note a key of a mapping under the listing key: a list in it is its own.
+
+    A template or an anchor on a line of its own is no key.
+    """
+    assert state.listing  # nosec B101  # the caller asked
+    if item or state.listing[2] is not None:
+        return
+    if not (state.dashes or state.depth):
+        shape, indent = state.shape, state.indent
+        keyed = _KEY_LINE.match(shape, indent) or _EXPLICIT_KEY.match(shape, indent)
+        state.mapped = state.mapped or bool(keyed)
+
+
 def _listed_hits(
     doc: _Document,
     state: _State,
@@ -882,9 +922,15 @@ def _listed_hits(
     elif not state.closes and indent <= key_indent:
         state.listing = None
     elif not item and item_indent is None and names_model(key):
-        state.child = indent if state.child is None else state.child
-        if indent == state.child and (entry := _YAML_ENTRY.fullmatch(code)):
-            state.hits.extend(_entry_hits(doc.text, offset, entry))
+        _mapping_entry_hits(doc, state)
+
+
+def _mapping_entry_hits(doc: _Document, state: _State) -> None:
+    """What a line of a mapping under a model key holds, at its entries' indent."""
+    code, indent = state.code, state.indent
+    state.child = indent if state.child is None else state.child
+    if indent == state.child and (entry := _YAML_ENTRY.fullmatch(code)):
+        state.hits.extend(_entry_hits(doc.text, state.offset, entry))
 
 
 def _keyed_hits(doc: _Document, state: _State, read: str) -> None:
@@ -942,6 +988,11 @@ def _key_hits(
         return
     model_key = is_model_key(key)
     if model_key and start == len(read):
+        # Only a list right below its key: one below another key is not its own.
+        dashes = state.dashes
+        if state.listing and not state.mapped and dashes and dashes[-1] < column:
+            state.outer.append(((*state.listing[:2], dashes[0]), dashes))
+        state.mapped = False
         state.listing, state.child, state.awaiting = (key, column, None), None, True
         state.dashes = ()
         return

@@ -1228,6 +1228,35 @@ def _openrouter_catalog(*_):
     ]
 
 
+@pytest.mark.parametrize("write", [False, True], ids=["preview", "write"])
+def test_pricing_refresh_keeps_an_owner_price(monkeypatch, tmp_path, capsys, write):
+    config = tmp_path / "benchmark.json"
+    prices = {
+        "input_cost_per_million": 5,
+        "output_cost_per_million": 10,
+        "cached_input_cost_per_million": 4.0,
+    }
+    row = {"provider": "openrouter", "model": "vendor/model", **prices}
+    config.write_text(json.dumps({"prompt": "ok", "models": [row]}))
+    before = config.read_text()
+    monkeypatch.setattr("llm_preflight.catalog.discover_models", _openrouter_catalog)
+    args = [str(config), "--json", *(["--write"] if write else [])]
+
+    _run_pricing_refresh(monkeypatch, *args)
+
+    assert json.loads(capsys.readouterr().out)["changes"] == []
+    if not write:
+        assert config.read_text() == before
+        return
+    assert json.loads(config.read_text())["models"] == [
+        {**row, "pricing_metadata": {"source": "user override"}}
+    ]
+    saved = config.read_text()
+    _run_pricing_refresh(monkeypatch, *args)
+    assert json.loads(capsys.readouterr().out)["changes"] == []
+    assert config.read_text() == saved
+
+
 def test_pricing_refresh_offline_resolves_alias_models(monkeypatch, tmp_path, capsys):
     config = tmp_path / "alias.json"
     config.write_text(

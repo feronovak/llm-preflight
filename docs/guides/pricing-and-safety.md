@@ -238,6 +238,14 @@ through OpenRouter. A model that also charges a fee per request gets no price
 from the catalog. `pricing-refresh --write` removes a price that a catalog saved
 earlier when the catalog now lists the model without one; your own prices stay.
 
+`pricing-refresh` treats a price as yours when its `pricing_metadata.source` is
+`user override`, or when the model has both `input_cost_per_million` and
+`output_cost_per_million` and the source is neither a catalog label (`live
+catalog`, `openrouter routed`) nor a package label (`official snapshot`, `models
+overlay`), or there is no source. It keeps your price with its cache rates and
+`pricing_tiers`. To return to catalog prices, remove your prices and their
+`pricing_metadata`, then run `pricing-refresh CONFIG --write`.
+
 Some OpenRouter models charge more above a prompt size (`pricing.overrides` in the
 listing). Those prices become `pricing_tiers`, so the maximum, the estimate and
 the reported cost of a longer prompt use the listed rate. A long cached prompt is
@@ -264,7 +272,7 @@ above 32,000 input tokens, the smallest size listed: a run with a cost limit is
 refused, one without a limit ends `inconclusive`, and `--pricing-check` warns
 (`prompt_sizes_unread`). `pricing-refresh CONFIG --write` reads it again. It
 replaces or removes `pricing_tiers` together with the rates, tiers you added by
-hand too, unless the price's `pricing_metadata.source` is `user override`.
+hand too, unless the price is yours.
 
 A price saved without that marker for `minimax/minimax-m3.1-flash`,
 `deepseek/deepseek-v4.1-flash-1214` or `~deepseek/deepseek-flash-latest`, which
@@ -281,7 +289,7 @@ size, is above its input price, the model and each of its `pricing_tiers` carry
 the maximum and the reported cost of written tokens use it. A listing whose write
 price cannot be read gets no price. `pricing-refresh CONFIG --write` replaces a
 saved write rate with the listed one, one you added by hand too, unless the
-price is `user override`; where none dearer is listed, the saved rate stays, raised
+price is yours; where none dearer is listed, the saved rate stays, raised
 to the new input price if it is below it.
 
 For a `google/gemini-` model the listed write price is the cache storage price

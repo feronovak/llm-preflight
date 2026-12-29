@@ -36,6 +36,7 @@ def test_live_catalog_pricing_preserves_overrides_and_marks_live_prices():
                 "model": "a",
                 "input_cost_per_million": 1,
                 "output_cost_per_million": 2,
+                "pricing_metadata": {"source": "live catalog"},
             },
             {
                 "provider": "openrouter",
@@ -3736,3 +3737,116 @@ def test_no_write_rate_reason_skips_a_listing_read_in_full(metadata, lacks):
     (entry,) = resolve_pricing([_catalog_gpt(metadata=metadata)])["ledger"]
 
     assert lacks_rate_for_possible_write(_GPT_USAGE, entry) is lacks
+
+
+_LISTED = {
+    "provider": "openrouter",
+    "model": "vendor/song",
+    "input_cost_per_million": 1,
+    "output_cost_per_million": 2,
+}
+_OWNER_PRICE = {
+    "input_cost_per_million": 5,
+    "output_cost_per_million": 10,
+    "cached_input_cost_per_million": 4.0,
+    "cache_write_input_cost_per_million": 6,
+    "pricing_tiers": [
+        {
+            "up_to_input_tokens": 1000,
+            "input_cost_per_million": 5,
+            "output_cost_per_million": 10,
+        },
+        {"input_cost_per_million": 7, "output_cost_per_million": 14},
+    ],
+}
+
+
+def _refreshed(prices):
+    model = {"provider": "openrouter", "model": "vendor/song", **prices}
+    (refreshed,), changes = apply_live_catalog_pricing([model], [_LISTED], _TODAY)
+    return refreshed, changes
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {"pricing_metadata": None},
+        {"pricing_metadata": {"as_of": "2026-08-01"}},
+        {"pricing_metadata": {"source": "OpenRouter pinned endpoint pricing"}},
+        {"pricing_metadata": {"source": "unknown"}},
+    ],
+    ids=["none", "null", "as-of-only", "custom", "unknown"],
+)
+def test_refresh_keeps_an_owner_price_without_a_catalog_label(metadata):
+    refreshed, changes = _refreshed({**_OWNER_PRICE, **metadata})
+
+    assert {key: refreshed.get(key) for key in _OWNER_PRICE} == _OWNER_PRICE
+    assert changes == []
+
+
+def test_refresh_keeps_a_zero_owner_price():
+    refreshed, changes = _refreshed(
+        {"input_cost_per_million": 0, "output_cost_per_million": 0}
+    )
+
+    assert _quoted(refreshed) == (0, 0)
+    assert changes == []
+
+
+def _quoted(model):
+    return tuple(model.get(key) for key in _OWN)
+
+
+@pytest.mark.parametrize(
+    "prices",
+    [
+        {},
+        {"input_cost_per_million": 5},
+        {"cached_input_cost_per_million": 4.0},
+        {"pricing_tiers": _OWNER_PRICE["pricing_tiers"]},
+    ],
+    ids=["no-price", "input-only", "cached-only", "tiers-only"],
+)
+def test_refresh_still_prices_a_row_without_both_owner_rates(prices):
+    refreshed, changes = _refreshed(prices)
+
+    assert _quoted(refreshed) == (1, 2)
+    assert len(changes) == 1
+
+
+@pytest.mark.parametrize(
+    "prices",
+    [
+        {"pricing_metadata": {"source": "live catalog"}},
+        {"pricing_metadata": {"source": "openrouter routed"}},
+        {"pricing_metadata": {"source": "official snapshot"}},
+        {"pricing_metadata": {"source": "models overlay"}},
+        {
+            "pricing_metadata": {"source": "live catalog"},
+            "pricing_tiers": _OWNER_PRICE["pricing_tiers"],
+        },
+    ],
+    ids=["live", "routed", "snapshot", "overlay", "live-with-tiers"],
+)
+def test_refresh_still_replaces_a_labelled_price(prices):
+    refreshed, changes = _refreshed(
+        {"input_cost_per_million": 5, "output_cost_per_million": 10, **prices}
+    )
+
+    assert _quoted(refreshed) == (1, 2)
+    assert len(changes) == 1
+
+
+def test_stale_custom_source_openrouter_advice_does_not_refresh():
+    model = {
+        **_routed("openrouter-override", _RATES),
+        "pricing_metadata": {"source": "custom", "as_of": _TODAY.isoformat()},
+    }
+
+    entry = _coverage(model, date(2026, 10, 1))
+
+    assert entry["status"] == "stale"
+    assert entry["remediation"] == (
+        "refresh the reviewed user override or set a newer as-of date"
+    )

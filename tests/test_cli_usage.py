@@ -2,6 +2,8 @@
 
 import sys
 
+import pytest
+
 from llm_preflight import cli
 
 
@@ -88,3 +90,22 @@ def test_change_plan_without_a_config_names_the_argument(monkeypatch, capsys):
         "--change-plan needs a benchmark config: llm-preflight CONFIG --change-plan [REF]"
         in err
     )
+
+
+@pytest.mark.parametrize(
+    ("argv", "code"),
+    [(["--quick", "hi"], 2), (["--help"], 0), (["--version"], 0)],
+)
+def test_module_run_names_the_module_command(monkeypatch, capsys, argv, code):
+    monkeypatch.setattr(
+        sys, "argv", ["/site-packages/llm_preflight/__main__.py", *argv]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert exit_info.value.code == code
+    assert "python3 -m llm_preflight" in text
+    assert "__main__.py" not in text

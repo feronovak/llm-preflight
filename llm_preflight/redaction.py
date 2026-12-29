@@ -125,12 +125,14 @@ def mask_base_urls(value: Any) -> Any:
 
 
 def _is_sensitive_key(key: str) -> bool:
-    normalized = key.casefold().replace("-", "_")
+    # Leading underscores are sent as part of the name; they hide no credential.
+    name = key.casefold().lstrip("_")
+    normalized = name.replace("-", "_")
     if normalized.endswith("_env"):
         return False
     parts = set(normalized.split("_"))
     return (
-        key.casefold() in _SECRET_KEY_NAMES
+        name in _SECRET_KEY_NAMES
         or normalized in _SECRET_KEY_NAMES
         or bool(parts & {"token", "secret", "password"})
         or normalized.endswith("_api_key")

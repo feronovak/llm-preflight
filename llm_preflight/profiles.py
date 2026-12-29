@@ -286,6 +286,11 @@ def normalize_profile_selector(selector: str) -> str:
     )
 
 
+def names_no_test(selector: str | None) -> bool:
+    """Whether `--tests` was given but holds no name."""
+    return selector is not None and not normalize_profile_selector(selector)
+
+
 def select_profiles(selector: str) -> list[dict[str, Any]]:
     requested = normalize_profile_selector(selector).split(",")
     names = [profile["name"] for profile in BUILTIN_PROFILES]

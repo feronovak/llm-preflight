@@ -60,6 +60,19 @@ SMOKE_REQUEST: dict[str, Any] = {
 # Rows are checked in order, so the first broken one is the error a user sees.
 Exclusion = tuple[Callable[[argparse.Namespace], object], str]
 
+
+def _tests_name_nothing(args: argparse.Namespace) -> bool:
+    from ..profiles import names_no_test
+
+    return names_no_test(args.tests)
+
+
+# An empty value would read as no flag in some places and as given in others.
+EMPTY_TESTS_EXCLUSION: Exclusion = (
+    _tests_name_nothing,
+    "--tests needs at least one test name",
+)
+
 # Each record key a selection rule names: its flag and its parsed argument.
 _SELECTION_OPTIONS = {
     "migrationCheck": ("--migration-check", "migration_check"),

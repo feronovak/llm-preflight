@@ -1887,6 +1887,20 @@ def test_gate_requires_the_selection_the_agent_names(proof_workspace):
     assert "this gate requires a default run" in content["why"]
 
 
+@pytest.mark.parametrize("argument", ["prompt", "environment"])
+def test_gate_refuses_an_empty_prompt_or_environment(proof_workspace, argument):
+    result = _tool(
+        proof_workspace,
+        "gate",
+        {"repository": "acme/app", "records": ["results"], argument: ""},
+    )["result"]
+
+    assert result["isError"] is True
+    content = result["structuredContent"]
+    assert content["error"] == f"{argument} must be a non-empty string"
+    assert "decision" not in content
+
+
 def test_gate_defaults_to_the_workspace_benchmark_json(proof_workspace):
     content = _tool(
         proof_workspace, "gate", {"repository": "acme/app", "records": ["results"]}

@@ -11,6 +11,14 @@ from ..attestation import DEFAULT_MAX_AGE_DAYS, gate
 from ..config import canonical_test_selector
 from . import common
 
+# An empty name is in no record, so no record could ever match it.
+_EXCLUSIONS: tuple[common.Exclusion, ...] = (
+    common.EMPTY_TESTS_EXCLUSION,
+    (lambda args: args.prompt_name == "", "--prompt needs a prompt name"),
+    (lambda args: args.environment_name == "", "--env needs an environment name"),
+    *common.SELECTION_EXCLUSIONS,
+)
+
 
 def gate_main(argv: list[str]) -> None:
     parser = common.Parser(
@@ -67,9 +75,7 @@ def gate_main(argv: list[str]) -> None:
     )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    common.refuse_exclusions(
-        parser, args, (common.EMPTY_TESTS_EXCLUSION, *common.SELECTION_EXCLUSIONS)
-    )
+    common.refuse_exclusions(parser, args, _EXCLUSIONS)
     report = gate(
         args.config,
         args.records,

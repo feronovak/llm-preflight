@@ -217,7 +217,8 @@ default 30). `gate` takes `records` (one or more workspace-relative files or
 directories), an optional `config` (default `benchmark.json`),
 `max_age_days`, the selection CI runs (`prompt`, `tests`, `environment`,
 `migration_check` and `smoke`, with the same exclusions as the CLI flags; a
-`tests` value that names no test is a tool error with no decision) and
+`tests` value that names no test, or an empty `prompt` or `environment`, is a
+tool error with no decision) and
 the `repository` (OWNER/NAME) the workspace belongs to. Without `repository`
 or `GITHUB_REPOSITORY` in the server's environment, or when the two name
 different repositories, the gate is undecided (`repository_unknown`): a

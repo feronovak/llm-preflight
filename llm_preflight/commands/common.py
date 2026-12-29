@@ -62,6 +62,8 @@ Exclusion = tuple[Callable[[argparse.Namespace], object], str]
 
 
 def _tests_name_nothing(args: argparse.Namespace) -> bool:
+    if args.tests is None:
+        return False  # without the flag, `profiles` is not loaded
     from ..profiles import names_no_test
 
     return names_no_test(args.tests)

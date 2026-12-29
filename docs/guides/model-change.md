@@ -126,7 +126,8 @@ llm-preflight --replay results/run.json
 With `--json`, `--baseline` emits one JSON result document with the comparison
 under `baseline_diff`; it is safe to pipe into a JSON parser. A result that
 masked a prompt or request setting cannot be replayed (exit 2): run the config
-itself. `--replay` loads
+itself. A run made with `--tests` replays the same tests, unless the replay names
+its own with `--tests`, `--prompt` or `--migration-check`. `--replay` loads
 the saved result's source configuration and the `.env.production` file beside
 that configuration unless an explicit environment-file option overrides it.
 Without `--trust-result-routes`, if that configuration cannot be read at its

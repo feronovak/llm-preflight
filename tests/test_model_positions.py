@@ -5108,3 +5108,26 @@ def test_what_follows_a_word_below_a_lone_dash_is_read(
 
     assert _read(tmp_path, "c.yaml", text) == expected
     assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == skipped
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("gpt-4", ["gpt-4"]),
+        ("[gpt-4]", ["gpt-4"]),
+        ("[zeta-9901, gpt-4]", ["zeta-9901", "gpt-4"]),
+        ("[ o3 , o1 ]", ["o3", "o1"]),
+    ],
+    ids=["known", "known-list", "mixed-list", "spaced-list"],
+)
+@pytest.mark.parametrize("marker", ["-", "&m"])
+def test_a_known_id_or_list_below_a_lone_marker_is_read_once(
+    tmp_path, marker, value, expected
+):
+    text = f"models:\n  {marker}\n    {value}\nmodel: gpt-5\n"
+
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _ids(tmp_path, "c.yaml", text) == [*expected, "gpt-5"]
+    assert len(found["references"]) == len(expected) + 1
+    assert found["coverage"]["skipped"] == 0

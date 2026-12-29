@@ -92,6 +92,11 @@ _ORDINARY = re.compile(
 _WORD_LINE = re.compile(
     r"(?P<indent>[ \t]*)(?P<item>(?:-[ \t]+)*)(?P<word>\w[\w./-]*)\s*"
 )
+# A line that is one word, or a list of words in brackets.
+_LONE_VALUE = re.compile(
+    r"(?P<indent>[ \t]*)(?P<value>\w[\w./-]*"
+    r"|\[[ \t]*\w[\w./-]*(?:[ \t]*,[ \t]*\w[\w./-]*)*[ \t]*\])[ \t]*"
+)
 # With its templates as letters: a key that is quotes around them.
 _QUOTED_KEY = re.compile(
     r"(?P<head>[ \t]*(?:-[ \t]+)*)(?P<key>(?P<quote>[\"'])x+(?P=quote))(?=:)"
@@ -608,15 +613,16 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
 def _lone_word(
     doc: _Document, state: _State, offset: int, line: str, shape: str
 ) -> bool:
-    """Read a line that is one word below a lone marker; False to read it in full.
+    """Read a plain value below a lone marker; False to read the line in full.
 
     A file may hold thousands, and reading one in full takes several times as long.
-    It reports and leaves open what `_read_line` would.
+    It reports what `_read_line` would, a known ID only once, and leaves the same open.
     """
-    word = _WORD_LINE.fullmatch(line)
-    if not word or word["item"] or shape != line or word["word"] in doc.known:
+    found = len(line) < _SHORT and shape == line and _LONE_VALUE.fullmatch(line)
+    if not found:
         return False
-    indent, column, listing = word.end("indent"), state.lone, state.listing
+    value, indent = found["value"], found.end("indent")
+    column, listing = state.lone, state.listing
     assert column is not None  # nosec B101  # the caller asked
     # What else is open may give the line another reading.
     busy = state.depth or state.quote or state.held or state.mapped or state.outer
@@ -627,10 +633,11 @@ def _lone_word(
     if item_indent is None and names_model(key):  # as `_mapping_entry_hits` notes
         state.child = indent if state.child is None else state.child
     at = offset + indent
-    state.hits.extend(_yaml_value(doc.text, at, word["word"], key, column))
+    state.hits.extend(_yaml_value(doc.text, at, value, key, column))
     state.lone, state.awaiting, state.text_beyond = None, False, None
     state.block_scalar, state.value_due = False, False
-    state.scalar = max(indent - 1, 0)
+    # A list ends on its line; a word may go on.
+    state.scalar = None if value[0] == "[" else max(indent - 1, 0)
     return True
 
 

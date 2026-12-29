@@ -5073,3 +5073,38 @@ def test_a_model_key_inside_a_template_discards_no_open_list(tmp_path, text):
 )
 def test_a_model_key_inside_a_template_ends_where_the_template_does(tmp_path, text):
     assert "o1" not in _ids(tmp_path, "c.yaml", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'model:\n  "a\n  -\n    zeta-1"\n',
+        "model:\n  'a\n  &m\n    zeta-1'\n",
+    ],
+    ids=["dash", "anchor"],
+)
+def test_a_marker_inside_a_string_takes_no_value_below_it(tmp_path, text):
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == []
+    assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.parametrize(
+    ("after", "expected", "skipped"),
+    [
+        ("  - gpt-4\n", [(3, "zeta-9901"), (4, "gpt-4")], 0),
+        ("  -\n    o3\n", [(3, "zeta-9901"), (5, "o3")], 0),
+        ("    default: zeta-2\n", [(3, "zeta-9901")], 1),
+        ("      and more words\n", [], 1),
+        ("x: 1\nmodel: o3\n", [(3, "zeta-9901"), (5, "o3")], 0),
+    ],
+    ids=["item", "lone-item", "mapping-entry", "goes-on", "next-key"],
+)
+def test_what_follows_a_word_below_a_lone_dash_is_read(
+    tmp_path, after, expected, skipped
+):
+    text = f"models:\n  -\n    zeta-9901\n{after}"
+
+    assert _read(tmp_path, "c.yaml", text) == expected
+    assert _found(tmp_path, "c.yaml", text)["coverage"]["skipped"] == skipped

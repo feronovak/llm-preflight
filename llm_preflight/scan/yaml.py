@@ -555,6 +555,8 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     doc, state = _document(text, known), _State()
     shaped = doc.lines if doc.shapes == text else split_lines(doc.shapes)
     for (offset, line), (_, shape) in zip(doc.lines, shaped, strict=True):
+        if state.lone is not None and _lone_word(doc, state, offset, line, shape):
+            continue
         # Most lines name no model and change nothing: they are not read further.
         if not (
             state.depth
@@ -601,6 +603,35 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         state.offset, state.raw, state.shape = offset, line, shape
         _read_line(doc, state)
     return iter(state.hits)
+
+
+def _lone_word(
+    doc: _Document, state: _State, offset: int, line: str, shape: str
+) -> bool:
+    """Read a line that is one word below a lone marker; False to read it in full.
+
+    A file may hold thousands, and reading one in full takes several times as long.
+    It reports and leaves open what `_read_line` would.
+    """
+    word = _WORD_LINE.fullmatch(line)
+    if not word or word["item"] or shape != line or word["word"] in doc.known:
+        return False
+    indent, column, listing = word.end("indent"), state.lone, state.listing
+    assert column is not None  # nosec B101  # the caller asked
+    # What else is open may give the line another reading.
+    busy = state.depth or state.quote or state.held or state.mapped or state.outer
+    scalar_or_block = state.scalar is not None or state.block is not None
+    if not listing or indent <= column or busy or scalar_or_block or state.env:
+        return False
+    key, _, item_indent = listing
+    if item_indent is None and names_model(key):  # as `_mapping_entry_hits` notes
+        state.child = indent if state.child is None else state.child
+    at = offset + indent
+    state.hits.extend(_yaml_value(doc.text, at, word["word"], key, column))
+    state.lone, state.awaiting, state.text_beyond = None, False, None
+    state.block_scalar, state.value_due = False, False
+    state.scalar = max(indent - 1, 0)
+    return True
 
 
 def _read_pair(
@@ -989,7 +1020,8 @@ def _listed_hits(
         above = inner if lone_dash else column
         lone = lone_dash or mark == len(alone)
         end = _mark_below(doc.text, line_end, above) if lone else line_end
-        state.lone = inner if lone else None
+        # Inside a string that is open, a dash or an anchor is its text.
+        state.lone = inner if lone and state.rest is None and not state.quote else None
         if end is not None:
             block += _block_value(doc, end, above, key, inner)
             # Below a dash alone, text that looks like an item is read as one.

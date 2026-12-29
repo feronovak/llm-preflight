@@ -62,7 +62,9 @@ A model is found by where it is, not only by its name:
   elsewhere it is not reported. A list inside a list
   (`- - ID`, `- [ID]`, `[[ID], ID]`) is read too. A list goes on after an item
   whose own model key holds a list or a later value, as `- o1` after `- model:`
-  and its list.
+  and its list. A line that holds only templates, such as `{{- if x }}`, ends
+  no list, also at or left of the column of the list's key; a key after it still
+  does.
   In a `[...]` list an item in brackets, such as `{id: a}`, is passed over when
   there is a `]` on the list's first line. A block of several lines is not read
   as one value, so IDs listed on unquoted lines under `models: |` are not
@@ -238,6 +240,22 @@ only in a comment counts. It does not see:
   below it: they get no verdict, unless the value is a known ID, as above. A value of one word is counted as skipped; a label of several
   words is not counted, unless it is a template such as `{{ .Values.model }}`. Deeper levels, and lists of mappings,
   are read only at their own model keys;
+- in a YAML list under a model key, an item on a template's own line, as in
+  `{{ if x }}  - o3`, at any column; where that line is at or left of the column
+  of the key, the items after it too;
+- in YAML, a value or a `[...]` list on the line after a template line that is
+  at or left of the column of its model key, as in `model:`, `{{- if x }}`,
+  `o1` or `models:`, `{{- if x }}`, `[o1, o3]`;
+- in YAML, a list under a model key in one template branch after a mapping in
+  the other, as in `models:`, `a: b`, `{{- else }}`, `- o1`;
+- in YAML, what follows the first `}}` inside a `{{/* */}}` comment that holds
+  another `{{ }}`: the rest of the comment is read as YAML, which can end a
+  model list or start one;
+- in a YAML list under a model key, items at another column than that of a
+  commented-out item, where a `{# #}` or `{{/* */}}` comment that opens right of
+  the key's column holds that item: it counts as an item of the list, as in
+  `models:`, then an indented `{#`, `- old`, `#}`, then `- o1` at a deeper
+  column;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript
   variables;
 - a Python name's value: a model passed by a name is counted as runtime-built

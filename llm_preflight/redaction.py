@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -27,14 +28,45 @@ _EXPECTED_DATA_KEYS = frozenset(
 # Config sections keyed by names the user chose, so `default` there is a name.
 _NAMED_SECTIONS = ("aliases", "environments")
 
-_SECRET_TEXT_PATTERNS: list[tuple[re.Pattern[str], int | None]] = [
-    (re.compile(r"(?i)(authorization\s*:?\s*bearer\s+)([A-Za-z0-9._:/+=-]+)"), 1),
-    (re.compile(r"(?i)(x-api-key\s*:?\s*)([A-Za-z0-9._:/+=-]+)"), 1),
-    (re.compile(r"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})"), 1),
-    (re.compile(r"\bsk-[A-Za-z0-9._-]+\b"), None),
-    (re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b"), None),
-    (re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b"), None),
-    (re.compile(r"\bLLM_\d+_[A-Za-z0-9_-]{16,}\b"), None),
+_TOKEN = r"[A-Za-z0-9._:/+=-]"
+# A name tail and separator before a value, or else whatever touches the name.
+# Separators alone are no value, and the next header's name is none either.
+_X_API_KEY = re.compile(
+    r"(?i)(?P<name>x-api-key)(?:"
+    r"(?P<tail>[A-Za-z0-9_-]*)(?P<separator>\s*[:=]+\s*|\s+)"
+    r"(?!x-api-key(?:[A-Za-z0-9_-]*\s*[:=]|\s))"
+    # An already masked value counts, so a second pass keeps the name.
+    rf"(?P<value>{re.escape(REDACTED)}|[._:/+=-]*[A-Za-z0-9]{_TOKEN}*)"
+    rf"|(?P<attached>[._:/+=-]*[A-Za-z0-9]{_TOKEN}*))"
+)
+
+
+def _mask_x_api_key(match: re.Match[str]) -> str:
+    """Keep the header name, its tail included, and mask the value.
+
+    `x-api-keyabc def` cannot be split into name and value, so both are masked.
+    """
+    name, tail, separator = match["name"], match["tail"], match["separator"]
+    if match["attached"] is not None:
+        return name + REDACTED
+    bare = not tail.strip("_-")
+    delimited = tail.startswith(("_", "-")) and separator.strip() in {":", "="}
+    return name + (tail if bare or delimited else REDACTED) + separator + REDACTED
+
+
+_SECRET_TEXT_PATTERNS: list[
+    tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]
+] = [
+    (
+        re.compile(rf"(?i)(authorization\s*:?\s*bearer\s+)({_TOKEN}+)"),
+        rf"\g<1>{REDACTED}",
+    ),
+    (_X_API_KEY, _mask_x_api_key),
+    (re.compile(r"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})"), rf"\g<1>{REDACTED}"),
+    (re.compile(r"\bsk-[A-Za-z0-9._-]+\b"), REDACTED),
+    (re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b"), REDACTED),
+    (re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b"), REDACTED),
+    (re.compile(r"\bLLM_\d+_[A-Za-z0-9_-]{16,}\b"), REDACTED),
 ]
 
 
@@ -146,15 +178,8 @@ def _redact_text(value: str) -> str:
     redacted = value
     for credential in sorted(_REGISTERED_CREDENTIALS, key=len, reverse=True):
         redacted = redacted.replace(credential, REDACTED)
-    for pattern, prefix_group in _SECRET_TEXT_PATTERNS:
-        if prefix_group is None:
-            redacted = pattern.sub(REDACTED, redacted)
-        else:
-
-            def redact_match(match: re.Match[str], group: int = prefix_group) -> str:
-                return match.group(group) + REDACTED
-
-            redacted = pattern.sub(redact_match, redacted)
+    for pattern, replacement in _SECRET_TEXT_PATTERNS:
+        redacted = pattern.sub(replacement, redacted)
     return redacted
 
 

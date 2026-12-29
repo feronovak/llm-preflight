@@ -893,11 +893,16 @@ def _listed_hits(
         state.listing = None
     elif not item and item_indent is None:
         state.mapped = state.mapped or not (lone_dash or state.dashes)
-        if not names_model(key):
-            return
-        state.child = indent if state.child is None else state.child
-        if indent == state.child and (entry := _YAML_ENTRY.fullmatch(code)):
-            state.hits.extend(_entry_hits(doc.text, offset, entry))
+        if names_model(key):
+            _mapping_entry_hits(doc, state)
+
+
+def _mapping_entry_hits(doc: _Document, state: _State) -> None:
+    """What a line of a mapping under a model key holds, at its entries' indent."""
+    code, indent = state.code, state.indent
+    state.child = indent if state.child is None else state.child
+    if indent == state.child and (entry := _YAML_ENTRY.fullmatch(code)):
+        state.hits.extend(_entry_hits(doc.text, state.offset, entry))
 
 
 def _keyed_hits(doc: _Document, state: _State, read: str) -> None:

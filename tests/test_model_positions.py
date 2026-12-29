@@ -4871,3 +4871,28 @@ def test_many_template_lines_in_a_list_take_linear_time(
     tmp_path, assert_linear_time, build
 ):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 8_000)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "args:\n{{- /*\n  models:\n*/}}\n  - o1\n",
+        "args:\n{{- /*\n  models:\n   */}}\n{{- if x }}\n  - o1\n",
+        "args:\n{#\nmodels:\nx\n#}\n- o1\n",
+    ],
+    ids=["closed-at-key-column", "closed-deeper", "letters-inside"],
+)
+def test_a_model_key_inside_a_template_ends_with_it(tmp_path, text):
+    assert "o1" not in _ids(tmp_path, "c.yaml", text)
+
+
+def test_a_list_goes_on_past_a_model_key_inside_a_template(tmp_path):
+    text = "models:\n  - a-1\n{{/*\n  - model:\n     - b-2\n*/}}\n  - o1\n"
+
+    assert "o1" in _ids(tmp_path, "c.yaml", text)
+
+
+def test_a_line_of_template_letters_inside_a_comment_ends_no_list(tmp_path):
+    text = "models:\n  - a-1\n{{/*\nx\n*/}}\n  - o1\n"
+
+    assert "o1" in _ids(tmp_path, "c.yaml", text)

@@ -166,8 +166,9 @@ def _catches_import(handler: ast.ExceptHandler) -> bool:
 
 def _statements_in(node: ast.AST) -> list[ast.AST]:
     """What stands directly in `node`, its expressions aside: they bind no class."""
-    kinds = (ast.stmt, ast.excepthandler, ast.match_case)
-    return [n for n in ast.iter_child_nodes(node) if isinstance(n, kinds)]
+    # The statement lists, in the order the fields of a node are in.
+    parts = ("body", "cases", "handlers", "orelse", "finalbody")
+    return [item for part in parts for item in getattr(node, part, ())]
 
 
 def _imports(tree: ast.Module) -> dict[str, list[Import]]:
@@ -850,7 +851,7 @@ def _ring(index: Index, file: str) -> int:
                 continue
             found = edges[name] = []
             for _, level, to in itertools.chain(*_bindings(index, name).values()):
-                for size in range(len(to) + 1):
+                for size in range(0 if level else 1, len(to) + 1):
                     source = _module_file(index, level, list(to[:size]), name)
                     # A package `name` is in has started: only what is taken from it.
                     if source and (size == len(to) - 1 or not _holds(source, name)):

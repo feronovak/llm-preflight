@@ -437,6 +437,11 @@ def test_env_names_and_other_keys_with_a_leading_hyphen_stay_unmasked(key):
             "x-api-key_ -Bearer abcdefghij0123456789",
             "x-api-key_ [REDACTED]",
         ),
+        # `~` is a bearer token character.
+        ("x-api-key = Bearer abcdefgh~ijklmnop4567", "x-api-key = [REDACTED]"),
+        ("x-api-key-v2: Bearer abcdefgh~ijklmnop4567", "x-api-key-v2: [REDACTED]"),
+        ("x-api-key_: Bearer ~abcdefghijklmnop4567", "x-api-key_: [REDACTED]"),
+        ("x-api-key: ~x-api-key-Bearer abcdefgh~ijklmnop", "x-api-key: [REDACTED]"),
     ],
 )
 def test_x_api_key_text_keeps_the_name_and_masks_the_value(text, printed):

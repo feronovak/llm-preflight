@@ -33,9 +33,16 @@ _VALUE_CHAR = r"[A-Za-z0-9._:/+=-]"
 # leading `_` takes away, or a run too long for a word of a name.
 _KEY_SHAPE = re.compile(r"sk-|AIza|xai-|LLM_\d+_|[A-Za-z0-9]{16,}")
 _SEPARATOR = r"\s*[:=]{1,3}\s*|\s+"
+# `~` is a bearer token character, so the value takes it too.
+_CHAIN_CHAR = r"[A-Za-z0-9._~:/+=-]"
 # A word holding `Bearer` or a header name is masked with the value behind it:
-# leaving it out could print that value, or a key glued to the word.
-_LEAD = rf"(?={_VALUE_CHAR}*?(?:x-api-key|\bbearer)){_VALUE_CHAR}+"
+# leaving it out could print that value, or a key glued to the word. It ends at
+# the word's one last character that is no `:` or `=`, so it and the separator
+# cannot split a long run in many ways.
+_LEAD = (
+    rf"(?={_CHAIN_CHAR}*?(?:x-api-key|\bbearer)){_CHAIN_CHAR}+"
+    rf"(?<![:=])(?=[:=]*(?!{_CHAIN_CHAR}))"
+)
 # A name tail and separator before a value, or else whatever touches the name.
 # Separators alone are no value.
 _X_API_KEY = re.compile(
@@ -43,7 +50,7 @@ _X_API_KEY = re.compile(
     rf"(?P<tail>[A-Za-z0-9_-]*)(?P<separator>{_SEPARATOR})"
     # An already masked value counts, so a second pass keeps the name.
     rf"(?P<value>(?:{_LEAD}(?:{_SEPARATOR}))*"
-    rf"(?:{re.escape(REDACTED)}|[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*))"
+    rf"(?:{re.escape(REDACTED)}|[._~:/+=-]*[A-Za-z0-9]{_CHAIN_CHAR}*))"
     rf"|(?P<attached>[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*))"
 )
 

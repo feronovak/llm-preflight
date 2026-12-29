@@ -249,6 +249,13 @@ size unpriced, on a row without both rates of its own, are replaced by the catal
 price. To return to catalog prices, remove your prices, `pricing_tiers` included,
 and their `pricing_metadata`, then run `pricing-refresh CONFIG --write`.
 
+On a model with a bundled price, incomplete owner prices (`pricing_tiers`, or a
+rate without both `input_cost_per_million` and `output_cost_per_million`) are not
+used where the bundled price replaces them. `pricing-refresh --write` leaves such
+a row as it is in the file, and `--dry-run` and `--doctor` name the ignored fields
+(`owner_price_ignored`). On another `base_url` the row also stays as it is, and
+its price is unknown.
+
 Some OpenRouter models charge more above a prompt size (`pricing.overrides` in the
 listing). Those prices become `pricing_tiers`, so the maximum, the estimate and
 the reported cost of a longer prompt use the listed rate. A long cached prompt is

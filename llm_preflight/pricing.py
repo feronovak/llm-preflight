@@ -696,6 +696,29 @@ def _ignored_owner_field(field: str, owner: Any, applied: Any) -> str:
     return f"owner {field} {owner} ignored (applied {applied})"
 
 
+def _ignored_price_fields(
+    model: Mapping[str, Any], applied: Mapping[str, Any]
+) -> list[str]:
+    """The price fields `model` sets that `applied` drops or changes."""
+    return [
+        field
+        for field in _OWNER_PRICE_FIELDS
+        if model.get(field) is not None and model[field] != applied.get(field)
+    ]
+
+
+def drops_owner_price(model: Mapping[str, Any], priced: Mapping[str, Any]) -> bool:
+    """Whether saving `priced` over `model` would lose an owner price field.
+
+    A catalog replacement does not count: it is listed as a price change.
+    """
+    return (
+        _price_source(model) not in (*_CATALOG_SOURCES, *_SNAPSHOT_SOURCES)
+        and _price_source(priced) not in _CATALOG_SOURCES
+        and bool(_ignored_price_fields(model, priced))
+    )
+
+
 def _entry_key(model: dict[str, Any]) -> tuple[str, str, str]:
     """The identity of one planned entry: provider, model and name."""
     return (
@@ -733,8 +756,7 @@ def owner_price_warnings(
             continue
         ignored = [
             _ignored_owner_field(field, model[field], applied.get(field))
-            for field in _OWNER_PRICE_FIELDS
-            if model.get(field) is not None and model[field] != applied.get(field)
+            for field in _ignored_price_fields(model, applied)
         ]
         if ignored:
             warnings.append(

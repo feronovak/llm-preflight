@@ -223,7 +223,8 @@ prompts that differ only in a word that looks like a key, such as `sk-SK`,
 never collide. A digest leaks nothing, so only a string (or `null`) under a
 credential name is left out of it: `api_key`, `apikey`, `Authorization`, names
 ending in `api-key` or `api_key`, and names with a `token`, `secret` or
-`password` word, such as `x-auth-token`. An object, list, number or boolean
+`password` word, such as `x-auth-token`. Leading `_` and trailing `_` or `-`
+are ignored, so `api_key_` is such a name too. An object, list, number or boolean
 under such a name counts, so a change to a schema property named `token_type`
 or to a `token_budget` blocks the gate.
 

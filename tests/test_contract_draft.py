@@ -1,3 +1,5 @@
+import ast
+import gc
 import json
 import os
 import shutil
@@ -7,6 +9,7 @@ import textwrap
 import time
 import tracemalloc
 import warnings
+import weakref
 from pathlib import Path
 
 import pytest
@@ -7709,3 +7712,236 @@ def test_the_parser_is_found_in_a_later_function(tmp_path):
 
     consumer = report["config"]["prompts"][0]["validation"]["consumer"]
     assert consumer == "raw_json"
+
+
+def _counted(monkeypatch, name):
+    """Records what each call of the `draft_classes` function `name` returns."""
+    results = []
+    original = getattr(draft_classes, name)
+
+    def counted(*args):
+        results.append(original(*args))
+        return results[-1]
+
+    monkeypatch.setattr(draft_classes, name, counted)
+    return results
+
+
+def test_a_long_star_chain_is_not_listed_for_every_file(tmp_path, monkeypatch):
+    header = "from pydantic import BaseModel\n"
+    (tmp_path / "base.py").write_text(header + "class Base(BaseModel):\n    a: int\n")
+    for number in range(300):
+        star = f"from m{number + 1} import *\n" if number < 299 else ""
+        (tmp_path / f"m{number}.py").write_text(
+            f"from base import Base\n{star}class K{number}(Base):\n    b: int\n"
+        )
+    bound = _counted(monkeypatch, "_binds")
+
+    report = build_report(tmp_path, "m0.py:K0")
+
+    assert list(_schema(report)["properties"]) == ["a", "b"]
+    assert sum(len(sources) for _, sources in bound) < 10 * 300
+
+
+def test_star_meanings_are_not_looked_up_when_nothing_runs_between(
+    tmp_path, monkeypatch
+):
+    _app(tmp_path, "x = 1\n", "b.py")
+    _app(tmp_path, "from b import *\n\nclass Item:\n    a: int\n", "a.py")
+    python = {
+        name: ast.parse((tmp_path / name).read_text()) for name in ("a.py", "b.py")
+    }
+    index = draft_classes.index_classes(python, tmp_path)
+    looked_up = _counted(monkeypatch, "_starred")
+
+    assert draft_classes._run_between(index, "a.py", "Item") == set()
+    assert looked_up == []
+
+
+def test_candidates_of_an_ambiguous_star_name_keep_their_order(tmp_path):
+    item = "from pydantic import BaseModel\nclass Item(BaseModel):\n    a: int\n"
+    _app(tmp_path, "from d import *\nfrom c import *\n", "a.py")
+    _app(tmp_path, "from e import *\nfrom b import *\n", "c.py")
+    for name in ("b.py", "d.py", "e.py"):
+        _app(tmp_path, item, name)
+    _app(tmp_path, item, "f.py")
+    source = "from f import *\nfrom a import *\nItem.model_validate_json('')\n"
+
+    report = build_report(_app(tmp_path, source, "m.py"))
+
+    assert [found["file"] for found in report["candidates"]] == [
+        "f.py",
+        "b.py",
+        "d.py",
+        "e.py",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "depth"),
+    [("a\n", 4), ("1\n", 3), ("f(a)\n", 5), ("a + b\n", 5)],
+)
+def test_depth_limit_counts_names_and_constants(tmp_path, monkeypatch, source, depth):
+    _app(tmp_path, source)
+    monkeypatch.setattr(contract_draft, "MAX_DEPTH", depth)
+
+    at_limit = build_report(tmp_path)
+    monkeypatch.setattr(contract_draft, "MAX_DEPTH", depth - 1)
+    over = build_report(tmp_path)
+
+    assert at_limit["files"]["skipped"] == []
+    assert [item["reason"] for item in over["files"]["skipped"]] == [
+        "nested too deeply to read"
+    ]
+
+
+def test_all_spelled_in_other_letters_is_read(tmp_path):
+    letters = "__\uff41\uff4c\uff4c__"
+    a = _HEADER + f'{letters} = ["Other"]\n' + _MODEL.format("x")
+    b = f"{_OWN}from a import *\n\n{_MID}"
+
+    report = build_report(_files(tmp_path, {"a.py": a, "b.py": b}), "b.py:Mid")
+
+    assert _from_base(report) == ["own"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize("above", [False, True])
+def test_a_chain_with_an_imported_base_is_walked_once(tmp_path, monkeypatch, above):
+    header = "from pydantic import BaseModel\n"
+    (tmp_path / "base.py").write_text(header + "class Base(BaseModel):\n    a: int\n")
+    for number in range(100):
+        star = f"from m{number + 1} import *\n" if number < 99 else ""
+        own = f"class K{number}(Base):\n    b: int\n"
+        body = own + star if above else star + own
+        (tmp_path / f"m{number}.py").write_text("from base import Base\n" + body)
+    ran = []
+    run_between = draft_classes._run_between
+
+    def counted(index, source, name):
+        # A set's order decides how often `base.py` is asked: count the chain only.
+        if source != "base.py":
+            ran.append(source)
+        return run_between(index, source, name)
+
+    monkeypatch.setattr(draft_classes, "_run_between", counted)
+    built = []
+    original = contract_draft.index_classes
+    monkeypatch.setattr(
+        contract_draft,
+        "index_classes",
+        lambda *args: built.append(original(*args)) or built[-1],
+    )
+
+    report = build_report(tmp_path, "m0.py:K0")
+
+    assert list(_schema(report)["properties"]) == ["a", "b"]
+    assert len(ran) < 2 * 100
+    assert len(built[0].rings) < 10  # `base.py` does not lead back to the chain
+
+
+def _chain_with_an_imported_base(tmp_path, above=False):
+    """A chain of 100 `import *` files, each with a class based on an imported one."""
+    header = "from pydantic import BaseModel\n"
+    (tmp_path / "base.py").write_text(header + "class Base(BaseModel):\n    a: int\n")
+    for number in range(100):
+        star = f"from m{number + 1} import *\n" if number < 99 else ""
+        own = f"class K{number}(Base):\n    b: int\n"
+        body = own + star if above else star + own
+        (tmp_path / f"m{number}.py").write_text("from base import Base\n" + body)
+
+
+def test_only_the_classes_a_draft_uses_get_a_kind(tmp_path, monkeypatch):
+    _chain_with_an_imported_base(tmp_path)
+    resolved = _counted(monkeypatch, "_resolve_kind")
+
+    report = build_report(tmp_path, "m0.py:K0")
+
+    assert list(_schema(report)["properties"]) == ["a", "b"]
+    assert 0 < len(resolved) < 10
+
+
+def test_several_meanings_settle_every_kind_in_reading_order(tmp_path, monkeypatch):
+    header = "from pydantic import BaseModel\n"
+    item = header + "class Item(BaseModel):\n    {}: int\n"
+    _app(tmp_path, item.format("a"), "a.py")
+    _app(tmp_path, item.format("b"), "b.py")
+    first = (
+        header + "class First(BaseModel):\n    x: int\nFirst.model_validate_json('')\n"
+    )
+    _app(tmp_path, first, "c.py")
+    _app(tmp_path, "from b import *\nfrom a import *\n", "d.py")
+    _app(tmp_path, "from d import *\nItem.model_validate_json('')\n")
+    settled = _counted(monkeypatch, "_settle_kinds")
+
+    report = build_report(tmp_path)
+
+    assert [(c["name"], c["file"]) for c in report["candidates"]] == [
+        ("Item", "a.py"),
+        ("Item", "b.py"),
+        ("First", "c.py"),
+    ]
+    assert len(settled) == 1
+
+
+def test_a_cycle_of_bases_keeps_its_kinds(tmp_path):
+    source = """
+        from pydantic import BaseModel
+
+        class A(B):
+            x: int
+
+        class B(A, BaseModel):
+            y: int
+
+        A.model_validate_json('')
+    """
+
+    report = build_report(_app(tmp_path, source))
+
+    assert report["target"]["kind"] == "pydantic"
+    assert list(_schema(report)["properties"]) == ["y", "x"]
+    assert report["not_inferred"] == []
+
+
+def test_the_index_is_freed_with_the_report(tmp_path, monkeypatch):
+    _chain_with_an_imported_base(tmp_path)
+    built = []
+    original = contract_draft.index_classes
+
+    def kept(*args):
+        index = original(*args)
+        built.append(weakref.ref(index))
+        return index
+
+    monkeypatch.setattr(contract_draft, "index_classes", kept)
+    gc.disable()
+    try:
+        build_report(tmp_path, "m0.py:K0")
+
+        assert built[0]() is None
+    finally:
+        gc.enable()
+
+
+def test_lookups_made_before_every_kind_is_settled_are_made_again(tmp_path):
+    item = "class Item(Item):\n    {}: int\n"
+    call = "Item.model_validate_json('')\n"
+    files = {
+        "m01.py": "from m10 import Item\n",
+        "m02.py": "from m03 import Item\nfrom m05 import *\n" + item.format("x2"),
+        "m03.py": "from m06 import *\n" + call,
+        "m04.py": "from m06 import *\nfrom m07 import *\n" + item.format("y6"),
+        "m05.py": "class Item(BaseModel):\n    x5: int\nfrom m04 import *\n" + call,
+        "m06.py": "from m01 import *\n",
+        "m07.py": "from m10 import *\nfrom m02 import *\n",
+        "m10.py": item.format("x10"),
+    }
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+
+    report = build_report(tmp_path)
+
+    assert [found["file"] for found in report["candidates"]] == ["m05.py"]
+    with pytest.raises(ValueError, match=r"target model Item not found in m02\.py"):
+        build_report(tmp_path, "m02.py:Item")

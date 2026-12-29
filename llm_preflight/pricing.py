@@ -927,7 +927,8 @@ def _stale_remediation(source: Any, provider: str) -> str:
     overlay = active()
     if source == OVERLAY_SOURCE and overlay:
         return f"review the price in {overlay.label} and set a newer as_of"
-    if source == "user override":
+    refreshable = source in _CATALOG_SOURCES or source in _SNAPSHOT_SOURCES
+    if source == "user override" or (provider == "openrouter" and not refreshable):
         return "refresh the reviewed user override or set a newer as-of date"
     if provider == "openrouter":
         return "refresh the OpenRouter catalog price"
@@ -1148,7 +1149,7 @@ def apply_live_catalog_pricing(
     catalog: list[dict[str, Any]],
     today: date | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Apply authoritative catalog prices without replacing explicit overrides."""
+    """Apply authoritative catalog prices without replacing owner prices."""
     resolution = resolve_pricing(models, {"catalog": catalog, "today": today})
     return resolution["models"], resolution["changes"]
 
@@ -1213,6 +1214,17 @@ def _apply_listed_price(
     )
 
 
+def _is_owner_price(model: Mapping[str, Any]) -> bool:
+    """Whether the price is the owner's, which a catalog refresh keeps."""
+    source = _price_source(model)
+    if source == "user override":
+        return True
+    return _has_explicit_rates(model) and source not in (
+        *_CATALOG_SOURCES,
+        *_SNAPSHOT_SOURCES,
+    )
+
+
 def _refresh_from_catalog(
     model: dict[str, Any],
     live: dict[str, Any] | None,
@@ -1222,7 +1234,7 @@ def _refresh_from_catalog(
     """`model` as the catalog leaves it, and the change to report, if any."""
     key = (model.get("provider", "openai_compatible"), model.get("model"))
     source = _price_source(model)
-    if live is not None and source != "user override":
+    if live is not None and not _is_owner_price(model):
         item, old, new = _apply_listed_price(model, live, stamp)
         changed = (
             old.rates != new.rates
@@ -1267,7 +1279,7 @@ def resolve_pricing(
 
     Callers use the returned models for both planning and result costing, and
     persist the ledger fingerprint beside their result.  ``catalog`` is an
-    optional authoritative refresh input; explicit user overrides always win.
+    optional authoritative refresh input; owner prices always win.
     """
     policy = policy or {}
     today = policy.get("today") or clock.today_utc()

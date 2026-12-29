@@ -892,7 +892,9 @@ def _listed_hits(
     elif not state.closes and indent <= key_indent:
         state.listing = None
     elif not item and item_indent is None:
-        state.mapped = state.mapped or not (lone_dash or state.dashes)
+        # A template or an anchor on a line of its own makes no mapping.
+        keyed = not state.dashes and _KEY_LINE.match(state.shape, indent)
+        state.mapped = state.mapped or bool(keyed)
         if names_model(key):
             _mapping_entry_hits(doc, state)
 

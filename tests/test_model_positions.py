@@ -4611,6 +4611,11 @@ def _after(inner, later="  - o1\n", head="models:\n"):
     return head + inner + later
 
 
+def _between(lines):
+    """The layout with lines that hold no key between `models:` and its list."""
+    return _after(lines + "  - model:\n      - zeta-1\n")
+
+
 # Each list item holds a model key without a value, then the outer list goes on.
 _AFTER_MODEL_ITEM = {
     "issue-example": _after("  - model:\n     - claude-2.1\n"),
@@ -4631,6 +4636,13 @@ _AFTER_MODEL_ITEM = {
     "comment-and-blank": _after("  - model:\n      - claude-2.1\n\n  # c\n"),
     "crlf": _after("  - model:\n      - claude-2.1\n").replace("\n", "\r\n"),
     "block-after": _after("  - model:\n      - claude-2.1\n", "  - >-\n    o1\n"),
+    "two-helm-ifs": _between("  {{- if .Values.a }}\n  {{- if .Values.b }}\n"),
+    "two-jinja-lines": _between("  {% if a %}\n  {% for m in b %}\n"),
+    "template-over-two-lines": _between("  {{- if\n     .Values.a }}\n"),
+    "jinja-comment-over-two-lines": _between("  {# see\n     below #}\n"),
+    "helm-comment-over-two-lines": _between("  {{- /* see\n     below */}}\n"),
+    "anchor-then-if": _between("  &a\n  {{- if .Values.a }}\n"),
+    "colon-in-template": _between('  {{- if .Values.a }}\n  {{- if eq .x "a: b" }}\n'),
 }
 
 
@@ -4659,6 +4671,9 @@ _UNDER_ANOTHER_KEY = {
         "  p:\n    - model:\n       - a\n    notes:\n",
         "      - o1\n",
         head="model_keys:\n",
+    ),
+    "templated-mapping-around": _after(
+        "  {{- if .Values.a }}\n  {{ .name }}:\n  - model:\n     - a\n"
     ),
     "new-key": _after("  - model:\n     - a\nnotes:\n"),
     "new-document": _after("  - model:\n     - a\n---\n"),

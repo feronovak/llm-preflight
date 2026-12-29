@@ -59,20 +59,24 @@ def project_files(root: Path) -> tuple[list[Path], int, str, str | None]:
     # ignored files. It matches below root only: a project inside a directory
     # named results is still read. A symlink may point anywhere; only files
     # that resolve inside root are read.
+    folders: dict[str, bool] = {}
     files = sorted(
         candidate
         for candidate in selected
         if is_source(candidate)
         and not _is_skipped(candidate, root)
         and _may_be_file(candidate)
-        and _is_audited(candidate, root)
+        and _is_audited(candidate, root, folders)
     )
     closed = {folder for folder in unlisted if not _is_skipped(folder, root)}
     return files, len(closed), file_selection, reason
 
 
 def _is_skipped(path: Path, root: Path) -> bool:
-    return any(part in SKIP_PARTS for part in path.relative_to(root).parts)
+    parts, top = path.parts, root.parts
+    if parts[: len(top)] != top:  # `relative_to` is slow
+        parts, top = path.relative_to(root).parts, ()
+    return not SKIP_PARTS.isdisjoint(parts[len(top) :])
 
 
 def _walk(root: Path) -> tuple[list[Path], list[Path]]:
@@ -101,10 +105,21 @@ def _may_be_file(path: Path) -> bool:
         return True  # selected, then counted as unreadable
 
 
-def _is_audited(path: Path, root: Path) -> bool:
-    """Whether a selected file is inside root and is not models data."""
+def _is_audited(path: Path, root: Path, folders: dict[str, bool]) -> bool:
+    """Whether a selected file is inside root and is not models data.
+
+    `folders` keeps whether each folder is inside root: a file that is not a symlink
+    itself is where its folder is.
+    """
     try:
-        return path.resolve().is_relative_to(root) and not _is_models_data(path)
+        if os.path.islink(path):  # `Path.is_symlink` raises, before Python 3.14
+            inside = path.resolve().is_relative_to(root)
+        else:
+            folder = os.path.dirname(path)
+            if folder not in folders:
+                folders[folder] = Path(folder).resolve().is_relative_to(root)
+            inside = folders[folder]
+        return inside and not _is_models_data(path)
     except RuntimeError:  # a symlink loop, before Python 3.13
         return True  # selected, then counted as unreadable
 

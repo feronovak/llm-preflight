@@ -109,6 +109,7 @@ _STRING_ENDS = {
 }
 # The `|` or `>` that opens a block string.
 _BLOCK_MARK = re.compile(r"[|>][-+0-9]*")
+_STATED_INDENT = re.compile(r"[1-9]")  # the digit a block mark may state
 # A line's content that starts with a key, spaces and other characters included.
 _KEY_LINE = re.compile(
     r"(?:(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*')[ \t]*"
@@ -848,7 +849,7 @@ def _listed_hits(
         lone = lone_dash or mark == len(alone)
         end = _mark_below(doc.text, line_end, above) if lone else line_end
         if end is not None:
-            block += _block_value(doc.text, end, above, key, inner)
+            block += _block_value(doc, end, above, key, inner)
             # Below a dash alone, text that looks like an item is read as one.
             if lone_dash and block and _MARKERS.match(block[0].value):
                 block.clear()
@@ -856,8 +857,10 @@ def _listed_hits(
     if lone_dash and indent == key_indent and item_indent in (None, indent):
         state.listing = (key, key_indent, indent)
     elif item and indent >= key_indent:
-        if item_indent in (None, indent):
-            state.listing = (key, key_indent, indent)
+        if state.in_list or item_indent in (None, indent):
+            # A deeper item does not replace the list's own column.
+            own = indent if item_indent is None else item_indent
+            state.listing = (key, key_indent, own)
             # A block that was read is not counted at its mark too.
             if not block and not _YAML_MAPPING.match(item["item"]):
                 rest = _DECORATED.sub("", item["item"])
@@ -934,7 +937,7 @@ def _key_hits(
             and _BLOCK_MARK.fullmatch(read, start)
         ):
             state.below, state.item_below = column, 0  # the text is below
-            block = _block_value(doc.text, offset + len(state.raw), column, key)
+            block = _block_value(doc, offset + len(state.raw), column, key)
             state.hits.extend(block)
         return
     model_key = is_model_key(key)
@@ -1007,21 +1010,39 @@ def _mark_below(text: str, end: int, column: int) -> int | None:
     return None
 
 
+def _stated_indent(lines: list[tuple[int, str]], end: int) -> int | None:
+    """The indent that the block mark on the line ending at `end` states."""
+    words = _without_comment(lines[bisect_left(lines, (end, "")) - 1][1]).split()
+    # After a template comment, the last word may be the comment's and no mark.
+    if not (words and _BLOCK_MARK.fullmatch(words[-1])):
+        return None
+    digit = _STATED_INDENT.search(words[-1])
+    return int(digit[0]) if digit else None
+
+
 def _block_value(
-    text: str, end: int, column: int, key: str, inner: int = 0
+    doc: _Document, end: int, column: int, key: str, inner: int = 0
 ) -> Iterator[Hit]:
     """The value of the block string below `end`, if it is a single line.
 
     Its text is beyond `column`. Text beyond `inner` too, the last dash of a list
-    inside a list, ends at a line that is not.
+    inside a list, ends at a line that is not, and so does a `#` line that is
+    indented less than the text.
     """
-    lines = _CONTENT_LINE.finditer(text, end)
+    lines = _CONTENT_LINE.finditer(doc.text, end)
     first, second = next(lines, None), next(lines, None)
     if not first or len(first[1]) <= column:
         return
     limit = inner if column < inner < len(first[1]) else column
-    if not second or len(second[1]) <= limit:
-        yield from _yaml_value(text, first.start(2), first[2].rstrip(), key, _ONE_LINE)
+    if second and len(second[1]) > limit:
+        if not second[2].startswith("#"):
+            return
+        stated = _stated_indent(doc.lines, end)
+        text_column = len(first[1]) if stated is None else max(column, inner) + stated
+        if len(second[1]) >= text_column:
+            return
+    value = first[2].rstrip()
+    yield from _yaml_value(doc.text, first.start(2), value, key, _ONE_LINE)
 
 
 def _opens_block(code: str) -> bool:

@@ -4471,8 +4471,137 @@ def test_fix_pr_edits_a_later_nested_block_only_at_its_span(tmp_path):
     [
         lambda n: _NESTED + "    - >-\n      codestral-2405\n" * n,
         lambda n: "models:\n  " + "- " * n + "x\n" + "   - y\n" * n,
+        lambda n: _NESTED + "    - zeta-9901\n" * n,
     ],
-    ids=["later-blocks", "many-dashes"],
+    ids=["later-blocks", "many-dashes", "later-items"],
 )
 def test_many_nested_items_take_linear_time(tmp_path, assert_linear_time, build):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
+
+
+_LOW_COMMENT = {
+    "folded": "model: >-\n    claude-2.1\n  # c\n",
+    "literal": "model: |\n    claude-2.1\n  # c\n",
+    "two-comments": "model: >-\n    claude-2.1\n  # c\n # d\n",
+    "blank-before": "model: |\n    claude-2.1\n\n  # c\n",
+    "key-after": "model: >-\n    claude-2.1\n  # c\nnote: a\n",
+    "item": "models:\n  - >-\n      claude-2.1\n    # c\n",
+    "nested-item": "models:\n  - - >-\n        claude-2.1\n     # c\n",
+    "lone-dash": "models:\n  -\n    >-\n      claude-2.1\n    # c\n",
+    "next-line": "model:\n  >-\n    claude-2.1\n  # c\n",
+    "value-of-pair": (
+        "env:\n  - name: MODEL\n    value: >-\n        claude-2.1\n      # c\n"
+    ),
+    "stated-indent": "model: >2-\n    claude-2.1\n # c\n",
+    "column-0": "model: >-\n    claude-2.1\n# c\n",
+    # The word before the `#}` that ends a template comment is no block mark.
+    "template-comment": (
+        "{# see\n v2 #}model: >-\n          claude-2.1\n        # c\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("text", _LOW_COMMENT.values(), ids=list(_LOW_COMMENT))
+def test_a_low_comment_ends_a_block_of_one_line(tmp_path, text):
+    line = 1 + text[: text.index("claude-2.1")].count("\n")
+
+    assert _read(tmp_path, "c.yaml", text) == [(line, "claude-2.1")]
+
+
+@pytest.mark.parametrize("mark", [">-", "|"])
+def test_a_retired_id_above_a_low_comment_fails_ci(tmp_path, monkeypatch, mark):
+    text = f"model: {mark}\n    claude-2.1\n  # c\n"
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "model: >-\n    claude-2.1\n    # c\n",
+        "model: >-\n    claude-2.1\n      # c\n",
+        "model: >-\n    claude-2.1\n    more\n  # c\n",
+        "model: |2\n    claude-2.1\n  # c\n",
+        "model: |2-\n    claude-2.1\n   # c\n",
+        "model: >2 # 9\n    claude-2.1\n  # c\n",
+        "models:\n  - - |2\n        claude-2.1\n      # c\n",
+    ],
+    ids=["at-indent", "deeper", "third-line", "stated", "beyond", "comment", "dash"],
+)
+def test_a_hash_line_in_block_text_keeps_the_block_unread(tmp_path, text):
+    assert _ids(tmp_path, "c.yaml", text) == []
+
+
+def test_a_low_comment_away_from_a_model_key_reads_nothing(tmp_path):
+    assert _ids(tmp_path, "c.yaml", "notes: >-\n    claude-2.1\n  # c\n") == []
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_a_block_above_a_low_comment_only_at_its_span(tmp_path):
+    before = b"model: >-\r\n    gpt-gone\r\n  # gpt-gone\r\nnote: gpt-gone-x\r\n"
+
+    done, failed, after = _apply(tmp_path, "c.yaml", before)
+
+    assert [len(done), failed] == [1, []]
+    assert after == before.replace(b"    gpt-gone\r\n", b"    gpt-new\r\n", 1)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: "model: >-\n    codestral-2405\n" + "  # c\n" * n,
+        lambda n: "model: >-\n    codestral-2405\n  # c\n" * n,
+        lambda n: "model: |2\n    a\n" + "  # c\n" * n,
+    ],
+    ids=["one-block", "many-blocks", "stated"],
+)
+def test_many_low_comments_take_linear_time(tmp_path, assert_linear_time, build):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
+
+
+_LATER_ITEMS = "models:\n  - - gpt-4\n"
+_LATER_PLAIN = {
+    "made-up": (_LATER_ITEMS + "    - zeta-9901\n", "- zeta-9901"),
+    "o3": (_LATER_ITEMS + "    - o3\n", "- o3"),
+    "quoted": (_LATER_ITEMS + '    - "zeta-9901"\n', '- "zeta-9901"'),
+    "flow": (_LATER_ITEMS + "    - [a, o3]\n", "- [a, o3]"),
+    "anchor": (_LATER_ITEMS + "    - &m zeta-9901\n", "- &m zeta-9901"),
+    "three-levels": (
+        "models:\n  - - - gpt-4\n      - zeta-9901\n",
+        "- zeta-9901",
+    ),
+    "value-of-pair": (
+        "env:\n  - name: MODEL\n    value:\n      - - gpt-4\n        - zeta-9901\n",
+        "- zeta-9901",
+    ),
+    "outer-after": (_LATER_ITEMS + "    - b\n  - zeta-9901\n", "- b\n- zeta-9901"),
+}
+
+
+def _counts(report):
+    models = sorted(str(item["model"]) for item in report["references"])
+    return models, report["coverage"]["skipped"]
+
+
+@pytest.mark.parametrize("text, items", _LATER_PLAIN.values(), ids=list(_LATER_PLAIN))
+def test_a_plain_name_on_a_later_nested_item_is_counted(tmp_path, text, items):
+    flat = f"models:\n- gpt-4\n{items}\n"
+    expected = _counts(_found(tmp_path, "c.yaml", flat))
+
+    assert _counts(_found(tmp_path, "c.yaml", text)) == expected
+
+
+def test_a_later_nested_item_below_another_key_stays_unread(tmp_path):
+    text = _LATER_ITEMS + "    - notes:\n      - zeta-9901\n"
+    without = _LATER_ITEMS + "    - notes:\n"
+
+    assert _counts(_found(tmp_path, "c.yaml", text)) == _counts(
+        _found(tmp_path, "c.yaml", without)
+    )

@@ -114,8 +114,10 @@ The gate names the selection, and only a record that ran exactly that
 selection counts. Call the gate with the same selection flags as the run that
 wrote the record: `--prompt NAME`, `--tests LIST`, `--env NAME`, `--migration-check` and `--smoke`. Without them
 the gate requires a default run. A `--tests` value that names no test (empty, or
-only spaces and commas) exits 2 before the config or a record is read. It fingerprints the configuration as a run
-under those flags would, including how many times that run sends each prompt.
+only spaces and commas) exits 2 before the config or a record is read, and so
+does an empty `--prompt` or `--env` value. The gate fingerprints the
+configuration as a run under those flags would, including how many times that
+run sends each prompt.
 The comparison is a hash of the raw selection, stored before the result is
 redacted. Strings under credential names are masked and every other word is kept, so
 prompt names that differ only by a word such as `sk-alpha` and `sk-beta` do

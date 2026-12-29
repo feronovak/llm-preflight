@@ -1980,6 +1980,68 @@ def test_gate_names_the_empty_tests_value_before_a_conflict(
     assert "cannot be combined" not in err
 
 
+EMPTY_NAMES = [
+    ("--prompt", "--prompt needs a prompt name"),
+    ("--env", "--env needs an environment name"),
+]
+
+
+@pytest.mark.parametrize("output", [(), ("--json",)], ids=["text", "json"])
+@pytest.mark.parametrize(("flag", "message"), EMPTY_NAMES)
+def test_gate_refuses_an_empty_prompt_or_env_value(
+    monkeypatch, capsys, tmp_path, flag, message, output
+):
+    # A passing default-run record is present, so an ignored value would exit 0.
+    _attest(monkeypatch, capsys, tmp_path)
+
+    code, out, err = _run(
+        monkeypatch, capsys, "gate", *REPO, flag, "", "--records", "results", *output
+    )
+
+    assert (code, out) == (2, "")
+    assert f"llm-preflight gate: error: {message}\n" in err
+
+
+@pytest.mark.parametrize(("flag", "message"), EMPTY_NAMES)
+def test_gate_refuses_an_empty_name_before_reading_the_config(
+    monkeypatch, capsys, tmp_path, flag, message
+):
+    monkeypatch.chdir(tmp_path)
+
+    code, out, err = _run(
+        monkeypatch, capsys, "gate", *REPO, flag, "", "--records", "results"
+    )
+
+    assert (code, out) == (2, "")
+    assert message in err
+
+
+@pytest.mark.parametrize(
+    ("flags", "message"),
+    [
+        (("--prompt", "", "--tests", "json"), "--prompt needs a prompt name"),
+        (("--prompt", "", "--migration-check"), "--prompt needs a prompt name"),
+        (
+            ("--prompt", "json", "--tests", "json", "--env", ""),
+            "--env needs an environment name",
+        ),
+    ],
+)
+def test_gate_names_an_empty_value_before_a_conflict(
+    monkeypatch, capsys, tmp_path, flags, message
+):
+    _config(tmp_path, SELECTION_CONFIG)
+    monkeypatch.chdir(tmp_path)
+
+    code, _, err = _run(
+        monkeypatch, capsys, "gate", *REPO, *flags, "--records", "results"
+    )
+
+    assert code == 2
+    assert message in err
+    assert "cannot be combined" not in err
+
+
 ONE_RUN = {**DEFAULT_SELECTION, "repetitions": 1}
 
 

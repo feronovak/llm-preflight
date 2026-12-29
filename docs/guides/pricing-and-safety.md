@@ -425,7 +425,8 @@ give the model its own
 `openai_responses` route does not take `prompt_cache_options`, so only your own
 price keeps it known. For such an OpenAI GPT-5.6 or later row, `init` writes
 `prompt_cache_options.mode: "explicit"` into the starter, so it runs without
-prompt caching. The starter for `gpt-5.6-cyber` or `gpt-6.2-cyber` uses
+prompt caching. The `openai` starter for `gpt-5.6-cyber`, `gpt-6-cyber`,
+`gpt-6.2-cyber`, `gpt-daybreak-blue-latest` or `gpt-daybreak-red-latest` uses
 `openai_responses` and cannot take the setting: `init` still writes it and warns
 on stderr that its cost limit refuses it. Add the write rate to the row and run
 `init` again with `--force`. From 2027-01-12 `init` also warns for a Gemini 4

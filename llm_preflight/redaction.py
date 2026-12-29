@@ -125,12 +125,17 @@ def mask_base_urls(value: Any) -> Any:
 
 
 def _is_sensitive_key(key: str) -> bool:
-    normalized = key.casefold().replace("-", "_")
-    if normalized.endswith("_env"):
+    # Leading underscores and trailing `_` / `-` are sent as part of the name;
+    # they hide no credential.
+    name = key.casefold().lstrip("_")
+    # Tested before the trailing ones are cut: `token_env_` is no `_env` name.
+    if name.replace("-", "_").endswith("_env"):
         return False
+    name = name.rstrip("_-")
+    normalized = name.replace("-", "_")
     parts = set(normalized.split("_"))
     return (
-        key.casefold() in _SECRET_KEY_NAMES
+        name in _SECRET_KEY_NAMES
         or normalized in _SECRET_KEY_NAMES
         or bool(parts & {"token", "secret", "password"})
         or normalized.endswith("_api_key")
@@ -233,7 +238,11 @@ def without_credentials(value: Any) -> Any:
 
 
 def without_private_fields(value: Any) -> Any:
-    """Remove runtime-only values before retaining configuration evidence."""
+    """Remove every `_` key, at any depth, such as an input image's data.
+
+    Not for a config or request that is saved or hashed: a deeper `_` key can
+    be one that is sent (see `contracts.config_without_notes`).
+    """
     if isinstance(value, dict):
         return {
             key: without_private_fields(item)

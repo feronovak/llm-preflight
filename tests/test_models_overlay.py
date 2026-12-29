@@ -1259,7 +1259,16 @@ def test_init_fits_the_limit_after_turning_off_the_write(project, monkeypatch, c
     assert plan["maximum_estimated_cost_usd"] <= 0.05
 
 
-@pytest.mark.parametrize("model", ["gpt-5.6-cyber", "gpt-6.2-cyber"])
+RESPONSES_ONLY = [
+    "gpt-5.6-cyber",
+    "gpt-6-cyber",
+    "gpt-6.2-cyber",
+    "gpt-daybreak-blue-latest",
+    "gpt-daybreak-red-latest",
+]
+
+
+@pytest.mark.parametrize("model", RESPONSES_ONLY)
 def test_init_says_why_a_responses_starter_is_refused(
     project, monkeypatch, capsys, model
 ):
@@ -1278,7 +1287,7 @@ def test_init_says_why_a_responses_starter_is_refused(
     assert "a cache write the model makes" in err
 
 
-@pytest.mark.parametrize("model", ["gpt-5.6-cyber", "gpt-6.2-cyber"])
+@pytest.mark.parametrize("model", RESPONSES_ONLY)
 def test_init_follows_its_own_advice(project, monkeypatch, capsys, model):
     _overlay(project, prices={"openai": {model: _price()}})
     _init(monkeypatch, capsys, "openai", model)

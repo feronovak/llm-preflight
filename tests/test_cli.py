@@ -7062,6 +7062,215 @@ def test_replay_ignores_the_masked_name_of_a_prompt_run(tmp_path, monkeypatch, c
     assert bodies
 
 
+_TESTS_PROMPTS = [
+    {"name": name, "prompt": f"Say ok, {name}"} for name in ("zeta", "alpha", "beta")
+]
+_TESTS_FLAGS = ["--tests", "zeta,alpha"]
+_SENT_TESTS = ["Say ok, zeta", "Say ok, alpha"]
+
+
+def _sent_prompts(bodies):
+    return [json.loads(body)["messages"][-1]["content"] for body in bodies]
+
+
+def _saved_tests_run(monkeypatch, tmp_path, capsys, overrides, flags=()):
+    """A fake provider and the saved result of a run with `--tests zeta,alpha`."""
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    overrides = {"prompts": _TESTS_PROMPTS, "warmups": 0, **overrides}
+    result = _saved_replay(
+        monkeypatch, tmp_path, capsys, overrides, [*_TESTS_FLAGS, *flags]
+    )
+    bodies.clear()
+    return bodies, result
+
+
+def _replay(monkeypatch, result, *flags):
+    argv = ["--replay", str(result), "--no-env-file", *flags]
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    cli.main()
+
+
+def _edit_result(result, edit):
+    saved = json.loads(result.read_text())
+    edit(saved)
+    result.write_text(json.dumps(saved))
+
+
+@pytest.mark.parametrize(
+    ("overrides", "flags"),
+    [
+        ({}, []),
+        ({"profiles": ["beta"]}, []),
+        ({"prompt": None}, []),
+        ({"environments": {"s": {"profiles": ["beta"]}}}, ["--env", "s"]),
+    ],
+    ids=["prompt", "profiles", "only-prompts", "environment"],
+)
+def test_replay_repeats_the_tests_of_the_saved_run(
+    tmp_path, monkeypatch, capsys, overrides, flags
+):
+    bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, overrides, flags)
+    out = tmp_path / "replayed"
+
+    _replay(monkeypatch, result, "--output-dir", str(out))
+
+    assert _sent_prompts(bodies) == _SENT_TESTS
+    (again,) = out.glob("*.json")
+    assert json.loads(again.read_text())["selection"]["tests"] == "alpha,zeta"
+
+
+def test_replay_dry_run_plans_the_tests_of_the_saved_run(tmp_path, monkeypatch, capsys):
+    bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, {})
+
+    _replay(monkeypatch, result, "--dry-run", "--json")
+
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["tests"] == ["zeta", "alpha"]
+    assert bodies == []
+
+
+def test_replay_repeats_the_tests_under_an_env_with_its_own_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    overrides = {"environments": {"s": {"profiles": ["beta"]}}}
+    bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, overrides)
+
+    _replay(monkeypatch, result, "--env", "s", "--no-save")
+
+    assert _sent_prompts(bodies) == _SENT_TESTS
+
+
+def test_replay_repeats_the_tests_of_a_result_without_a_selection(
+    tmp_path, monkeypatch, capsys
+):
+    bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, {})
+    _edit_result(result, lambda saved: saved.pop("selection"))
+
+    _replay(monkeypatch, result, "--no-save")
+
+    assert _sent_prompts(bodies) == _SENT_TESTS
+
+
+@pytest.mark.parametrize(
+    ("flags", "sent"),
+    [
+        (["--tests", "beta"], ["Say ok, beta"]),
+        (["--prompt", "beta"], ["Say ok, beta"] * 5),
+        (["--migration-check"], None),
+    ],
+    ids=["tests", "prompt", "migration-check"],
+)
+def test_replay_selection_flags_replace_the_saved_tests(
+    tmp_path, monkeypatch, capsys, flags, sent
+):
+    bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, {})
+
+    with contextlib.suppress(SystemExit):  # the fake reply fails built-in checks
+        _replay(monkeypatch, result, "--no-save", *flags)
+
+    prompts = _sent_prompts(bodies)
+    assert prompts
+    if sent is None:
+        assert not set(prompts) & set(_SENT_TESTS)
+    else:
+        assert prompts == sent
+
+
+@pytest.mark.parametrize("flag", ["--tests", "--prompt"])
+def test_replay_with_an_empty_selection_flag_repeats_the_saved_tests(
+    tmp_path, monkeypatch, capsys, flag
+):
+    bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, {})
+
+    _replay(monkeypatch, result, "--no-save", flag, "")
+
+    assert _sent_prompts(bodies) == _SENT_TESTS
+
+
+@pytest.mark.parametrize(
+    "mode", ["--contract-check", "--doctor", "--pricing-check", "--catalog"]
+)
+def test_replay_mode_that_runs_no_tests_accepts_a_result_that_does_not_name_them(
+    tmp_path, monkeypatch, capsys, mode
+):
+    fixtures = [
+        {"name": "right", "response": "ok", "expect": "pass"},
+        {"name": "wrong", "response": "no", "expect": "fail"},
+    ]
+    bodies, result = _saved_tests_run(
+        monkeypatch, tmp_path, capsys, {"validation_fixtures": fixtures}
+    )
+    _edit_result(result, lambda saved: saved["settings"].pop("profiles"))
+
+    _replay(monkeypatch, result, mode)
+
+    assert capsys.readouterr().out
+    assert bodies == []
+
+
+@pytest.mark.parametrize(
+    "names",
+    [None, [], "zeta", ["zeta", ""], ["zeta", 1]],
+    ids=["missing", "empty", "text", "blank-name", "number"],
+)
+@pytest.mark.parametrize("mode", [[], ["--dry-run"]], ids=["run", "dry-run"])
+def test_replay_refuses_a_result_that_does_not_name_its_tests(
+    tmp_path, monkeypatch, capsys, names, mode
+):
+    bodies, result = _saved_tests_run(monkeypatch, tmp_path, capsys, {})
+
+    def edit(saved):
+        if names is None:
+            del saved["settings"]["profiles"]
+        else:
+            saved["settings"]["profiles"] = names
+
+    _edit_result(result, edit)
+
+    code, captured = _run_main(
+        monkeypatch, capsys, "--replay", str(result), "--no-env-file", *mode
+    )
+
+    assert code == 2
+    assert "add --tests" in captured.err
+    assert bodies == []
+
+
+def test_replay_of_a_tests_run_still_allows_contract_check(
+    tmp_path, monkeypatch, capsys
+):
+    fixtures = [
+        {"name": "right", "response": "ok", "expect": "pass"},
+        {"name": "wrong", "response": "no", "expect": "fail"},
+    ]
+    bodies, result = _saved_tests_run(
+        monkeypatch, tmp_path, capsys, {"validation_fixtures": fixtures}
+    )
+
+    _replay(monkeypatch, result, "--contract-check", "--json")
+
+    assert json.loads(capsys.readouterr().out)["ok"]
+    assert bodies == []
+
+
+def test_replay_without_saved_tests_keeps_the_env_profiles(
+    tmp_path, monkeypatch, capsys
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    overrides = {
+        "prompts": _TESTS_PROMPTS,
+        "warmups": 0,
+        "profiles": ["alpha"],
+        "environments": {"s": {"profiles": ["beta"]}},
+    }
+    result = _saved_replay(monkeypatch, tmp_path, capsys, overrides)
+    bodies.clear()
+
+    _replay(monkeypatch, result, "--env", "s", "--no-save")
+
+    assert _sent_prompts(bodies) == ["Say ok, beta"]
+
+
 @pytest.mark.usefixtures("own_results")
 @pytest.mark.parametrize("state", ["pass", "inconclusive"])
 @pytest.mark.parametrize("ci", [True, False], ids=["ci", "no-ci"])
@@ -7612,3 +7821,99 @@ def test_replay_ignores_images_of_an_unselected_environment(
     cli.main()
 
     assert "error" not in capsys.readouterr().err
+
+
+_UNDERSCORE_SCHEMA = {
+    "type": "object",
+    "properties": {"_id": {"type": "string"}},
+    "required": ["_id"],
+    "additionalProperties": False,
+}
+
+
+def _underscore_overrides():
+    request = {
+        "system_prompt": [{"type": "text", "text": "Be brief.", "_id": "a"}],
+        "provider_options": {"mistral": {"metadata": {"_id": "b"}}},
+    }
+    return {
+        "validation": {"json_schema": _UNDERSCORE_SCHEMA},
+        "tools": [{"name": "t", "description": "d", "parameters": _UNDERSCORE_SCHEMA}],
+        "request": request,
+    }
+
+
+_UNDERSCORE_PROMPT = {
+    "name": "a",
+    "prompt": "Reply with ok",
+    "validation": {"json_schema": _UNDERSCORE_SCHEMA},
+}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "flags"),
+    [({}, ()), ({"prompts": [_UNDERSCORE_PROMPT]}, ("--tests", "a"))],
+)
+def test_replay_sends_the_same_request_and_contract(
+    tmp_path, monkeypatch, capsys, overrides, flags
+):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    merged = {**_underscore_overrides(), **overrides}
+    saved = _saved_replay(monkeypatch, tmp_path, capsys, merged, flags)
+    sent = list(bodies)
+    bodies.clear()
+    again = tmp_path / "again"
+    # A replay takes the test selection from the command line, as the run did.
+    argv = ["--replay", str(saved), "--no-env-file", "--output-dir", str(again), *flags]
+
+    monkeypatch.setattr(sys, "argv", ["llm-preflight", *argv])
+    with contextlib.suppress(SystemExit):  # the reply fails the schema both times
+        cli.main()
+
+    assert sent
+    assert bodies == sent
+    (replayed,) = again.glob("*.json")
+    first, second = (
+        json.loads(path.read_text())["provenance"] for path in (saved, replayed)
+    )
+    assert second["contract_sha256"] == first["contract_sha256"]
+    assert [row["request_sha256"] for row in second["prompts"]] == [
+        row["request_sha256"] for row in first["prompts"]
+    ]
+
+
+def test_replay_keeps_a_header_named_with_an_underscore(tmp_path, monkeypatch, capsys):
+    _passing_stream(monkeypatch, tmp_path)
+    fake = sys.modules["llm_preflight.client"].open_public_url
+    headers = []
+
+    def opener(request, timeout):
+        headers.append(dict(request.header_items()))
+        return fake(request, timeout)
+
+    monkeypatch.setattr("llm_preflight.client.open_public_url", opener)
+    model = {**_REPLAY_BASE["models"][0], "headers": {"_tag": "a", "X-Tag": "b"}}
+    saved = _saved_replay(monkeypatch, tmp_path, capsys, {"models": [model]})
+    sent = list(headers)
+    headers.clear()
+
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--replay", str(saved), "--no-save"]
+    )
+    cli.main()
+
+    assert headers == sent
+    assert "a" in headers[0].values()
+
+
+def test_replay_refuses_a_masked_underscore_key(tmp_path, monkeypatch, capsys):
+    bodies = _passing_stream(monkeypatch, tmp_path)
+    request = {"provider_options": {"mistral": {"metadata": {"_token": "blue"}}}}
+    saved = _saved_replay(monkeypatch, tmp_path, capsys, {"request": request})
+    bodies.clear()
+
+    code, captured = _run_main(monkeypatch, capsys, "--replay", str(saved), "--no-save")
+
+    assert code == 2
+    assert "provider_options.mistral.metadata._token" in captured.err
+    assert bodies == []

@@ -4745,3 +4745,129 @@ def test_fix_pr_edits_an_item_after_a_model_item_only_at_its_span(tmp_path):
 )
 def test_many_model_items_take_linear_time(tmp_path, assert_linear_time, build):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
+
+
+_TEMPLATE_LINE = {
+    "expression": "models:\n  - a-1\n{{- if x }}\n  - o1\n",
+    "statement": "models:\n  - a-1\n{% if x %}\n  - o1\n",
+    "comment": "models:\n  - a-1\n{# note #}\n  - o1\n",
+    "crlf": "models:\r\n  - a-1\r\n{{- if x }}\r\n  - o1\r\n",
+    "first-under-key": "models:\n{{- if x }}\n  - a-1\n  - o1\n",
+    "dashes-at-key-column": "models:\n- a-1\n{{- if x }}\n- o1\n",
+    "nested-key": "a:\n  models:\n    - a-1\n{{- if x }}\n    - o1\n",
+    "two-on-a-line": "models:\n  - a-1\n{{ end }} {{ if x }}\n  - o1\n",
+    "trailing-comment": "models:\n  - a-1\n{{ end }} # c\n  - o1\n",
+    "colon-inside": 'models:\n  - a-1\n{{ f "a: b" }}\n  - o1\n',
+    "over-lines": "models:\n  - a-1\n{{ if or .a\n   .b }}\n  - o1\n",
+}
+
+
+@pytest.mark.parametrize("text", _TEMPLATE_LINE.values(), ids=list(_TEMPLATE_LINE))
+def test_a_template_line_at_the_key_column_does_not_end_the_list(tmp_path, text):
+    assert "o1" in _ids(tmp_path, "c.yaml", text)
+
+
+@pytest.mark.parametrize(
+    ("text", "ids"),
+    [
+        ("- model:\n   - a-1\n  {{- if x }}\n   - b-2\n", ["a-1", "b-2"]),
+        (
+            "models:\n  - model:\n      - a-1\n{{- if x }}\n      - b-2\n  - o1\n",
+            ["a-1", "b-2", "o1"],
+        ),
+    ],
+    ids=["inner-key-column", "left-of-inner-key"],
+)
+def test_an_inner_model_list_goes_on_past_a_template_line(tmp_path, text, ids):
+    assert _ids(tmp_path, "c.yaml", text) == ids
+
+
+def _other_keys():
+    """A list under another key, in each layout, below a template line."""
+    keys = {
+        "plain": "notes:",
+        "templated": "{{ .name }}:",
+        "part-templated": "x-{{ .name }}:",
+        "quoted-templated": '"{{ .name }}":',
+        "templated-space-colon": "{{ n }} :",
+        "templated-hash": "{{ n }}#b:",
+        "explicit": "? notes\n  :",
+        "flow-sequence": "[a, b]:",
+        "flow-mapping": "{a: b}:",
+    }
+    for name, key in keys.items():
+        yield name, f"models:\n  - a-1\n{{{{- if x }}}}\n  {key}\n  - o1\n"
+        yield f"{name}-first", f"models:\n{{{{- if x }}}}\n  {key}\n  - o1\n"
+        yield (
+            f"{name}-at-dash-column",
+            f"models:\n  - a-1\n{{{{- else }}}}\n  {key}\n  - o1\n",
+        )
+    yield "key-over-lines", "models:\n  - a-1\n{{ .name\n}}:\n  - o1\n"
+    yield "key-over-lines-deeper", "models:\n  - a-1\n{{ .name\n   }}:\n  - o1\n"
+    yield "mapping-before", "models:\n  a: b\n{{- if x }}\n  - o1\n"
+    yield (
+        "mapping-after-inner-list",
+        "models:\n  - model:\n     - a-1\n{{- else }}\n  notes:\n  - o1\n",
+    )
+    yield "new-document", "models:\n  - a-1\n{{- if x }}\n---\n- o1\n"
+
+
+_OTHER_AFTER_TEMPLATE = dict(_other_keys())
+
+
+@pytest.mark.parametrize(
+    "text", _OTHER_AFTER_TEMPLATE.values(), ids=list(_OTHER_AFTER_TEMPLATE)
+)
+def test_a_list_under_another_key_after_a_template_line_stays_unread(tmp_path, text):
+    assert "o1" not in _ids(tmp_path, "c.yaml", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  - a-1\n{{/*\n  - o1\n*/}}\n",
+        "models:\n  - a-1\n{#\n  - o1\n#}\n",
+    ],
+    ids=["expression", "comment"],
+)
+def test_an_item_in_a_template_comment_at_the_key_column_stays_unread(tmp_path, text):
+    assert "o1" not in _ids(tmp_path, "c.yaml", text)
+
+
+def test_a_retired_id_after_a_template_line_fails_ci(tmp_path, monkeypatch):
+    text = "models:\n  - claude-opus-4-8\n{{- if x }}\n  - o1\n"
+    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.usefixtures("table")
+def test_fix_pr_edits_an_item_after_a_template_line_only_at_its_span(tmp_path):
+    before = b"models:\r\n  - a\r\n{{- if x }}\r\n  - gpt-gone  # gpt-gone\r\n"
+
+    done, failed, after = _apply(tmp_path, "c.yaml", before)
+
+    assert [len(done), failed] == [1, []]
+    assert after == before.replace(b"- gpt-gone", b"- gpt-new", 1)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: "models:\n" + "  - a-1\n{{ x }}\n" * n,
+        lambda n: "models:\n" + "{{ a\n" + "}}{{ b\n" * n + "}}\n",
+        lambda n: "models:\n" + "{{ a\n" + "}}{{ b\n" * n + "}}:\n",
+        lambda n: "models:\n" + "{{ x }}" * n + "\n",
+    ],
+    ids=["item-and-template", "chain", "chain-to-a-key", "many-on-one-line"],
+)
+def test_many_template_lines_in_a_list_take_linear_time(
+    tmp_path, assert_linear_time, build
+):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 8_000)

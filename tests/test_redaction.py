@@ -499,19 +499,14 @@ def test_x_api_key_name_without_a_value_is_printed_whole(text):
         ('"x-api-key": "abc def\\', '"x-api-key": "[REDACTED]'),
         ('\\"x-api-key\\": \\"abc def\\', '\\"x-api-key\\": \\"[REDACTED]'),
         ('x-api-key="abc def\nretrying', 'x-api-key="[REDACTED]\nretrying'),
-        # A value on the next line stays masked behind an unclosed quote.
+        # A tail shaped like a key is masked, as before a bare value.
         (
-            'x-api-key: "ab x-api-key:\nef123',
-            'x-api-key: "[REDACTED]x-api-key:\n[REDACTED]',
+            'x-api-key-abcdefgh01234567="synthetic-value"',
+            'x-api-key[REDACTED]="[REDACTED]"',
         ),
         (
-            'x-api-key: "ab Bearer\nabcdefghij0123456789',
-            'x-api-key: "[REDACTED]Bearer\n[REDACTED]',
-        ),
-        # The same behind a backslash, and behind a tail that is masked.
-        (
-            'x-api-key: "ab \\x-api-key_AIza%s\nef123' % ("a" * 20),
-            'x-api-key: "[REDACTED]x-api-key[REDACTED]\n[REDACTED]',
+            'x-api-key_AIza%s: "synthetic-value"' % ("a" * 20),
+            'x-api-key[REDACTED]: "[REDACTED]"',
         ),
         # Two values on one line, the second behind a masked one.
         (
@@ -546,5 +541,31 @@ def test_quoted_x_api_key_name_without_a_quoted_value_is_printed_whole(text):
 )
 def test_long_run_after_x_api_key_is_masked_in_linear_time(run):
     long_run = run * 200_000
-    for prefix in ("x-api-key", 'x-api-key"', 'x-api-key: "', 'x-api-key: \\\\"'):
-        redact_secrets(prefix + long_run)
+    for prefix in (
+        "x-api-key",
+        'x-api-key"',
+        'x-api-key: "',
+        'x-api-key: \\\\"',
+        'x-api-key: "bearer',
+        'x-api-key: "ab x-api-key',
+    ):
+        redact_secrets(prefix + long_run + "z")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Header 'x-api-key: ' is wrong, got x-api-key: Bearer\nef123",
+        'x-api-key: "ab x-api-key: Bearer\nef123',
+        'x-api-key: "ab x-api-key: Bearer.\nef123',
+        'x-api-key: "ab x-api-key: x-api-key.\nef123',
+        'x-api-key: "ab x-api-key:\nef123',
+        'x-api-key: "ab Bearer\nabcdefghij0123456789',
+        'x-api-key: "ab x-api-key_sk-ant-api03-abcdefghijkl="ef123"',
+    ],
+)
+def test_value_behind_an_unclosed_quoted_x_api_key_value_stays_masked(text):
+    printed = redact_secrets(text)
+    assert "ef123" not in printed
+    assert "abcdefghij0123456789" not in printed
+    assert redact_secrets(printed) == printed

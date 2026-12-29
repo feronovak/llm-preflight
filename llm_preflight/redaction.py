@@ -43,47 +43,45 @@ _LEAD = (
     rf"(?={_CHAIN_CHAR}*?(?:x-api-key|\bbearer)){_CHAIN_CHAR}+"
     rf"(?<![:=])(?=[:=]*(?!{_CHAIN_CHAR}))"
 )
-# The quote that closes a value: escaped as the opening one was, with no letter
-# or digit behind it, which would leave a part of the value in clear.
-_CLOSING_QUOTE = r"(?P=escape)(?P=quote)(?![A-Za-z0-9])"
-# A header name or `Bearer` that ends its line has its value on the next one, so
-# a quoted value stops before it and leaves it to the pattern that masks that.
-_VALUE_ON_NEXT_LINE = (
-    r"\\*(?:x-api-key(?:(?!x-api-key)(?:[A-Za-z0-9_-]|\[REDACTED\]))*|\bbearer)"
-    r"[^\S\r\n]*[:=]{0,3}[^\S\r\n]*[\r\n]"
+# The quote that closes a value: escaped as the opening one was, with no letter,
+# digit or masked value behind it, which would leave a part of the value in clear.
+_CLOSING_QUOTE = rf"(?P=escape)(?P=quote)(?![A-Za-z0-9]|{re.escape(REDACTED)})"
+_OPENING_QUOTE = r"(?P<opening>(?P<escape>\\*)(?P<quote>[\"']))"
+# The start of what a quoted value holds: a run of backslashes and one more.
+_QUOTED_UNIT = rf"(?!{_CLOSING_QUOTE})\\*[^\\\r\n]"
+# A quoted name is followed by `:` or `=`: `"x-api-key" header` is prose.
+_NAME_QUOTE = r"(?P<name_quote>\\*[\"'](?=\s*[:=]))?"
+# A tail ends before the next header name, so a run of names stays linear.
+_TAIL_CHAR = r"(?!x-api-key)[A-Za-z0-9_-]"
+# What `_QUOTED_X_API_KEY` masks, so that a name suffix is not taken for the value.
+_QUOTED_AHEAD = (
+    rf"(?:{_TAIL_CHAR})*{_NAME_QUOTE}(?:{_SEPARATOR}){_OPENING_QUOTE}{_QUOTED_UNIT}"
 )
-# The rest of a quoted value on its line: up to the closing quote, else to the
-# end of the line, that quote being cut off. Each repeat starts a whole run of
-# backslashes, so nothing is left to backtrack to.
-_QUOTED_REST = (
-    rf"(?:(?!{_CLOSING_QUOTE}|{_VALUE_ON_NEXT_LINE})"
-    r"\\*[^\\\r\n][^\\\r\n\"'xXbB]*)+"
-    rf"(?:(?P<close>{_CLOSING_QUOTE})|\\*)"
-)
-# A name tail and separator before a quoted or bare value, or else whatever
-# touches the name. Separators alone are no value. A quoted name is followed by
-# `:` or `=` and a quoted value: `"x-api-key": api_key` is code, not a key.
+# A name tail and separator before a bare value, or else whatever touches the
+# name. Separators alone are no value.
 _X_API_KEY = re.compile(
     r"(?i)(?P<name>x-api-key)(?:"
-    r"(?P<tail>[A-Za-z0-9_-]*)"
-    r"(?P<name_quote>\\*[\"'](?=\s*[:=]))?"
-    rf"(?P<separator>{_SEPARATOR})"
-    rf"(?:(?P<opening>(?P<escape>\\*)(?P<quote>[\"'])){_QUOTED_REST}"
+    rf"(?P<tail>[A-Za-z0-9_-]*)(?P<separator>{_SEPARATOR})"
     # An already masked value counts, so a second pass keeps the name.
-    rf"|(?(name_quote)(?!))(?P<value>(?:{_LEAD}(?:{_SEPARATOR}))*"
-    rf"(?:{re.escape(REDACTED)}|[._~:/+=-]*[A-Za-z0-9]{_CHAIN_CHAR}*)))"
-    rf"|(?P<attached>[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*))"
+    rf"(?P<value>(?:{_LEAD}(?:{_SEPARATOR}))*"
+    rf"(?:{re.escape(REDACTED)}|[._~:/+=-]*[A-Za-z0-9]{_CHAIN_CHAR}*))"
+    rf"|(?!{_QUOTED_AHEAD})(?P<attached>[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*))"
+)
+# A quoted value, up to its closing quote, else to the end of the line, that
+# quote being cut off. Only a quoted value: `"x-api-key": api_key` is code. Each
+# repeat starts a whole run of backslashes, so nothing is left to backtrack to.
+_QUOTED_X_API_KEY = re.compile(
+    r"(?i)(?P<name>x-api-key)"
+    rf"(?P<tail>(?:{_TAIL_CHAR}|{re.escape(REDACTED)})*)"
+    rf"{_NAME_QUOTE}(?P<separator>{_SEPARATOR}){_OPENING_QUOTE}"
+    rf"(?:{_QUOTED_UNIT}[^\\\r\n\"']*)+"
+    rf"(?:(?P<close>{_CLOSING_QUOTE})|\\*)"
 )
 
 
-def _mask_x_api_key(match: re.Match[str]) -> str:
-    """Keep the header name, its tail included, and mask the value.
-
-    `x-api-keyabc def` cannot be split into name and value, so both are masked.
-    """
+def _name_and_separator(match: re.Match[str]) -> str:
+    """The header name, its tail where that is part of the name, and separator."""
     name, tail, separator = match["name"], match["tail"], match["separator"]
-    if match["attached"] is not None:
-        return name + REDACTED
     bare = not tail.strip("_-")
     delimited = (
         tail.startswith(("_", "-"))
@@ -93,17 +91,24 @@ def _mask_x_api_key(match: re.Match[str]) -> str:
         # `tail= word` can be a key with base64 padding.
         and not (separator.startswith("=") and separator != "=")
     )
-    return "".join(
-        (
-            name,
-            tail if bare or delimited else REDACTED,
-            match["name_quote"] or "",
-            separator,
-            match["opening"] or "",
-            REDACTED,
-            match["close"] or "",
-        )
-    )
+    kept = tail if bare or delimited else REDACTED
+    return name + kept + (match.groupdict().get("name_quote") or "") + separator
+
+
+def _mask_x_api_key(match: re.Match[str]) -> str:
+    """Keep the header name, its tail included, and mask the value.
+
+    `x-api-keyabc def` cannot be split into name and value, so both are masked.
+    """
+    if match["attached"] is not None:
+        return match["name"] + REDACTED
+    return _name_and_separator(match) + REDACTED
+
+
+def _mask_quoted_x_api_key(match: re.Match[str]) -> str:
+    """Mask what the quotes hold and keep them."""
+    opening, close = match["opening"], match["close"] or ""
+    return _name_and_separator(match) + opening + REDACTED + close
 
 
 _SECRET_TEXT_PATTERNS: list[
@@ -119,6 +124,8 @@ _SECRET_TEXT_PATTERNS: list[
     (re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b"), REDACTED),
     (re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b"), REDACTED),
     (re.compile(r"\bLLM_\d+_[A-Za-z0-9_-]{16,}\b"), REDACTED),
+    # Last: the patterns above see the text first, so this one only masks more.
+    (_QUOTED_X_API_KEY, _mask_quoted_x_api_key),
 ]
 
 

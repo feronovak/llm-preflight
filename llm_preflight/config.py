@@ -231,8 +231,9 @@ def _require_possible_wait(retry: dict[str, Any], path: str) -> None:
     if retry.get("max_attempts", 2) <= 1 or retry.get("retry_on") == []:
         return  # it never waits
     longest = constants.LONGEST_WAIT_SECONDS
-    # Under a lower cap either value still gives a wait that ends.
-    if retry.get("max_delay_seconds", 0) <= longest:
+    # Under a lower cap either value still gives a wait that ends. A NaN cap is
+    # 0 to the client, so this must not become `<=`, which NaN does not pass.
+    if not retry.get("max_delay_seconds", 0) > longest:
         return
     for name in ("initial_delay_seconds", "jitter_seconds"):
         if retry.get(name, 0) > longest:

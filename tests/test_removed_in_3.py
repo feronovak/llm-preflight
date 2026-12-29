@@ -172,7 +172,8 @@ def test_mistral_large_4_starter_passes_its_own_budget_check(monkeypatch):
     [
         ("gpt-5.6-cyber", "openai_responses"),
         ("gpt-6.2-cyber", "openai_responses"),
-        ("gpt-6-cyber", None),
+        ("gpt-6-cyber", "openai_responses"),
+        ("gpt-6.1-sol", None),
     ],
 )
 def test_responses_only_models_get_the_responses_adapter(model, adapter):
@@ -180,6 +181,20 @@ def test_responses_only_models_get_the_responses_adapter(model, adapter):
 
     assert starter["models"][0].get("adapter") == adapter
     plan.check_budget(starter)
+
+
+@pytest.mark.parametrize(
+    "provider, adapter",
+    [("openai", "openai_responses"), ("openrouter", None)],
+)
+@pytest.mark.parametrize(
+    "model", ["gpt-daybreak-blue-latest", "gpt-daybreak-red-latest"]
+)
+def test_daybreak_aliases_get_the_responses_adapter(model, provider, adapter):
+    # No budget check: the aliases have no bundled price.
+    starter = _provider_starter_config(provider, model, "TEST_KEY")
+
+    assert starter["models"][0].get("adapter") == adapter
 
 
 def test_every_bundled_priced_starter_fits_its_cost_cap():

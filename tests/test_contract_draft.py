@@ -3945,6 +3945,198 @@ def test_a_chain_of_classes_in_a_star_import_ring_is_read_quickly(tmp_path):
     assert _reasons(report) == [("Base", _ORDER)]
 
 
+_OWN = _HEADER + _MODEL.format("own")
+_TYPED = "class Mid(BaseModel):\n    z: int\n    f: Base\n"
+_LISTED = "its imports lead to more than one class of this name"
+
+
+def _from_base(report):
+    """What the draft of Mid takes from Base, through its base or its field."""
+    found = _schema(report)["properties"]
+    return [
+        *found.get("f", {}).get("properties", {}),
+        *(k for k in found if k not in "zf"),
+    ]
+
+
+@pytest.mark.parametrize("use", [_MID, _TYPED])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from a import Base",
+        "from a import *",
+        # The `import *` of a file without the name changes nothing.
+        "from a import Base\nfrom empty import *",
+        # An import that runs last wins over one that may not run.
+        _TRY.format("from c import Base") + "\nfrom a import Base",
+    ],
+)
+def test_a_class_imported_below_a_declaration_is_the_one_meant(tmp_path, line, use):
+    files = {
+        "a.py": _HEADER + _MODEL.format("x"),
+        "c.py": _HEADER + _MODEL.format("y"),
+        "empty.py": "",
+        "b.py": f"{_OWN}{line}\n\n{use}",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert _from_base(report) == ["x"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize("line", ["from b import Base", "from b import *", "import b"])
+def test_a_later_import_counts_for_a_file_that_takes_the_name(tmp_path, line):
+    files = {
+        "a.py": _HEADER + _MODEL.format("x"),
+        "b.py": f"{_OWN}from a import Base\n",
+        "d.py": f"{line}\n\n"
+        + _MID.replace("Base", "b.Base" if line[0] == "i" else "Base"),
+    }
+
+    report = build_report(_files(tmp_path, files), "d.py:Mid")
+
+    assert _from_base(report) == ["x"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize("use", [_MID, _TYPED])
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        # The import may not run.
+        ("", _OWN + _TRY.format("from a import Base") + "\n\n{}"),
+        ("", _OWN + "if DEBUG:\n    from a import Base\n\n{}"),
+        # It comes from a file that was not read, and may not run.
+        ("", _OWN + _TRY.format("from missing import Base") + "\n\n{}"),
+        # The files import each other.
+        ("import b\n", _OWN + "from a import Base\n\n{}"),
+        ("from b import *\n", _OWN + "from a import Base\n\n{}"),
+        ("from b import *\n", _OWN + "from a import *\n\n{}"),
+    ],
+)
+def test_an_import_that_may_replace_a_declaration_is_not_inferred(tmp_path, a, b, use):
+    files = {"a.py": _HEADER + _MODEL.format("x") + a, "b.py": b.format(use)}
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Base", _LISTED)]
+
+
+def test_a_later_import_that_was_not_read_is_not_inferred(tmp_path):
+    root = _files(tmp_path, {"b.py": f"{_OWN}from missing import Base\n\n{_TYPED}"})
+
+    report = build_report(root, "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _not_inferred(report) == ["Base"]
+
+
+def test_a_class_in_a_function_may_read_the_later_import(tmp_path):
+    inner = "def make():\n" + textwrap.indent(_MID, "    ")
+    files = {
+        "a.py": _HEADER + _MODEL.format("x"),
+        "b.py": f"{_OWN}{inner}\nfrom a import Base\n",
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert list(_schema(report)["properties"]) == ["z"]
+    assert _reasons(report) == [("Base", _LISTED)]
+
+
+@pytest.mark.parametrize("use", [_MID, _TYPED])
+@pytest.mark.parametrize("cycle", ["", "import b\n"])
+@pytest.mark.parametrize(
+    "b",
+    [
+        # between the declaration and the import
+        _OWN + "{}\nfrom a import Base\n",
+        _OWN + "{}\nfrom a import *\n",
+        # declared again below the import
+        _HEADER
+        + _MODEL.format("old")
+        + "from a import Base\n\n"
+        + _MODEL.format("own")
+        + "{}",
+        # an import inside a function, or for a type checker only
+        _OWN + "def later():\n    from a import Base\n\n{}",
+        _OWN + "if TYPE_CHECKING:\n    from a import Base\n\n{}",
+    ],
+)
+def test_a_declared_class_still_wins_where_no_import_replaces_it(
+    tmp_path, b, cycle, use
+):
+    files = {"a.py": _HEADER + _MODEL.format("x") + cycle, "b.py": b.format(use)}
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert _from_base(report) == ["own"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize(
+    "line", ["from a import *", "from empty import *\nfrom a import *"]
+)
+def test_a_field_takes_the_star_import_above_it_not_the_class_below(tmp_path, line):
+    files = {
+        "a.py": _HEADER + _MODEL.format("x"),
+        "empty.py": "",
+        "b.py": f"{_HEADER}{line}\n\n{_TYPED}\n" + _MODEL.format("own"),
+    }
+
+    report = build_report(_files(tmp_path, files), "b.py:Mid")
+
+    assert _from_base(report) == ["x"]
+    assert report["not_inferred"] == []
+
+
+def test_a_field_keeps_the_class_below_when_no_star_import_has_it(tmp_path):
+    b = f"{_HEADER}from empty import *\n\n{_TYPED}\n" + _MODEL.format("own")
+
+    report = build_report(_files(tmp_path, {"empty.py": "", "b.py": b}), "b.py:Mid")
+
+    assert _from_base(report) == ["own"]
+    assert report["not_inferred"] == []
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [("from a import Base", ["x"]), (_TRY.format("from a import Base"), None)],
+)
+def test_a_call_site_takes_the_class_imported_below_a_declaration(
+    tmp_path, line, found
+):
+    files = {
+        "a.py": _HEADER + _MODEL.format("x"),
+        "b.py": f"{_OWN}{line}\n\nclient.parse(response_format=Base)\n",
+    }
+
+    report = build_report(_files(tmp_path, files))
+
+    assert report["ok"] is (found is not None)
+    if found:
+        assert list(_schema(report)["properties"]) == found
+    else:
+        assert {item["file"] for item in report["candidates"]} == {"a.py", "b.py"}
+
+
+def test_a_ring_of_files_that_import_over_a_declaration_is_read_quickly(tmp_path):
+    files = {
+        f"m{n}.py": f"{_OWN}from m{(n + 1) % 800} import Base\n\n"
+        f"class K{n}(Base):\n    z: int\n"
+        for n in range(800)
+    }
+    _files(tmp_path, files)
+    started = time.monotonic()
+
+    report = build_report(tmp_path, "m0.py:K0")
+
+    assert time.monotonic() - started < 5
+    assert _not_inferred(report) == ["Base"]
+
+
 _PYDANTIC = "from pydantic import BaseModel\n\n"
 _V1 = _PYDANTIC + "class Reply(BaseModel):\n    old: str\n"
 _V2 = _PYDANTIC + "class Reply(BaseModel):\n    new: str\n"

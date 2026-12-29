@@ -95,6 +95,17 @@ a directory that holds both files if the module is yours. Scope counts too: a cl
 only inside it, or written as `Outer.Inner`. Of a name declared more than 20
 times in one scope, only the last 20 declarations are read.
 
+A file can declare a class and import another of the same name below it, by name
+or with `import *`. A base class, a field type or a call site then takes what is
+bound above it, as in Python: the imported class below the import, the declared
+one between the two. The name counts as having both meanings when the import
+stands in a top-level block such as `if` or `try`, when its file imports this one
+back, directly or through other files, or when it stands below a function that
+uses the name. An import under `if TYPE_CHECKING:` does not count here. An
+import by name from a module that was not read gives no class: unless a later
+import replaces it, a base or a field type is listed under `not_inferred`, and a
+call site is not drafted.
+
 When files import each other, which class a name means can depend on which file
 is imported first. This is checked for a base class and for the type of a field.
 The name is listed under `not_inferred` when a file it comes through takes it
@@ -113,13 +124,11 @@ nothing listed:
 - an import inside a function or a class body;
 - a class that is found from the call that parses a reply, not from a base or a
   field;
-- a name that a file declares as a class and then imports again below: the
-  declared class is drafted, also when no files import each other;
+- a class declared inside a function, when it uses a name that the file imports
+  and also declares as a class below that function: the imported class is
+  drafted, also when no files import each other;
 - a nested class reached through a base class, such as `Outer.Inner` where
   `Outer` takes `Inner` from a base it imports;
-- a field typed with a name that comes through `import *`, in a file that
-  declares a class of that name further down: the declared class is drafted, also
-  when no files import each other;
 - a name that a file imports or declares and then sets by assignment, such as
   `Base = Other`: the assignment is not followed.
 

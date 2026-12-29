@@ -11,10 +11,10 @@ import builtins
 import itertools
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypeVar
 from weakref import ref
 
 from .scan.python import dotted_name
@@ -65,6 +65,7 @@ class At:
     base_of: ast.ClassDef | None = None  # set for a name in a base list
 
 
+_T = TypeVar("_T")
 # A call with its enclosing function (or the module) and its scopes
 Call = tuple[ast.Call, ast.AST, tuple[ast.AST, ...]]
 # What a name can stand for, by id: classes, and None under 0 for anything else.
@@ -72,6 +73,8 @@ Call = tuple[ast.Call, ast.AST, tuple[ast.AST, ...]]
 _Meanings = dict[int, "Class | None"]
 # (class, name) -> what the name means in it, within one lookup
 _Met = dict[tuple[int, str], "list[Class | None]"]
+# Asks for what a (file, name) means, is sent it, and returns `_T`; see `_follow`
+_Asking = Generator[tuple[str, str], "_Meanings | None", _T]
 # A name in a file, or in what a group of files hands on through `import *`.
 _Place = tuple[str | int, str]
 # name -> line, and the level and dotted parts of an import there
@@ -490,7 +493,7 @@ def classes_named(
             return _either(
                 [_nested(index, o, name, seen, met) if o else [] for o in outers]
             )
-    return list((_follow(index, reference, file, {}, at) or {}).values())
+    return list((_follow(index, reference, file, at) or {}).values())
 
 
 def base_class(
@@ -1088,13 +1091,7 @@ def _rebound(index: Index, cls: Class, at: At) -> _Meanings:
     return {**found, id(cls): cls}
 
 
-def _follow(
-    index: Index,
-    reference: str,
-    file: str,
-    seen: dict[tuple[str, str], _Meanings | None],
-    at: At,
-) -> _Meanings | None:
+def _follow(index: Index, reference: str, file: str, at: At) -> _Meanings | None:
     """What a name can mean, following the file's imports.
 
     A name the file imports from somewhere that was not read is external: it
@@ -1103,22 +1100,34 @@ def _follow(
     """
     if not reference:
         return {}
-    if (file, reference) in seen:
-        return seen[file, reference]
-    first = not seen
-    seen[file, reference] = None
-    seen[file, reference] = _meant(index, reference, file, seen, at, first)
-    return seen[file, reference]
+    start = file, reference
+    seen: dict[tuple[str, str], _Meanings | None] = {start: None}
+    # A stack, not recursion: a name can be passed on by more files than Python nests.
+    pending = [(start, _meant(index, reference, file, at, True))]
+    found: _Meanings | None = None
+    while pending:
+        place, steps = pending[-1]
+        try:
+            wanted = steps.send(found)
+        except StopIteration as done:
+            found = seen[place] = done.value
+            pending.pop()
+            continue
+        if wanted not in seen:
+            seen[wanted] = None
+            pending.append((wanted, _meant(index, wanted[1], wanted[0], At(), False)))
+        found = seen[wanted]
+    return seen[start]
 
 
 def _meant(
     index: Index,
     reference: str,
     file: str,
-    seen: dict[tuple[str, str], _Meanings | None],
     at: At,
     first: bool,
-) -> _Meanings | None:
+) -> _Asking[_Meanings | None]:
+    """What `_follow` works out for one file; `first` where the name is read."""
     head, *rest = reference.split(".")
     name = rest[-1] if rest else head
     imported = index.imports.get(file, {})
@@ -1139,7 +1148,7 @@ def _meant(
         if first and (file, reference) in index.followed:
             named, tried = index.followed[file, reference]
         else:
-            named, tried = _named_imports(index, file, head, rest, seen)
+            named, tried = yield from _named_imports(index, file, head, rest)
             if first:
                 index.followed[file, reference] = named, tried
         found = dict(named or {})
@@ -1163,8 +1172,7 @@ def _named_imports(
     file: str,
     head: str,
     rest: list[str],
-    seen: dict[tuple[str, str], _Meanings | None],
-) -> tuple[_Meanings | None, set[ast.AST]]:
+) -> _Asking[tuple[_Meanings | None, set[ast.AST]]]:
     """What the imports of `head` lead to, and the `try`s whose body found it.
 
     The meaning under 0 is an import that leads to no class that was read.
@@ -1175,7 +1183,7 @@ def _named_imports(
     for item in index.imports[file][head]:
         full = [*item.target, *rest]
         source = _module_file(index, item.level, full[:-1], file)
-        found = _follow(index, full[-1], source, seen, At()) if source else {}
+        found = (yield source, full[-1]) if source else {}
         if found is None:
             continue
         if any(found.values()):

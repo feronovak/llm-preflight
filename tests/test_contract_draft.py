@@ -7945,3 +7945,59 @@ def test_lookups_made_before_every_kind_is_settled_are_made_again(tmp_path):
     assert [found["file"] for found in report["candidates"]] == ["m05.py"]
     with pytest.raises(ValueError, match=r"target model Item not found in m02\.py"):
         build_report(tmp_path, "m02.py:Item")
+
+
+def _passed_on(tmp_path: Path, count: int, reader: str, last: str) -> Path:
+    """`m0.py` reads `Item`; `count` further files pass the name on to `last`."""
+    files = {f"m{i}.py": f"from m{i + 1} import Item\n" for i in range(1, count)}
+    files["m0.py"] = f"from pydantic import BaseModel\nfrom m1 import Item\n{reader}"
+    files[f"m{count}.py"] = last
+    return _files(tmp_path, files)
+
+
+_ITEM = "from pydantic import BaseModel\n\nclass Item(BaseModel):\n    title: str\n"
+_FIELD_READER = "class Reply(BaseModel):\n    item: Item\n"
+
+
+# 200 files fit in Python's stack and guard the draft; 1,200 do not.
+@pytest.mark.parametrize("count", [200, 1200])
+@pytest.mark.parametrize(
+    "reader, target",
+    [
+        ("Item.model_validate_json('')\n", None),
+        ("class Reply(Item):\n    pass\n", "m0.py:Reply"),
+        (_FIELD_READER, "m0.py:Reply"),
+    ],
+    ids=["call site", "base class", "field type"],
+)
+def test_a_name_passed_on_through_many_files_is_drafted(
+    tmp_path, count, reader, target
+):
+    root = _passed_on(tmp_path, count, reader, _ITEM)
+
+    report = build_report(root, target)
+
+    schema = _schema(report)
+    if reader == _FIELD_READER:
+        schema = schema["properties"]["item"]
+    assert schema["properties"] == {"title": {"type": "string"}}
+    assert report["not_inferred"] == []
+
+
+def test_a_name_no_file_declares_is_not_inferred_through_many_files(tmp_path):
+    last = "from vendor_sdk import Item\n"
+    root = _passed_on(tmp_path, 1200, _FIELD_READER, last)
+
+    report = build_report(root, "m0.py:Reply")
+
+    assert _not_inferred(report) == ["Item"]
+
+
+@pytest.mark.parametrize("count", [3, 1200])
+def test_a_long_import_cycle_ends(tmp_path, count):
+    last = "from m0 import Item\n"
+    root = _passed_on(tmp_path, count, _FIELD_READER, last)
+
+    report = build_report(root, "m0.py:Reply")
+
+    assert _not_inferred(report) == ["Item"]

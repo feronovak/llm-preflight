@@ -196,6 +196,8 @@ class _Model:
     defaulted: set[str]  # the names a base may give a default
     complete: bool  # every base was read
     notes: list[dict[str, str]]
+    # by field name, as `_json_key` gives it
+    keys: dict[str, tuple[str | None, str, str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -205,6 +207,8 @@ class _Context:
     not_inferred: list[dict[str, str]] = field(default_factory=list)
     stack: list[int] = field(default_factory=list)
     models: dict[int, _Model] = field(default_factory=dict)  # each read once
+    enums: dict[int, list[Any] | None] = field(default_factory=dict)  # their values
+    parsed: dict[int, ast.expr | None] = field(default_factory=dict)  # if quoted
     written: int = 0  # against MAX_WRITTEN
 
     def skip(self, file: str, node: ast.AST, construct: str, reason: str) -> None:
@@ -477,8 +481,12 @@ def _reply_names(
             for name in targets:
                 values.setdefault(name, []).append(value)
     pending = list(names)
+    read: set[int] = set()  # one value can be assigned to many names
     while pending:
         for value in values.pop(pending.pop(), []):
+            if id(value) in read:
+                continue
+            read.add(id(value))
             found = _flow(value, patterns) - names
             names |= found
             pending += found
@@ -659,8 +667,16 @@ def _unquoted(node: ast.expr, file: str, ctx: _Context) -> ast.expr | None:
     """The expression a quoted annotation holds, or None when it does not parse."""
     if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
         return node
+    if id(node) not in ctx.parsed:
+        ctx.parsed[id(node)] = _parse_quoted(node, node.value, file, ctx)
+    return ctx.parsed[id(node)]
+
+
+def _parse_quoted(
+    node: ast.expr, text: str, file: str, ctx: _Context
+) -> ast.expr | None:
     try:
-        parsed = ast.parse(node.value, mode="eval").body
+        parsed = ast.parse(text, mode="eval").body
     except SyntaxError:
         return None
     restore_names(parsed, ctx.index.renamed.get(file, {}))
@@ -889,6 +905,19 @@ def _is_enum_private(item: ast.Assign, owner: str) -> bool:
 
 
 def _enum_class(cls: Class, ctx: _Context) -> _Mapped:
+    if id(cls) not in ctx.enums:
+        ctx.enums[id(cls)] = _enum_values(cls)
+    values = ctx.enums[id(cls)]
+    if values is None:
+        return _unmapped(
+            ctx, cls.file, cls.node, cls.name, "enum values are not literals"
+        )
+    ctx.spend(len(values), str(values))
+    return _Mapped(_enum_schema(values))
+
+
+def _enum_values(cls: Class) -> list[Any] | None:
+    """The values of the members, or None when they make no `enum` schema."""
     assigns = [
         item
         for item in cls.node.body
@@ -901,13 +930,8 @@ def _enum_class(cls: Class, ctx: _Context) -> _Mapped:
         for item in members
         if isinstance(item.value, ast.Constant)
     ]
-    schema = _enum_schema(values) if len(values) == len(members) else None
-    if schema is None:
-        return _unmapped(
-            ctx, cls.file, cls.node, cls.name, "enum values are not literals"
-        )
-    ctx.spend(len(values), str(values))
-    return _Mapped(schema)
+    literal = len(values) == len(members) and _enum_type(values)
+    return values if literal else None
 
 
 def _bases(cls: Class, ctx: _Context) -> list[Class]:
@@ -1354,7 +1378,10 @@ def _object_schema(
     for name, (entry, item) in model.fields.items():
         ctx.spend(1, path + name)
         item = _unquoted_field(item, entry.file, ctx)
-        key, hidden, reason = _json_key(cls.kind, config, name, (entry, item), ctx)
+        found = model.keys.get(name) or _json_key(
+            cls.kind, config, name, (entry, item), ctx
+        )
+        key, hidden, reason = model.keys[name] = found
         if key is None:
             complete = False
             _skip_key(ctx, entry, item, (hidden, reason), noted)

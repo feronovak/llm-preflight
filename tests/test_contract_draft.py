@@ -6572,6 +6572,34 @@ def _large_enum(size):
     return f"from enum import Enum\n{_HEAD}{values}{model}"
 
 
+def _used_by_many(size, name, *lines, base="BaseModel"):
+    """Half the size is one class, half the fields of `M` that use it."""
+    used = _class(name, *lines, base=base)
+    uses = _class("M", *_lines(size // 2, "g{0}: " + name))
+    return f"from enum import Enum, auto\n{_HEAD}{used}{uses}"
+
+
+def _names(size):
+    return ", ".join(_lines(size // 2, "x{0}"))
+
+
+def _enum_without_literals(size):
+    values = _lines(size // 2, "V{0} = auto()")
+    return _used_by_many(size, "Color", *values, base="Enum")
+
+
+def _large_default(size):
+    return _used_by_many(size, "Inner", f"a: list = [{_names(size)}]")
+
+
+def _long_quoted_annotation(size):
+    return _used_by_many(size, "Inner", f'a: "dict[{_names(size)}]"')
+
+
+def _long_quoted_item(size):
+    return _used_by_many(size, "Inner", f'a: list["dict[{_names(size)}]"]')
+
+
 def _takes_linear_time(tmp_path, assert_linear_time, build, target=None):
     """Under 3x per doubling up to 40 KB, and under 1 s of CPU at 40 KB."""
 
@@ -6634,8 +6662,22 @@ def test_a_long_assignment_chain_takes_linear_time(tmp_path, assert_linear_time)
         _shared_base,
         _many_methods,
         _large_enum,
+        _enum_without_literals,
+        _large_default,
+        _long_quoted_annotation,
+        _long_quoted_item,
     ],
-    ids=["reused", "doubling", "shared-base", "many-methods", "large-enum"],
+    ids=[
+        "reused",
+        "doubling",
+        "shared-base",
+        "many-methods",
+        "large-enum",
+        "auto-enum",
+        "large-default",
+        "long-quoted",
+        "long-quoted-item",
+    ],
 )
 def test_reused_nested_models_take_linear_time(tmp_path, assert_linear_time, build):
     def last_model(root):
@@ -6643,6 +6685,28 @@ def test_reused_nested_models_take_linear_time(tmp_path, assert_linear_time, bui
         return "app.py:" + source.rsplit("\nclass ", 1)[1].split("(")[0]
 
     _takes_linear_time(tmp_path, assert_linear_time, build, last_model)
+
+
+def _sum(names):
+    """A sum of the names as a balanced tree, so the file is not too deep."""
+    if len(names) == 1:
+        return names[0]
+    half = len(names) // 2
+    return f"({_sum(names[:half])} + {_sum(names[half:])})"
+
+
+def _shared_value(size):
+    targets = _lines(size // 4, "a{0}")
+    calls = "".join(f"    M.model_validate_json({name})\n" for name in targets)
+    return (
+        f"{_HEAD}{_class('M', 'name: str')}def run(client):\n"
+        "    client.create(response_format=M)\n"
+        f"    {', '.join(targets)} = {_sum(_lines(size // 4, 'x{0}'))}\n{calls}"
+    )
+
+
+def test_a_value_assigned_to_many_names_takes_linear_time(tmp_path, assert_linear_time):
+    _takes_linear_time(tmp_path, assert_linear_time, _shared_value)
 
 
 def test_a_small_file_of_doubling_models_gives_a_bounded_draft(tmp_path):

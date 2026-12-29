@@ -357,6 +357,10 @@ any field left out, the object that lacks it does not get
 `additionalProperties: false`, so the draft can accept a reply that the full
 model rejects. To check such a part, write it into the contract yourself.
 
+The limits do not cover the sample reply used as a pass fixture: it repeats a
+list item as often as the list's `min_length` asks, so a very large
+`min_length` still gives a very large draft.
+
 ## Exit status
 
 `0` a draft was produced; `1` nothing could be inferred, or the model is

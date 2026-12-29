@@ -344,12 +344,12 @@ deep (a very long chain of `+` or `elif`), a file that cannot be read and a
 file that is not UTF-8 are skipped and listed under `files.skipped`.
 
 A nested model or enum is written out at every place that uses it, so a small
-file can ask for a very large draft. Two limits bound it:
+file can ask for a very large draft. Two limits apply:
 
 - Models are written out at most 32 deep, counting the one you draft.
 - A budget of 10,000: each field and each enum or `Literal` value counts once
   per level of nesting, so deeper ones cost more, each `not_inferred` note
-  counts 1, and long names, paths and annotations count extra.
+  counts 1, and long field names, paths and annotations count extra.
 
 Past either limit, a further nested model or enum is left out and listed under
 `not_inferred` at the line of its field. Plain fields are still drafted. As for
@@ -357,8 +357,12 @@ any field left out, the object that lacks it does not get
 `additionalProperties: false`, so the draft can accept a reply that the full
 model rejects. To check such a part, write it into the contract yourself.
 
-The limits do not cover the sample reply used as a pass fixture: it repeats a
-list item as often as the list's `min_length` asks, so a very large
+The limits do not count everything. A long `alias`, which is written as the
+key, and the notes on rules about `Field` options that are not enforced are
+written in full at every use. A model with a very long `alias` or many such
+options, used by many fields, can still take many seconds and give hundreds of
+megabytes. Nor do the limits cover the sample reply used as a pass fixture: it
+repeats a list item as often as the list's `min_length` asks, so a very large
 `min_length` still gives a very large draft.
 
 ## Exit status

@@ -4950,6 +4950,30 @@ def test_gpt_unreported_writes_cost_the_write_rate(monkeypatch, adapter, details
             {},
             True,
         ),
+        (
+            {
+                "provider": "openrouter",
+                "model": "openai/gpt-daybreak-blue-latest:floor",
+            },
+            {},
+            True,
+        ),
+        (
+            {
+                "provider": "openrouter",
+                "model": "openai/gpt-daybreak-red-latest:floor",
+            },
+            {},
+            True,
+        ),
+        (
+            {
+                "provider": "openrouter",
+                "model": "openai/gpt-daybreak-blue-latest:floor",
+            },
+            _GPT_EXPLICIT,
+            False,
+        ),
     ],
 )
 def test_gpt_sample_says_whether_the_request_could_write(

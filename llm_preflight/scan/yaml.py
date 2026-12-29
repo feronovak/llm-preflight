@@ -109,6 +109,7 @@ _STRING_ENDS = {
 }
 # The `|` or `>` that opens a block string.
 _BLOCK_MARK = re.compile(r"[|>][-+0-9]*")
+_STATED_INDENT = re.compile(r"[1-9]")  # the digit a block mark may state
 # A line's content that starts with a key, spaces and other characters included.
 _KEY_LINE = re.compile(
     r"(?:(?:\"(?:[^\"\\]|\\.)*\"|'[^']*(?:''[^']*)*')[ \t]*"
@@ -377,6 +378,7 @@ class _State:
 
     block: int | None = None  # indent of the key that opened a block scalar
     listing: tuple[str, int, int | None] | None = None  # key, indent, item indent
+    dashes: tuple[int, ...] = ()  # columns of the lists open under it, outer first
     child: int | None = None  # indent of the entries of a mapping under it
     awaiting: bool = False  # the value of the listing key may be on the next line
     depth: int = 0  # flow collections still open from earlier lines
@@ -388,6 +390,7 @@ class _State:
     block_scalar: bool = False  # whether that scalar is a block, which may hold `a: b`
     env: _Env | None = None
     # The line being read in full.
+    in_list: bool = False  # it is an item of one of the lists in `dashes`
     offset: int = 0
     raw: str = ""  # as it is written
     shape: str = ""  # with its templates as letters
@@ -673,6 +676,7 @@ def _read_line(doc: _Document, state: _State) -> None:
     if begins and alone and (state.depth or alone[0] in "&![" or alone in doc.known):
         _unkeyed_hits(doc, state, item, due)
     if state.listing:
+        state.in_list = _in_open_list(state, item, alone == "-", due)
         _listed_hits(doc, state, item, alone, next_line)
     if ":" in read:  # a key
         _keyed_hits(doc, state, read)
@@ -780,6 +784,38 @@ def _unkeyed_hits(
         state.hits.extend(_bare_hits(doc, at, value, beyond, beyond_item))
 
 
+def _in_open_list(
+    state: _State, item: re.Match[str] | None, lone_dash: bool, due: bool
+) -> bool:
+    """Whether the line is an item of a list the listing key holds, at any depth.
+
+    Notes the columns of its dashes. A list below another key is not one of them.
+    """
+    code, indent, dashes = state.code, state.indent, state.dashes
+    if state.in_text or state.depth or state.rest is not None:
+        return False
+    index = bisect_left(dashes, indent)
+    if not (item or lone_dash):
+        if index < len(dashes) and _KEY_LINE.match(code, indent):
+            state.dashes = dashes[:index]  # a key ends the lists it is not inside
+        return False
+    if not dashes:  # the first list, or one below another key of a mapping
+        if state.listing and state.listing[2] not in (None, indent):
+            return False
+    elif dashes[index : index + 1] != (indent,):
+        # Not beside an open list; one starts here only below a dash left alone.
+        above = bisect_left(dashes, state.below)
+        if not (due and above < index and dashes[above] == state.below):
+            return False
+    end = item.start("item") if item and not lone_dash else len(code)
+    own, at = [], indent
+    while at >= 0:
+        own.append(at)
+        at = code.find("-", at + 1, end)
+    state.dashes = (*dashes[:index], *own)
+    return True
+
+
 def _listed_hits(
     doc: _Document,
     state: _State,
@@ -804,7 +840,7 @@ def _listed_hits(
         (item or lone_dash or next_line)
         and not state.in_text
         and column >= key_indent
-        and item_indent in (None, column)
+        and (state.in_list or item_indent in (None, column))
         and (lone_dash or 0 < mark == len(alone) or _BLOCK_MARK.fullmatch(alone, mark))
     ):
         line_end = offset + len(state.raw)
@@ -813,7 +849,7 @@ def _listed_hits(
         lone = lone_dash or mark == len(alone)
         end = _mark_below(doc.text, line_end, above) if lone else line_end
         if end is not None:
-            block += _block_value(doc.text, end, above, key, inner)
+            block += _block_value(doc, end, above, key, inner)
             # Below a dash alone, text that looks like an item is read as one.
             if lone_dash and block and _MARKERS.match(block[0].value):
                 block.clear()
@@ -821,8 +857,10 @@ def _listed_hits(
     if lone_dash and indent == key_indent and item_indent in (None, indent):
         state.listing = (key, key_indent, indent)
     elif item and indent >= key_indent:
-        if item_indent in (None, indent):
-            state.listing = (key, key_indent, indent)
+        if state.in_list or item_indent in (None, indent):
+            # A deeper item does not replace the list's own column.
+            own = indent if item_indent is None else item_indent
+            state.listing = (key, key_indent, own)
             # A block that was read is not counted at its mark too.
             if not block and not _YAML_MAPPING.match(item["item"]):
                 rest = _DECORATED.sub("", item["item"])
@@ -899,12 +937,13 @@ def _key_hits(
             and _BLOCK_MARK.fullmatch(read, start)
         ):
             state.below, state.item_below = column, 0  # the text is below
-            block = _block_value(doc.text, offset + len(state.raw), column, key)
+            block = _block_value(doc, offset + len(state.raw), column, key)
             state.hits.extend(block)
         return
     model_key = is_model_key(key)
     if model_key and start == len(read):
         state.listing, state.child, state.awaiting = (key, column, None), None, True
+        state.dashes = ()
         return
     if not model_key:
         if key == "name":
@@ -971,21 +1010,39 @@ def _mark_below(text: str, end: int, column: int) -> int | None:
     return None
 
 
+def _stated_indent(lines: list[tuple[int, str]], end: int) -> int | None:
+    """The indent that the block mark on the line ending at `end` states."""
+    words = _without_comment(lines[bisect_left(lines, (end, "")) - 1][1]).split()
+    # After a template comment, the last word may be the comment's and no mark.
+    if not (words and _BLOCK_MARK.fullmatch(words[-1])):
+        return None
+    digit = _STATED_INDENT.search(words[-1])
+    return int(digit[0]) if digit else None
+
+
 def _block_value(
-    text: str, end: int, column: int, key: str, inner: int = 0
+    doc: _Document, end: int, column: int, key: str, inner: int = 0
 ) -> Iterator[Hit]:
     """The value of the block string below `end`, if it is a single line.
 
     Its text is beyond `column`. Text beyond `inner` too, the last dash of a list
-    inside a list, ends at a line that is not.
+    inside a list, ends at a line that is not, and so does a `#` line that is
+    indented less than the text.
     """
-    lines = _CONTENT_LINE.finditer(text, end)
+    lines = _CONTENT_LINE.finditer(doc.text, end)
     first, second = next(lines, None), next(lines, None)
     if not first or len(first[1]) <= column:
         return
     limit = inner if column < inner < len(first[1]) else column
-    if not second or len(second[1]) <= limit:
-        yield from _yaml_value(text, first.start(2), first[2].rstrip(), key, _ONE_LINE)
+    if second and len(second[1]) > limit:
+        if not second[2].startswith("#"):
+            return
+        stated = _stated_indent(doc.lines, end)
+        text_column = len(first[1]) if stated is None else max(column, inner) + stated
+        if len(second[1]) >= text_column:
+            return
+    value = first[2].rstrip()
+    yield from _yaml_value(doc.text, first.start(2), value, key, _ONE_LINE)
 
 
 def _opens_block(code: str) -> bool:

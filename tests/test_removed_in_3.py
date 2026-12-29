@@ -95,8 +95,8 @@ def test_migration_section_lists_every_removed_name():
         assert f"`{name}" in release, name
 
 
-def test_plan_hash_is_unchanged_without_eligibility():
-    # The value `main` produced before the eligibility report was removed.
+def test_plan_hash_without_eligibility_is_pinned():
+    # Holds no eligibility report: only the prompt's digests moved it since.
     built = plan.dry_run_plan(
         {
             "benchmark": "b",
@@ -113,7 +113,7 @@ def test_plan_hash_is_unchanged_without_eligibility():
     assert (
         receipt["plan_sha256"]
         == (
-            "94d707c4d35e029a534361f9fb999ff20f1a7227dedf43206c18a51e54330ae3"  # pragma: allowlist secret
+            "b8c88c96b86879c966882ff9965d2b96fa76639e91becb2666545ab9f19bbcaf"  # pragma: allowlist secret
         )
     )
 

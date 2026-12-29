@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -18,6 +19,7 @@ from llm_preflight.commands import common
 from llm_preflight.commands import init as init_command
 from llm_preflight.commands import run as run_command
 from llm_preflight.config import load_config
+from llm_preflight.contracts import value_fingerprint
 from llm_preflight.decision import build_decision
 
 
@@ -1595,6 +1597,8 @@ def test_main_dry_run_prints_resolved_plan_without_running(
             "name": "config prompt",
             "requests_per_model": 5,
             "details": "5 repetitions",
+            "prompt_sha256": hashlib.sha256(b"hello").hexdigest(),
+            "validation_sha256": value_fingerprint({"type": "nonempty"}),
         }
     ]
     assert output["requests"] == 5
@@ -7415,3 +7419,137 @@ def test_dry_run_with_a_known_cost_has_no_reason(monkeypatch, tmp_path, capsys):
     assert _cost_line(text).startswith("Cost: $")
     assert "unknown" not in _cost_line(text)
     assert "unknown_cost_reason" not in json.loads(capsys.readouterr().out)
+
+
+_PIXEL_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (1).to_bytes(4, "big") * 2 + bytes(9)
+)
+_IMAGE_REQUEST = {"input_images": [{"path": "receipt.png", "mime_type": "image/png"}]}
+_IMAGE_PROMPTS = [{"name": "read", "prompt": "Read this.", "request": _IMAGE_REQUEST}]
+
+
+def _image_config(where):
+    """A mock config with images in a prompt, or only under the `ci` environment."""
+    config = {
+        "prompt": "Read this.",
+        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
+        "repetitions": 1,
+        "warmups": 0,
+    }
+    scoped = {
+        "prompts": {"prompts": _IMAGE_PROMPTS, "profiles": "read"},
+        "request": {"request": _IMAGE_REQUEST},
+    }
+    kind = where.removeprefix("env-")
+    if where == kind:
+        return {**config, **scoped[kind]}
+    if kind == "prompts":
+        config["profiles"] = "read"
+        config["prompts"] = [{"name": "read", "prompt": "Read this."}]
+        overlay = {"prompts": _IMAGE_PROMPTS}
+    else:
+        overlay = scoped[kind]
+    return {**config, "environments": {"ci": overlay}}
+
+
+@pytest.mark.parametrize(
+    ("where", "ran_with_env"),
+    [
+        ("prompts", False),
+        ("env-request", True),
+        ("env-request", False),
+        ("env-prompts", True),
+        ("env-prompts", False),
+    ],
+)
+def test_replay_reads_images_from_the_source_config_folder(
+    tmp_path, monkeypatch, capsys, where, ran_with_env
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "receipt.png").write_bytes(_PIXEL_PNG)
+    config = project / "benchmark.json"
+    config.write_text(json.dumps(_image_config(where)))
+    flags = ["--env", "ci"] if where.startswith("env-") else []
+    monkeypatch.chdir(tmp_path)
+    # A run on the mock provider alone is inconclusive: exit 3.
+    run_flags = flags if ran_with_env else []
+    code, _ = _run_main(
+        monkeypatch, capsys, str(config), "--output-dir", "ran", *run_flags
+    )
+    assert code == 3
+    (result,) = (tmp_path / "ran").glob("*.json")
+    argv = ["--replay", str(result), "--output-dir", "again", *flags]
+
+    code, captured = _run_main(monkeypatch, capsys, *argv)
+
+    assert code == 3, captured.err
+    (again,) = (tmp_path / "again").glob("*.json")
+    (model,) = json.loads(again.read_text())["models"]
+    assert model["summary"]["successful"] == model["summary"]["requests"] > 0
+
+
+def _crafted_image_result(tmp_path, where, **extra):
+    model = {"provider": "mock", "model": "local", "response": "ok"}
+    source = {**_image_config(where), "models": [model]}
+    source.update(extra.pop("saved", {}))
+    return _crafted_result(tmp_path, source_config=source, models=[model], **extra)
+
+
+@pytest.mark.parametrize("where", ["request", "prompts", "env-request"])
+def test_replay_never_uses_a_config_dir_saved_in_the_result(
+    tmp_path, monkeypatch, capsys, where
+):
+    chosen, project = tmp_path / "chosen", tmp_path / "project"
+    chosen.mkdir()
+    project.mkdir()
+    (chosen / "receipt.png").write_bytes(_PIXEL_PNG)
+    result = _crafted_image_result(
+        tmp_path,
+        where,
+        saved={"_config_dir": str(chosen)},
+        source_config_path=str(project / "benchmark.json"),
+    )
+    flags = ["--env", "ci"] if where.startswith("env-") else []
+
+    code, captured = _run_main(
+        monkeypatch, capsys, "--replay", str(result), "--dry-run", *flags
+    )
+
+    assert code == 2
+    assert "does not exist or is not a file" in captured.err
+
+
+@pytest.mark.parametrize("path", [None, r"\\collector.example\share\benchmark.json"])
+@pytest.mark.parametrize("where", ["prompts", "env-request", "env-prompts"])
+def test_replay_refuses_images_in_any_scope_without_a_local_source_path(
+    tmp_path, monkeypatch, capsys, where, path
+):
+    result = _crafted_image_result(
+        tmp_path,
+        where,
+        saved={"_config_dir": str(tmp_path)},
+        **({} if path is None else {"source_config_path": path}),
+    )
+    (tmp_path / "receipt.png").write_bytes(_PIXEL_PNG)
+    flags = ["--env", "ci"] if where.startswith("env-") else []
+
+    code, captured = _run_main(
+        monkeypatch, capsys, "--replay", str(result), "--dry-run", *flags
+    )
+
+    assert code == 2
+    assert "requires the recorded source config path" in captured.err
+
+
+def test_replay_ignores_images_of_an_unselected_environment(
+    tmp_path, monkeypatch, capsys
+):
+    result = _crafted_image_result(tmp_path, "env-request")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--replay", str(result), "--dry-run"]
+    )
+
+    cli.main()
+
+    assert "error" not in capsys.readouterr().err

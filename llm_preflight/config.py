@@ -541,7 +541,8 @@ def load_config(path: Path, text: str | None = None) -> dict[str, Any]:
     names = [prompt["name"] for prompt in config.get("prompts", [])]
     if _repeated_names(names):
         raise ValueError("custom prompt names must be unique")
-    _prepare_config_image_inputs(config, config_dir)
+    config["_config_dir"] = str(config_dir)
+    _prepare_config_image_inputs(config)
     return config
 
 
@@ -595,11 +596,9 @@ def load_run_config(path: Path) -> dict[str, Any]:
     return config
 
 
-def _prepare_config_image_inputs(
-    config: dict[str, Any], base_dir: Path | None = None
-) -> None:
-    if base_dir is None and isinstance(config.get("_config_dir"), str):
-        base_dir = Path(config["_config_dir"])
+def _prepare_config_image_inputs(config: dict[str, Any]) -> None:
+    folder = config.get("_config_dir")
+    base_dir = Path(folder) if isinstance(folder, str) else None
     scopes = [("request", config.get("request"))]
     scopes += [
         (f"prompts[{index}].request", prompt.get("request"))
@@ -608,8 +607,6 @@ def _prepare_config_image_inputs(
     for location, request in scopes:
         if request is None:
             continue
-        if request.get("input_images") and base_dir is not None:
-            config["_config_dir"] = str(base_dir)
         prepare_image_inputs(request, base_dir, location)
 
 
@@ -1037,7 +1034,9 @@ def apply_environment(config: dict[str, Any], name: str | None) -> dict[str, Any
     check_environment(environments, name)
     updated = copy.deepcopy(config)
     for key, value in environments[name].items():
-        updated[key] = copy.deepcopy(value)
+        # Only the loader says where the config is.
+        if key != "_config_dir":
+            updated[key] = copy.deepcopy(value)
     _drop_null_prompt(updated)
     _require_settings(updated)
     return updated

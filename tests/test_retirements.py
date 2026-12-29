@@ -380,12 +380,12 @@ def test_snapshot_pins_reviewed_rows_for_this_release():
     }
     assert PUBLIC_RETIREMENTS[("gemini", "gemini-4-neon")] == {
         "status": "active",
-        "as_of": "2026-12-22",
+        "as_of": "2026-12-29",
         "source_url": GEMINI_DEPRECATIONS_URL,
     }
     assert PUBLIC_RETIREMENTS[("gemini", "gemini-helium")] == {
         "status": "active",
-        "as_of": "2026-12-19",
+        "as_of": "2026-12-29",
         "source_url": GEMINI_DEPRECATIONS_URL,
     }
     providers = {provider for provider, _ in PUBLIC_RETIREMENTS}
@@ -469,7 +469,7 @@ def test_gemini_3_1_flash_lite_retires_on_2027_05_07():
         "status": "deprecated",
         "retirement_date": "2027-05-07",
         "replacement": "gemini-3.5-flash-lite",
-        "as_of": "2026-12-22",
+        "as_of": "2026-12-29",
         "source_url": GEMINI_DEPRECATIONS_URL,
     }
     now = retirement_verdict("gemini", "gemini-3.1-flash-lite", date(2026, 11, 18))
@@ -491,7 +491,7 @@ def test_gemini_2_5_rows_are_retired_and_name_the_routed_replacement():
             "status": "retired",
             "retirement_date": "2026-12-01",
             "replacement": replacement,
-            "as_of": "2026-12-23",
+            "as_of": "2026-12-29",
             "source_url": GEMINI_DEPRECATIONS_URL,
         }
         assert model not in GEMINI_MODEL_REDIRECTS
@@ -518,14 +518,18 @@ def test_gemini_2_5_lookup_is_case_insensitive_and_exact():
         assert retirement_verdict("gemini", model, day)["status"] == "unknown"
 
 
-def test_gemini_alias_rows_are_active_and_carry_their_route():
+def test_gemini_alias_rows_carry_their_status_and_route():
+    statuses = {
+        "gemini-3.5-flash": ("deprecated", "gemini-3.6-flash"),
+        "gemini-3.7-flash": ("active", None),
+    }
+    assert statuses.keys() == GEMINI_MODEL_REDIRECTS.keys()
     for model, route in GEMINI_MODEL_REDIRECTS.items():
         row = PUBLIC_RETIREMENTS[("gemini", model)]
-        assert row["status"] == "active"
+        assert (row["status"], row.get("replacement")) == statuses[model]
         assert row["redirected"] is True
         assert row["routes_to"] == route
-        assert "replacement" not in row
-        assert row["as_of"] == "2026-12-22"
+        assert row["as_of"] == "2026-12-29"
     assert ("gemini", "gemini-3.1-pro-preview") not in PUBLIC_RETIREMENTS
 
 
@@ -719,7 +723,7 @@ def test_is_old_row_takes_the_callers_limit(age_days, old):
 def test_release_retirement_review_date_and_exact_freshness_boundary():
     summary = snapshot_summary()
     assert summary["oldest_as_of"] == "2026-12-15"
-    assert summary["newest_as_of"] == "2026-12-23"
+    assert summary["newest_as_of"] == "2026-12-29"
     assert (
         retirement_verdict("anthropic", "claude-sonnet-5-5", date(2027, 1, 21))[
             "decision"
@@ -1098,7 +1102,7 @@ def _refreshed_rows():
         for key, row in PUBLIC_RETIREMENTS.items()
         if row["as_of"] == REFRESH_DAY.isoformat()
     ]
-    assert len(rows) == 51
+    assert len(rows) == 49
     return rows
 
 
@@ -1128,8 +1132,8 @@ def test_refreshed_retired_rows_stay_fresh_for_the_release_window(tmp_path):
     def outcomes(today):
         return Counter(row["outcome"] for row in build_report(config, today)["models"])
 
-    assert outcomes(last_fresh) == {"candidate": 21, "no_named_replacement": 30}
-    assert outcomes(last_fresh + timedelta(days=1)) == {"snapshot_stale": 51}
+    assert outcomes(last_fresh) == {"candidate": 19, "no_named_replacement": 30}
+    assert outcomes(last_fresh + timedelta(days=1)) == {"snapshot_stale": 49}
 
 
 def test_retirement_pr_still_swaps_refreshed_rows(tmp_path):
@@ -1145,8 +1149,8 @@ def test_retirement_pr_still_swaps_refreshed_rows(tmp_path):
         swaps, skipped = collect_swaps(tmp_path, today, set())
         return len(swaps), Counter(item["reason"] for item in skipped)
 
-    assert results(last_fresh) == (21, {"no_named_replacement": 29})
-    assert results(last_fresh + timedelta(days=1)) == (0, {"snapshot_stale": 50})
+    assert results(last_fresh) == (19, {"no_named_replacement": 29})
+    assert results(last_fresh + timedelta(days=1)) == (0, {"snapshot_stale": 48})
 
 
 def test_codestral_2508_keeps_its_own_review_date():

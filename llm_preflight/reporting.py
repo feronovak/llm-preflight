@@ -20,7 +20,12 @@ from .call_sites import (
     overlay_line,
     text_lines,
 )
-from .decision import build_decision, legacy_cost_evidence, summary_entries
+from .decision import (
+    build_decision,
+    legacy_cost_evidence,
+    paired_by_route,
+    summary_entries,
+)
 from .pricing import lacks_rate_for_possible_write
 from .providers import (
     has_openrouter_suffix,
@@ -806,15 +811,14 @@ def _cost_coverage_keys(model: dict[str, Any]) -> set[str]:
 def _lacks_a_write_rate(result: Result) -> bool:
     """Whether a reply with no write count met a price with no write rate."""
     ledger = result.get("pricing_ledger")
-    prices = {
-        (entry.get("provider"), entry.get("model")): entry
-        for entry in (ledger if isinstance(ledger, list) else [])
-        if isinstance(entry, dict)
-    }
+    rows = ledger if isinstance(ledger, list) else []
     return any(
-        lacks_rate_for_possible_write(sample, prices[key])
-        for model in result.get("models", [])
-        if (key := (model.get("provider"), model.get("model"))) in prices
+        lacks_rate_for_possible_write(sample, price)
+        for model, price in paired_by_route(
+            result.get("models", []),
+            [entry for entry in rows if isinstance(entry, dict)],
+        )
+        if price is not None
         for sample in model.get("samples", [])
     )
 

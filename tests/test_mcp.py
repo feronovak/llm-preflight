@@ -2050,6 +2050,28 @@ def test_gate_refuses_the_selections_a_run_refuses(proof_workspace, arguments):
     assert "cannot be combined" in result["structuredContent"]["error"]
 
 
+@pytest.mark.parametrize(
+    ("selection", "error"),
+    [
+        ({"tests": " "}, "tests needs at least one test name"),
+        ({"tests": ","}, "tests needs at least one test name"),
+        ({"tests": ",", "prompt": "json"}, "tests needs at least one test name"),
+        # The input schema refuses an empty string before the gate runs.
+        ({"tests": ""}, "tests must be a non-empty string"),
+    ],
+)
+def test_gate_refuses_a_tests_value_that_names_no_test(
+    proof_workspace, selection, error
+):
+    arguments = {"repository": "acme/app", "records": ["results"], **selection}
+
+    result = _tool(proof_workspace, "gate", arguments)["result"]
+
+    assert result["isError"] is True
+    assert result["structuredContent"]["error"] == error
+    assert "decision" not in result["structuredContent"]
+
+
 def test_proof_tools_are_read_only_idempotent_and_closed_world(tmp_path):
     listed = mcp._response(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}, tmp_path

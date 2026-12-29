@@ -67,7 +67,9 @@ def gate_main(argv: list[str]) -> None:
     )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    common.refuse_exclusions(parser, args, common.SELECTION_EXCLUSIONS)
+    common.refuse_exclusions(
+        parser, args, (common.EMPTY_TESTS_EXCLUSION, *common.SELECTION_EXCLUSIONS)
+    )
     report = gate(
         args.config,
         args.records,
@@ -75,7 +77,9 @@ def gate_main(argv: list[str]) -> None:
         args.max_age_days,
         selection={
             "prompt": args.prompt_name,
-            "tests": canonical_test_selector(args.tests) if args.tests else None,
+            "tests": None
+            if args.tests is None
+            else canonical_test_selector(args.tests),
             "environment": args.environment_name,
             "migrationCheck": args.migration_check,
             "smoke": args.smoke,

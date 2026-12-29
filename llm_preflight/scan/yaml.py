@@ -661,10 +661,9 @@ def _read_line(doc: _Document, state: _State) -> None:
     line = state.raw
     rest, also = _string_end(state) if state.quote else (None, "")
     indent = len(line) - len(line.lstrip())
-    if state.block is not None:
-        if not line.strip() or indent > state.block:
-            return
-        state.block = None
+    if state.block is not None and (not line.strip() or indent > state.block):
+        return  # text of the block
+    state.block = None
     code = (_without_comment(line) if "#" in line else line).rstrip()
     read, closes = code, False  # what keys are read in
     if rest is None and "#}" in line and (tail := _comment_tail(doc, state)):

@@ -251,6 +251,11 @@ only in a comment counts. It does not see:
 - in YAML, what follows the first `}}` inside a `{{/* */}}` comment that holds
   another `{{ }}`: the rest of the comment is read as YAML, which can end a
   model list or start one;
+- in a YAML list under a model key, items at another column than that of a
+  commented-out item, where a `{# #}` or `{{/* */}}` comment that opens right of
+  the key's column holds that item: it counts as an item of the list, as in
+  `models:`, then an indented `{#`, `- old`, `#}`, then `- o1` at a deeper
+  column;
 - shell text inside a workflow `run:` block, and JavaScript and TypeScript
   variables;
 - a Python name's value: a model passed by a name is counted as runtime-built

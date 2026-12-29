@@ -427,7 +427,10 @@ def _gate_selection(arguments: dict[str, Any]) -> dict[str, Any]:
     """The gate's selection, refusing the combinations a run refuses."""
     from .config import canonical_test_selector
     from .decision import exclusion_text, selection_conflict
+    from .profiles import names_no_test
 
+    if names_no_test(arguments.get("tests")):
+        raise ValueError("tests needs at least one test name")
     # Each record key a selection rule names, and the argument that sets it.
     names = {
         "migrationCheck": "migration_check",

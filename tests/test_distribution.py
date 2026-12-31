@@ -1232,3 +1232,16 @@ def test_v3_source_and_upgrade_guidance_agree():
     assert "--profiles" in readme and "--tests" in readme
     assert "approval receipts" in readme
     assert "## Supported versions" in (ROOT / "SECURITY.md").read_text()
+
+
+def test_agent_guidance_reports_saved_evidence_and_price_sources():
+    from llm_preflight.mcp import SAFE_WORKFLOW
+
+    for guidance in (
+        SAFE_WORKFLOW,
+        (ROOT / "plugins/llm-preflight/skills/llm-preflight/SKILL.md").read_text(),
+        (ROOT / "docs/automation/coding-agents.md").read_text(),
+        (ROOT / "docs/automation/mcp.md").read_text(),
+    ):
+        assert "report the saved `result_path`" in " ".join(guidance.lower().split())
+        assert "`price_source`" in guidance

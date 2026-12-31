@@ -112,6 +112,10 @@ before a live run.
    approved. Retain the returned decision evidence, saved in the file
    `result_path` names, or compare it with `diff_baseline`.
 
+After a live run, report the saved `result_path` when present. A mock run
+writes no file. For `verify` and `gate`, report each recorded route's
+`price_source` when available. Treat a null source as unknown.
+
 For a retired or retiring model, `migrate_plan` returns the provider-named
 replacement as an inline candidate and writes nothing. To check the candidate,
 save `candidate_config.config` beside the source config, then run

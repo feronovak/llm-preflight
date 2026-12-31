@@ -725,17 +725,17 @@ def evaluate_response(response: str, evaluator: dict[str, Any]) -> dict[str, Any
     return _record(check(response, evaluator))
 
 
-def _json_value_equal(left: Any, right: Any) -> bool:
+def json_value_equal(left: Any, right: Any) -> bool:
     """Compare JSON values without Python's boolean/number equivalence."""
     if isinstance(left, bool) or isinstance(right, bool):
         return type(left) is type(right) and left == right
     if isinstance(left, dict) and isinstance(right, dict):
         return left.keys() == right.keys() and all(
-            _json_value_equal(left[key], right[key]) for key in left
+            json_value_equal(left[key], right[key]) for key in left
         )
     if isinstance(left, list) and isinstance(right, list):
         return len(left) == len(right) and all(
-            _json_value_equal(a, b) for a, b in zip(left, right, strict=True)
+            json_value_equal(a, b) for a, b in zip(left, right, strict=True)
         )
     if isinstance(left, (int, float)) and isinstance(right, (int, float)):
         return left == right
@@ -801,7 +801,7 @@ def _validate_json_schema(  # noqa: C901, PLR0911, PLR0912
         if "maximum" in schema and value > schema["maximum"]:
             return f"{label} violates maximum {schema['maximum']}"
     if "enum" in schema and not any(
-        _json_value_equal(value, member) for member in schema["enum"]
+        json_value_equal(value, member) for member in schema["enum"]
     ):
         allowed = ", ".join(str(item) for item in schema["enum"])
         return f"{label} must be one of: {allowed}"

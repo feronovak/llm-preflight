@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -1260,3 +1261,37 @@ def test_config_hash_without_kept_underscore_keys_is_unchanged():
     hashed = provenance(noted, config["models"], "", ())["config_sha256"]
 
     assert hashed == _HASH_ON_MAIN
+
+
+@pytest.mark.parametrize(("boolean", "number"), [(True, 1), (False, 0)])
+def test_shared_fixtures_do_not_hide_distinct_json_enums(boolean, number):
+    def contract(member):
+        return {
+            "validation": {"json_schema": {"type": "object", "enum": [{"q": member}]}},
+            "validation_fixtures": [
+                {
+                    "name": "flag",
+                    "response": json.dumps({"q": boolean}),
+                    "expect": "pass",
+                },
+                {
+                    "name": "count",
+                    "response": json.dumps({"q": number}),
+                    "expect": "fail",
+                },
+            ],
+        }
+
+    config = {
+        **contract(boolean),
+        "prompts": [{"name": "check", "prompt": "Return a flag", **contract(number)}],
+        "profiles": ["check"],
+        "models": [{"provider": "mock", "model": "local"}],
+    }
+    result = check_contract(config)
+    assert result["ok"] is False
+    (prompt,) = result["prompt_fixtures"]
+    assert prompt["prompt"] == "check"
+    assert [row["actual"] for row in prompt["fixtures"]] == ["fail", "pass"]
+    with pytest.raises(ValueError, match="validation fixtures failed"):
+        run_benchmark(config)

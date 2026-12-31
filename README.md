@@ -282,6 +282,16 @@ include the price source for each route. Use
 `init --agent-instructions PATH --refresh` to update the managed block
 without writing a config. The bundle adds pricing for
 `kimi-k3.2-flash`, and MCP tools have display titles.
+
+Approved live MCP runs now save evidence under `results/` and return
+`result_path`. Mock runs stay local and write no file. With
+`confirm_paid_run: true`, review custom hosts and key variable names before
+starting the server with `--allow-host` or `--allow-key-env`. MCP reads key
+files for credentials only. Configure proxies in the server environment.
+See [where keys may go](https://github.com/feronovak/llm-preflight/blob/main/docs/automation/mcp.md#where-keys-may-go).
+An interrupted paid run keeps finished samples. A crash may leave a
+private `*.partial.jsonl` file. Treat it as sensitive, incomplete evidence.
+
 See the [unreleased changes and known issues](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md#unreleased).
 
 ### Published version 2.34.1

@@ -60,6 +60,10 @@ plan and contract check when a turn ends.
 
 ## Agent decision rules
 
+After a live run, report the saved `result_path` when present. A mock run
+writes no file. For `verify` and `gate`, report each recorded route's
+`price_source` when available. Treat a null source as unknown.
+
 An agent may:
 
 - run `--audit-source` automatically to report literal model references;

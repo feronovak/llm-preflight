@@ -16,6 +16,7 @@ from .profiles import (
     OUTPUT_VALIDATOR_VERSION,
     evaluate_consumer_response,
     evaluate_response,
+    json_value_equal,
 )
 from .providers import PROVIDER_OPTION_SECTIONS
 from .redaction import redact_secrets, without_credentials
@@ -387,7 +388,7 @@ def check_contract(config: dict[str, Any]) -> dict[str, Any]:
             continue
         if prompt.get("validation_fixtures") == config.get(
             "validation_fixtures"
-        ) and prompt.get("validation") == config.get("validation"):
+        ) and json_value_equal(prompt.get("validation"), config.get("validation")):
             continue
         prompt_evaluator = validation_evaluator(prompt["validation"])
         prompt_results.append(

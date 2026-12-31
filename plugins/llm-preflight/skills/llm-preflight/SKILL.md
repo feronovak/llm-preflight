@@ -78,6 +78,10 @@ person review it.
    answers. Any other client sets `confirm_paid_run: true`. Preserve the
    returned structured `decision` and its blocking warnings.
 
+After a live run, report the saved `result_path` when present. A mock run
+writes no file. For `verify` and `gate`, report each recorded route's
+`price_source` when available. Treat a null source as unknown.
+
 To compare two saved result files, use `diff_baseline` and report what it says
 regressed.
 

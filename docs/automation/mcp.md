@@ -441,6 +441,10 @@ use `verify` and `gate`, and that a gate `pass` is not approval. Reading this
 resource never accesses the workspace, loads credentials, or contacts a
 provider.
 
+After a live run, report the saved `result_path` when present. A mock run
+writes no file. For `verify` and `gate`, report each recorded route's
+`price_source` when available. Treat a null source as unknown.
+
 `run_preflight` can run a mock benchmark without credentials; it writes no
 file. It checks the same budget limits as the plan. A request cap breach
 or a cost cap that cannot be enforced returns a tool error before the

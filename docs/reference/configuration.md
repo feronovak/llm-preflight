@@ -373,7 +373,9 @@ A fixture list without a `validation` at its own level is a configuration
 error, because there would be no rule to test. `--contract-check` reports
 top-level fixtures first and then each prompt's fixtures by prompt name. A
 benchmark refuses to start before provider work when any configured fixture
-disagrees with its validator.
+disagrees with its validator. When a prompt repeats the top-level fixtures,
+both validators must agree with the expectations. For example, an enum
+containing `true` is distinct from one containing `1`, even inside an object.
 
 ## Presets, aliases, and environments
 

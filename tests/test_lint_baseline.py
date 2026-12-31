@@ -17,13 +17,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Findings per code behind the debt entries. Lower a number when you fix one.
 BASELINE = {
-    "PERF203": 2,
     "PERF401": 2,
-    "PLR0911": 11,
-    "PLR0912": 3,
-    "PLR0913": 13,
+    "PLR0911": 2,
+    "PLR0913": 12,
     "PLR0915": 1,
-    "PLR0917": 8,
+    "PLR0917": 7,
 }
 PERMANENT = {"tests/**": ["PLR0913", "PLR0917", "PLR2004"]}
 TABLE = "[tool.ruff.lint.per-file-ignores]\n"

@@ -1330,6 +1330,11 @@ def _follow_line(code: str, depth: int, node: bool) -> tuple[int, int | None, bo
     # Where no node may start, those openers open nothing.
     if not (depth or node) and len(code) < _SHORT and _OPENERS_LINE.fullmatch(code):
         return 0, None, False
+    return _follow_tokens(code, depth, node)
+
+
+def _follow_tokens(code: str, depth: int, node: bool) -> tuple[int, int | None, bool]:
+    """Track node boundaries on lines that need a token scan."""
     end = 0  # of the last token; `node` says whether a node may start there
     closed = 0  # where the last quoted string ends
     for token in _NODE_TOKEN.finditer(code):

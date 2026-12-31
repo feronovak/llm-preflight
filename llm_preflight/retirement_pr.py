@@ -14,7 +14,8 @@ import re
 import shutil
 import subprocess  # nosec B404 - only CalledProcessError is used; run_git starts Git
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -362,6 +363,12 @@ def check_approval(comment: str, approver: str, url: str, plan: Plan) -> dict[st
     if not _LOGIN.fullmatch(approver) or not url.startswith("https://"):
         return _refuse("the approver login or comment URL is invalid")
     requests, usd, prefix = int(found[1]), Decimal(found[2]), found[3]
+    return _check_plan_bounds(plan, prefix, requests, usd)
+
+
+def _check_plan_bounds(
+    plan: Plan, prefix: str, requests: int, usd: Decimal
+) -> dict[str, Any]:
     if prefix != _plan_prefix(plan):
         return _refuse("the plan changed since the approval line was printed")
     maximum = plan["maximum_estimated_cost_usd"]
@@ -393,6 +400,13 @@ def _contract_gap(
         )
     if any(item["reason"] == _NOT_COVERED for item in skipped):
         return "some retiring IDs are not covered by the contract"
+    return _coverage_gap(report, swaps, today)
+
+
+def _coverage_gap(
+    report: dict[str, Any] | None, swaps: list[dict[str, Any]], today: date
+) -> str | None:
+    """Check that the candidate plan is bounded and covers every swap."""
     candidate = report["candidate_config"] if report else None
     plan = report["plan"] if report else None
     unneeded = "the contract has no model that needs a replacement"
@@ -878,9 +892,17 @@ def run(
             else _refuse(gap or "no plan could be built")
         )
         if state["state"] == "approved" and config and candidate and plan:
-            report, state = _paid_check(
-                config, candidate, today, plan_for, smoke_for, approval, plan
-            )
+            with _approval_receipt(approval, plan) as receipt:
+                report = build_report(
+                    config,
+                    today,
+                    output=candidate,
+                    plan_for=plan_for,
+                    run=True,
+                    receipt=receipt,
+                    smoke_for=smoke_for,
+                )
+            state = report["approval"]
             ran = state["state"] == "recorded"
             if not ran:
                 state = _refuse(state["reason"])
@@ -906,15 +928,8 @@ def run(
     return result
 
 
-def _paid_check(
-    config: Path,
-    candidate: Path,
-    today: date,
-    plan_for: Callable[[Path], Plan],
-    smoke_for: Callable[[Path], dict[str, Any]],
-    approval: tuple[str, str, str],
-    plan: Plan,
-) -> tuple[dict[str, Any], dict[str, Any]]:
+@contextmanager
+def _approval_receipt(approval: tuple[str, str, str], plan: Plan) -> Iterator[Path]:
     """Write the 15-minute receipt for the plan the comment was checked against.
 
     `migrate` rebuilds the plan and compares it to the receipt, so a plan that
@@ -929,18 +944,9 @@ def _paid_check(
             plan, note=f"{approver} {url}", expires_at=expiry.isoformat()
         )
         write_approval_receipt(path, receipt, replace=False)
-        report = build_report(
-            config,
-            today,
-            output=candidate,
-            plan_for=plan_for,
-            run=True,
-            receipt=path,
-            smoke_for=smoke_for,
-        )
+        yield path
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
-    return report, report["approval"]
 
 
 def _result(

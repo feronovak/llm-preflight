@@ -412,6 +412,14 @@ class _Scopes:
             return parent.arg is None or _only_reads(self.parents[parent])
         if isinstance(parent, ast.Call):
             return _only_reads(parent)
+        if isinstance(parent, ast.Starred | ast.Dict | ast.BinOp):
+            return self._keeps_collection(node, parent)
+        return self._keeps_access(node, parent)
+
+    def _keeps_collection(
+        self, node: ast.AST, parent: ast.Starred | ast.Dict | ast.BinOp
+    ) -> bool:
+        """Check unpacking and operations that may copy a collection."""
         if isinstance(parent, ast.Starred):
             outer = self.parents[parent]
             if isinstance(outer, ast.List | ast.Tuple | ast.Set):
@@ -422,6 +430,13 @@ class _Scopes:
                 k is None and v is node
                 for k, v in zip(parent.keys, parent.values, strict=True)
             )
+        if isinstance(parent.op, ast.Mult) and self._item_depth:
+            return True  # an item is taken for a number or text, not a list
+        copies = isinstance(parent.op, ast.Add | ast.Mult)
+        return not copies or self._keeps_copy(parent)
+
+    def _keeps_access(self, node: ast.AST, parent: ast.AST) -> bool:
+        """Check member access, indexing and iteration for escaping items."""
         if isinstance(parent, ast.Attribute):
             if parent.attr == "copy":
                 listed = getattr(node, "id", None) in self.lists
@@ -432,18 +447,12 @@ class _Scopes:
             if isinstance(outer, ast.Call):
                 return _only_reads(outer)
             return _only_looks(parent, outer)
-        if isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension):
-            if node is parent.iter:
-                return self._keeps_items(parent)
-            return _only_looks(node, parent)
-        if isinstance(parent, ast.BinOp):
-            if isinstance(parent.op, ast.Mult) and self._item_depth:
-                return True  # an item is taken for a number or text, not a list
-            copies = isinstance(parent.op, ast.Add | ast.Mult)
-            return not copies or self._keeps_copy(parent)
-        if isinstance(parent, ast.Return):
-            return True
-        return _only_looks(node, parent)
+        if (
+            isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension)
+            and node is parent.iter
+        ):
+            return self._keeps_items(parent)
+        return isinstance(parent, ast.Return) or _only_looks(node, parent)
 
     def _keeps_items(self, loop: ast.For | ast.AsyncFor | ast.comprehension) -> bool:
         """Whether the items a loop hands out are only read."""

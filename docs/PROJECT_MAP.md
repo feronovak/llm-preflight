@@ -13,6 +13,8 @@ Where code lives, and what each area is responsible for.
 | `llm_preflight/request_options.py` | validate provider options and flag settings that affect billing |
 | `llm_preflight/adapter_base.py`, `llm_preflight/adapter_*.py` | shared stream and usage handling, with request building and reply parsing in each protocol adapter |
 | `llm_preflight/pricing.py`, `llm_preflight/price_sources.py` | resolve prices, record provenance and check coverage against snapshot and owner rates |
+| `llm_preflight/catalog.py`, `llm_preflight/openrouter_catalog.py` | discover models and normalize OpenRouter capabilities, fees and pricing tiers |
+| `llm_preflight/providers.py`, `llm_preflight/route_urls.py` | apply provider routing policy and validate HTTP URLs offline |
 | `llm_preflight/catalog_refresh.py`, `llm_preflight/costing.py` | apply catalog quotes and compute per-request costs, respectively |
 | `llm_preflight/transport.py` | shared HTTP sending, retry policy and error masking |
 | `llm_preflight/workload.py` | group test cases by load level, count requests and check that every selected test gets a measurement |
@@ -26,6 +28,7 @@ Where code lives, and what each area is responsible for.
 | `llm_preflight/env.py` | resolve and load one explicitly selected project env file without executing shell code or overwriting shell values |
 | `llm_preflight/approval.py` | expiring local approval receipts; they never authorize provider work by themselves |
 | `llm_preflight/private_files.py` | atomic owner-only (0600) file writes that refuse a symbolic link |
+| `llm_preflight/record_format.py`, `llm_preflight/gate_explanations.py` | define record identifiers and explain gate decisions with next steps |
 | `llm_preflight/attestation.py` | proof-of-preflight: attest a saved result, verify a record, gate a tree |
 | `llm_preflight/contract_draft.py` | draft an output contract from a project's Python models or a JSON Schema file, reading the code with `ast` only |
 | `llm_preflight/draft_annotations.py`, `llm_preflight/draft_schema.py`, `llm_preflight/draft_rules.py` | map Python annotations and JSON Schema constraints to rules with source locations |
@@ -35,7 +38,7 @@ Where code lives, and what each area is responsible for.
 | `llm_preflight/retirement_edits.py` | stage retirement edits and restore earlier files if a replacement fails |
 | `llm_preflight/retirement_pr.py` | replace retiring literal model IDs in a repository and write the pull request body with a verdict |
 | `llm_preflight/scan/` | the source scan: which files are read (`files`), the audit (`audit`), where a model is named (`positions`, `formats`, `yaml`, `python`), the SDK calls (`calls`) and the constants other files change (`changes`) |
-| `llm_preflight/call_sites.py` | which SDK calls still break after a model swap, judged by rules held as data |
+| `llm_preflight/call_sites.py`, `llm_preflight/argument_rules.py` | which SDK calls still break after a model swap, judged by rules held as data |
 | `llm_preflight/github_actions.py` | the GitHub Actions run identity a result and its record carry |
 | `tests/` | the suite; every behaviour change starts here per the development contract in [`AGENTS.md`](../AGENTS.md) |
 | `docs/` | published documentation — guides, reference, operations, automation |

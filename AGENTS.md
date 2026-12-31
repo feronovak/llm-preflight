@@ -112,6 +112,8 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/pricing.py
   - llm_preflight/price_sources.py
   - llm_preflight/catalog_refresh.py
+  - llm_preflight/openrouter_catalog.py
+  - llm_preflight/route_urls.py
   - llm_preflight/costing.py
   - llm_preflight/clock.py # the date it gives decides which rate, retirement and staleness verdict applies
   - llm_preflight/config.py # what it loads and fills in decides what a paid run sends and a receipt hashes
@@ -150,11 +152,14 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/scan/calls.py # a wrong "nothing to change" ships a call that fails after the swap
   - llm_preflight/scan/changes.py # a missed change to a constant judges a call by the wrong value
   - llm_preflight/call_sites.py # a wrong "nothing to change" ships a call that fails after the swap
+  - llm_preflight/argument_rules.py
   - llm_preflight/migrate.py # its report names the replacement a user adopts for a retired model
   - llm_preflight/retirement_pr.py # it edits a user repo to a replacement ID and gates the one paid check
   - llm_preflight/mcp.py # agents act on its verdicts and schemas without a human reading them
   - llm_preflight/mcp_schema.py # agents read its schemas and tool descriptions without a human reading them
   - llm_preflight/attestation.py # a wrong gate verdict lets a stale, borrowed or forged pass reach main
+  - llm_preflight/record_format.py
+  - llm_preflight/gate_explanations.py
   - llm_preflight/github_actions.py # the CI identity it records decides whether the gate accepts a record
   - llm_preflight/doctor.py # it sets the --doctor exit code and the MCP validate_config verdict
   - llm_preflight/constants.py # where the model overlay is read from and the order migrate results rank in

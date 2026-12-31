@@ -213,13 +213,19 @@ def hit_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
         return None
     if marks_secret(hit.key):
         return _secret_kind(hit, bundled)
-    known = is_known_id(value, bundled)
-    token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
     if hit.nested:
         described = _describes(hit.key)
         text = any(character.isalpha() for character in value)
         counted = text and not described and not _is_label(hit)
         return "skipped" if counted else None
+    return _literal_kind(hit, bundled)
+
+
+def _literal_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
+    """Distinguish a direct model value from a template, label or file."""
+    value = hit.value
+    known = is_known_id(value, bundled)
+    token = bool(_TOKEN.fullmatch(value)) and len(value) <= _MAX_ID_LENGTH
     if _describes(hit.key) and not known:
         return None
     if hit.runtime or _TEMPLATE.search(value):
@@ -246,9 +252,7 @@ def _secret_kind(hit: Hit, bundled: frozenset[str]) -> str | None:
         return "reference"
     if hit.nested:
         # A description, or the name of the variable that holds a credential.
-        if _describes(hit.key):
-            return None
-        if _VARIABLE_NAME.fullmatch(hit.value):
+        if _describes(hit.key) or _VARIABLE_NAME.fullmatch(hit.value):
             return None
     elif not MODEL_WORD.fullmatch(key_words(hit.key)[-1]):
         return None

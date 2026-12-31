@@ -147,6 +147,13 @@ def _outcome(
         return "no_named_replacement"
     if verdict["replacement_status"] in _UNUSABLE:
         return "replacement_unusable"
+    return _replacement_route(model, replacement, listed)
+
+
+def _replacement_route(
+    model: dict[str, Any], replacement: str, listed: set[tuple[str, str, str]]
+) -> str:
+    """Can the named replacement be added on this route automatically?"""
     if (model_provider(model), replacement, model_route(model)) in listed:
         return "replacement_in_config"
     if _custom_base_url(model):

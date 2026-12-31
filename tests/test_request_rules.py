@@ -7,7 +7,15 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from llm_preflight import call_sites, cli, clock, mcp, model_data, retirements
+from llm_preflight import (
+    argument_rules,
+    call_sites,
+    cli,
+    clock,
+    mcp,
+    model_data,
+    retirements,
+)
 from llm_preflight.client import (
     claude_behaviour,
     create_client,
@@ -75,7 +83,7 @@ def _call_breaks(model, settings):
     )
     (call,) = python_calls(source)
     row, layer = call_sites._row("anthropic", model, _today())
-    findings, _ = call_sites._findings(call, row, layer)
+    findings, _ = argument_rules.rule_findings(call, row, layer)
     return any(item["effect"] == "breaks" for item in findings)
 
 

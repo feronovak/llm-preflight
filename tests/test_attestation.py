@@ -12,7 +12,15 @@ from pathlib import Path
 
 import pytest
 
-from llm_preflight import attestation, cli, clock, model_data, pricing, runner
+from llm_preflight import (
+    attestation,
+    cli,
+    clock,
+    gate_explanations,
+    model_data,
+    pricing,
+    runner,
+)
 from llm_preflight import config as settings
 from llm_preflight.catalog import resolve_models
 from llm_preflight.commands import common
@@ -4699,7 +4707,10 @@ def test_attest_refuses_a_result_whose_selection_is_not_an_object(
 )
 def test_selection_depth_counts_repetitions(count, text):
     selection = {"repetitions": count}
-    assert attestation._with_depth(selection) == f"a default run ({text} per prompt)"
+    assert (
+        gate_explanations.selection_with_depth(selection)
+        == f"a default run ({text} per prompt)"
+    )
 
 
 @pytest.mark.parametrize(
@@ -4708,7 +4719,7 @@ def test_selection_depth_counts_repetitions(count, text):
 )
 def test_inconclusive_record_counts_blocking_warnings(count, text):
     newest = {"blocking_warnings": count, "path": "run.preflight.json"}
-    why, _ = attestation._explain_inconclusive_record(newest, None)
+    why, _ = gate_explanations.explain_inconclusive_record(newest, None)
     assert f"the run was inconclusive with {text}, and" in why
 
 
@@ -4717,7 +4728,7 @@ def test_inconclusive_record_counts_blocking_warnings(count, text):
     [(0, "checked today"), (1, "1 day old"), (2, "2 days old")],
 )
 def test_record_age_counts_days(days, text):
-    assert attestation._age(days) == text
+    assert gate_explanations.describe_age(days) == text
 
 
 @pytest.mark.parametrize("output", [[], ["--json"]])

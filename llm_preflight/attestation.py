@@ -18,21 +18,18 @@ import copy
 import hashlib
 import json
 import os
-import re
-import shlex
 import stat
 
 # Only CalledProcessError is used; run_git starts Git.
 import subprocess  # nosec B404
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from . import __version__, reporting
+from . import __version__
 from . import decision as decisions
 from .approval import parse_timestamp
 from .catalog import resolve_models
@@ -50,12 +47,28 @@ from .config import (
     source_digest,
 )
 from .contracts import provenance, selection_fingerprint, value_fingerprint
-from .decision import paired_by_route, selection_flags
+from .decision import paired_by_route
+from .gate_explanations import (
+    GateRequest,
+    describe_record,
+    describe_selection,
+    explain_gate,
+    prompt_reason,
+    quote,
+    run_arguments,
+)
 from .git import run_git
 from .github_actions import ci_identity, valid_ci_field, valid_ci_identity
 from .pricing import PRICE_LAYERS, price_layer, resolve_pricing
 from .private_files import file_sha256
 from .profiles import select_profiles
+from .record_format import (
+    PREDICATE_TYPE,
+    RECORD_SUFFIX,
+    SIGNATURE_NOTE,
+    STATEMENT_TYPE,
+    is_sha256,
+)
 from .redaction import REDACTED, redact_secrets
 from .retirements import retirement_verdict, snapshot_summary
 from .scan.files import display_path
@@ -63,9 +76,33 @@ from .scan.files import display_path
 if TYPE_CHECKING:
     from .shapes import GateFacts, GateReport
 
-STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
-PREDICATE_TYPE = "https://in-toto.io/attestation/test-result/v0.1"
-RECORD_SUFFIX = ".preflight.json"
+
+__all__ = [
+    "CLAIMS_NOT_MADE",
+    "DEFAULT_MAX_AGE_DAYS",
+    "DEFAULT_SELECTION",
+    "DEFAULT_SERVER_URL",
+    "MAX_RECORD_BYTES",
+    "PREDICATE_TYPE",
+    "RECORD_SUFFIX",
+    "SIGNATURE_NOTE",
+    "STATEMENT_TYPE",
+    "attest_result",
+    "build_record",
+    "configuration_descriptors",
+    "current_fingerprints",
+    "default_record_path",
+    "describe_selection",
+    "escaped",
+    "expected_repository",
+    "gate",
+    "integrity_problems",
+    "load_record",
+    "repository_conflict",
+    "run_url",
+    "verify_record",
+]
+
 _UNFOLLOWED_LINK = "it is a link the gate does not follow"
 _UNENTERED_FOLDER = "it can be listed but not entered"
 _UNLISTED_FOLDER = "it cannot be listed"
@@ -75,7 +112,6 @@ DEFAULT_MAX_AGE_DAYS = 30
 MAX_RECORD_BYTES = 1 << 20
 _MAX_RECORD_DEPTH = 64
 DEFAULT_SERVER_URL = "https://github.com"
-SIGNATURE_NOTE = "not checked here — use gh attestation verify"
 CLAIMS_NOT_MADE = (
     "production behaviour",
     "accuracy beyond the declared validators",
@@ -88,7 +124,6 @@ CLAIMS_NOT_MADE = (
 _RESULTS = {"pass": "PASSED", "inconclusive": "WARNED", "fail": "FAILED"}  # nosec B105
 _FINGERPRINTS = ("contract", "routes", "pricing", "evidence")
 _TEST_FIELDS = ("passedTests", "warnedTests", "failedTests")
-_SHA256 = re.compile(r"[0-9a-f]{64}")
 # The run flags that shape what a run sends; names only, so a record never
 # carries a credential or an env-file path. A recorded selection adds
 # `repetitions`, how many times the run sent each prompt.
@@ -126,7 +161,6 @@ _BLOCKING_PRIORITY = (
 )
 # The run identity attest requires the result and its own job to share.
 _SAME_RUN = ("repository", "serverUrl", "runId", "commit")
-_ATTEST_NEXT = "llm-preflight attest results/<new>.json   (CI does this for you)"
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
@@ -592,7 +626,7 @@ def _predicate_problems(predicate: Mapping[str, Any], today: date) -> list[str]:
     problems.extend(
         f"llm-preflight/{name} has no SHA-256 digest"
         for name in _FINGERPRINTS
-        if not _is_sha256(_digest(descriptors[name]))
+        if not is_sha256(_digest(descriptors[name]))
     )
     evidence = descriptors["evidence"].get("annotations")
     if not isinstance(evidence, dict):
@@ -871,7 +905,7 @@ def gate(
         elif expected is None:
             decision = _unnamed_repository(report, record_paths)
         else:
-            asked = _Asked(
+            asked = GateRequest(
                 report["config"],
                 current,
                 required,
@@ -905,19 +939,6 @@ def _empty_gate_report(
         "network_accessed": False,
         "records": [],
     }
-
-
-@dataclass(frozen=True)
-class _Asked:
-    """What a gate asks of a record, once it can decide."""
-
-    config: str
-    current: Mapping[str, Any]
-    required: Mapping[str, Any]
-    repository: Mapping[str, str]
-    record_paths: Sequence[Path]
-    today: date
-    max_age_days: int
 
 
 def _gate_fingerprints(
@@ -956,8 +977,8 @@ def _conflicting_repository(
 
 
 def _unnamed_repository(report: GateFacts, record_paths: Sequence[Path]) -> GateReport:
-    run = _run_arguments(report["config"], report["selection"])
-    searched = " ".join(_quote(display_path(path)) for path in record_paths)
+    run = run_arguments(report["config"], report["selection"])
+    searched = " ".join(quote(display_path(path)) for path in record_paths)
     return {
         "decision": "undecided",
         "reason_code": "repository_unknown",
@@ -977,7 +998,7 @@ def _unnamed_repository(report: GateFacts, record_paths: Sequence[Path]) -> Gate
     }
 
 
-def _judge(report: GateFacts, asked: _Asked, root: Path | None) -> GateReport:
+def _judge(report: GateFacts, asked: GateRequest, root: Path | None) -> GateReport:
     """Decide on the records, adding each one's verdict to the report."""
     entries = [
         _evaluate(path, asked) if error is None else _entry(path, "record_error", error)
@@ -1015,7 +1036,7 @@ def _judge(report: GateFacts, asked: _Asked, root: Path | None) -> GateReport:
                 code = verdict
                 newest = max(matching, key=lambda e: e["_checked"] or _EPOCH)
                 break
-    why, steps = _explain(code, newest, asked)
+    why, steps = explain_gate(code, newest, asked)
     return {
         "decision": "pass" if code == "fresh_pass" else "blocked",
         "reason_code": code,
@@ -1059,12 +1080,12 @@ def _broken_record(
         "why": (
             f"{broken['path']} fails its integrity check "
             f"({broken['reason']}) and might be newer than "
-            f"{_described(newest)}. The gate cannot decide while a "
+            f"{describe_record(newest)}. The gate cannot decide while a "
             "record it cannot judge might be the newest."
         ),
         "next": [
             (
-                f"llm-preflight verify {_quote(broken['path'])}   "
+                f"llm-preflight verify {quote(broken['path'])}   "
                 "(free: every integrity problem)"
             ),
             (
@@ -1082,14 +1103,14 @@ def _undecided_config(report: GateFacts, config: str, reason: object) -> GateRep
         "reason_code": "config_error",
         "why": redact_secrets(f"The gate cannot fingerprint {config}: {reason}."),
         "next": [
-            f"llm-preflight {_quote(config)} --doctor   (free: config and model resolution)",
+            f"llm-preflight {quote(config)} --doctor   (free: config and model resolution)",
             "fix the config or the gate's selection, then rerun the gate",
         ],
         **report,
     }
 
 
-def _evaluate(path: Path, asked: _Asked) -> dict[str, Any]:
+def _evaluate(path: Path, asked: GateRequest) -> dict[str, Any]:
     try:
         tracked = _tracked_by_git(path)
     except (OSError, ValueError) as exc:
@@ -1162,7 +1183,7 @@ def _read_entry(
 
 
 def _first_blocker(
-    entry: Mapping[str, Any], report: Mapping[str, Any], asked: _Asked
+    entry: Mapping[str, Any], report: Mapping[str, Any], asked: GateRequest
 ) -> tuple[str, str] | None:
     """The verdict and reason of the first rule that keeps a record from passing."""
     for verdict, reason, applies in (
@@ -1177,13 +1198,13 @@ def _first_blocker(
             "does not record its selection"
             if entry["selection"] is None
             else "does not record its raw selection"
-            if not _is_sha256(entry.get("selection_sha256"))
+            if not is_sha256(entry.get("selection_sha256"))
             else "ran a different selection",
             # Compare a digest of the selection as chosen. The stored names are
             # redacted, so two prompts called sk-alpha and sk-beta would match
             # as text.
             entry["selection"] is None
-            or not _is_sha256(entry.get("selection_sha256"))
+            or not is_sha256(entry.get("selection_sha256"))
             or entry["selection_sha256"] != selection_fingerprint(asked.required),
         ),
         (
@@ -1198,7 +1219,7 @@ def _first_blocker(
         ),
         (
             "prompt_changed",
-            _prompt_reason(entry["_prompt_change"]),
+            prompt_reason(entry["_prompt_change"]),
             entry["_prompt_change"] is not None,
         ),
         ("local_record", "no CI run identity", report["origin"] != "github-actions"),
@@ -1278,386 +1299,6 @@ def _prompt_change(
             return ("both", name)
         return ("text" if before[1] != text else "request", name)
     return ("removed", next(iter(gone))[0]) if gone else None
-
-
-def _prompt_reason(change: tuple[str, str | None] | None) -> str:
-    kind, name = change or ("", None)
-    return {
-        "unrecorded": "does not record the request options of its prompts",
-        "text": f"the text of prompt {name} changed",
-        "request": f"the request options of prompt {name} changed",
-        "both": f"the text and the request options of prompt {name} changed",
-        "added": f"did not check prompt {name}",
-        "removed": f"checked prompt {name}, which is no longer sent",
-    }.get(kind, "")
-
-
-def _explain(
-    code: str, newest: dict[str, Any] | None, asked: _Asked
-) -> tuple[str, list[str]]:
-    """The why and the numbered next steps for a gate decision."""
-    if code == "no_record" or newest is None:
-        searched = ", ".join(display_path(path) for path in asked.record_paths)
-        return f"No preflight record was found in {searched}.", _fresh_check(asked)
-    return _EXPLAINERS.get(code, _explain_local_record)(newest, asked)
-
-
-def _run_arguments(config: str, required: Mapping[str, Any]) -> str:
-    return " ".join([_quote(config), *selection_flags(required)])
-
-
-def _fresh_check(asked: _Asked) -> list[str]:
-    run = _run_arguments(asked.config, asked.required)
-    return [
-        f"llm-preflight {run} --dry-run   (free: plan and cost)",
-        "approve the plan, then run the bounded check",
-        _ATTEST_NEXT,
-    ]
-
-
-def _latest(newest: Mapping[str, Any]) -> str:
-    return f"The latest record for this contract ({_described(newest)})"
-
-
-def _rerun_gate(asked: _Asked) -> str:
-    run = _run_arguments(asked.config, asked.required)
-    return f"llm-preflight gate {run} --records DIR"
-
-
-def _explain_fresh_pass(newest: dict[str, Any], asked: _Asked) -> tuple[str, list[str]]:
-    return (
-        (
-            f"Run {newest['run_id']} on {newest['repository']} passed this "
-            f"contract, its prompts and its routes on {newest['checked_at'][:10]} "
-            f"({_age(newest['age_days'])}); it stays fresh until "
-            f"{newest['valid_until']}. "
-            + "".join(
-                f"{reporting.describe_route(route)}. " for route in newest["routes"]
-            )
-            + f"The signature is {SIGNATURE_NOTE}."
-        ),
-        [],
-    )
-
-
-def _explain_foreign_record(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    return (
-        (
-            f"The latest record ({_described(newest)}) comes from "
-            f"{newest['repository']} on {newest['server_url']}, not "
-            f"{asked.repository['repository']} on {asked.repository['serverUrl']}. "
-            "A record from another repository proves nothing about this one."
-        ),
-        [
-            "run the bounded check in this repository's CI",
-            _ATTEST_NEXT,
-            f"download that run's record, then rerun: {_rerun_gate(asked)}",
-        ],
-    )
-
-
-def _explain_selection_changed(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    requires = describe_selection(asked.required)
-    fresh_check = _fresh_check(asked)
-    if newest["selection"] is None:
-        return (
-            (
-                f"{_latest(newest)} does not record which selection it ran (it was "
-                "attested from a result written before 2.22.0), so it cannot "
-                f"show that it ran what this gate requires: {requires}."
-            ),
-            fresh_check,
-        )
-    ran = describe_selection(newest["selection"])
-    if not _is_sha256(newest.get("selection_sha256")):
-        # The gate compares the hash of the raw selection, not the redacted names.
-        return (
-            (
-                f"{_latest(newest)} recorded {ran}, but does not carry the hash of its "
-                "raw selection, so it cannot show that it ran what this gate "
-                f"requires: {requires}. Re-run and attest with llm-preflight "
-                "2.22.0 or later."
-            ),
-            fresh_check,
-        )
-    if ran != requires and ran == describe_selection(redact_secrets(asked.required)):
-        return (
-            (
-                f"The latest record ({_described(newest)}) and this gate have "
-                "different selections. Their names look the same when masked."
-            ),
-            fresh_check,
-        )
-    if ran != requires:
-        return (
-            (
-                f"The latest record ({_described(newest)}) ran "
-                f"{_with_depth(newest['selection'])}; "
-                f"this gate requires {_with_depth(asked.required)}."
-            ),
-            [
-                *fresh_check,
-                f"if CI runs {ran} on purpose, give the gate the same selection",
-            ],
-        )
-    if newest["selection"].get("repetitions") != asked.required.get("repetitions"):
-        # Same flags, so the config now sends each prompt more or fewer times.
-        return (
-            (
-                f"The latest record ({_described(newest)}) ran {ran} with "
-                f"{reporting.counted(newest['selection']['repetitions'], 'repetition')} "
-                f"per prompt; {asked.config} now asks for "
-                f"{asked.required['repetitions']} under the same selection."
-            ),
-            fresh_check,
-        )
-    return (
-        (
-            f"The latest record ({_described(newest)}) recorded {ran}, but that "
-            "is not the selection this gate requires."
-        ),
-        fresh_check,
-    )
-
-
-def _explain_contract_changed(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    return (
-        (
-            f"{asked.config} changed (contract {_short(newest['contract_sha256'])} → "
-            f"{_short(asked.current['contract_sha256'])}). The latest record "
-            f"({_described(newest)}) checked a different contract."
-        ),
-        _fresh_check(asked),
-    )
-
-
-def _explain_routes_changed(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    return (
-        (
-            f"The routes in {asked.config} changed (routes "
-            f"{_short(newest['routes_sha256'])} → "
-            f"{_short(asked.current['routes_sha256'])}). The latest record "
-            f"({_described(newest)}) checked different routes."
-        ),
-        _fresh_check(asked),
-    )
-
-
-def _explain_prompt_changed(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    kind, name = newest["_prompt_change"]
-    prompt = f"prompt {name}"
-    described = _described(newest)
-    whys = {
-        "unrecorded": (
-            f"{_latest(newest)} does not record the request options its prompts were "
-            "sent with (it was attested from a result written before "
-            "2.22.0), so it cannot show that it checked the current prompts."
-        ),
-        "text": f"The text of {prompt} changed since the latest record "
-        f"({described}) checked it.",
-        "request": (
-            f"The request options of {prompt} changed since the latest record "
-            f"({described}) checked it: its system prompt, temperature, token "
-            "limit, presets, provider options or images."
-        ),
-        "both": f"The text and the request options of {prompt} changed since "
-        f"the latest record ({described}) checked it.",
-        "added": f"{asked.config} now sends {prompt}, which the latest record "
-        f"({described}) did not check.",
-        "removed": f"The latest record ({described}) checked {prompt}, which "
-        "is no longer sent.",
-    }
-    return whys[kind], _fresh_check(asked)
-
-
-def _explain_stale(newest: dict[str, Any], asked: _Asked) -> tuple[str, list[str]]:
-    return (
-        (
-            f"{_latest(newest)} is older than the {asked.max_age_days} days allowed; "
-            f"it was fresh until {newest['valid_until']}."
-        ),
-        _fresh_check(asked),
-    )
-
-
-def _explain_superseded(newest: dict[str, Any], asked: _Asked) -> tuple[str, list[str]]:
-    retired = ", ".join(
-        f"{route['provider']}:{route['model']} "
-        + (
-            f"(retired on {route['retirement_date']})"
-            if route["retirement_date"]
-            else "(listed as retired)"
-        )
-        for route in newest["retired_routes"]
-    )
-    run = _run_arguments(asked.config, asked.required)
-    return (
-        (
-            f"{_latest(newest)} checked {retired}, per this verifier's retirement "
-            f"snapshot of {snapshot_summary()['newest_as_of']}."
-        ),
-        [
-            (
-                f"llm-preflight {run} --dry-run   "
-                "(free: retirement verdict, replacement and cost)"
-            ),
-            (
-                "move each retired route to a current model, approve the "
-                "plan, then run the bounded check"
-            ),
-            _ATTEST_NEXT,
-        ],
-    )
-
-
-def _explain_failed_record(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    tests = newest["tests"]
-    return (
-        (
-            f"{_latest(newest)} is FAILED: {tests['failed']} of {sum(tests.values())} "
-            "tests failed."
-        ),
-        [
-            f"llm-preflight verify {_quote(newest['path'])}   (free: the failed tests)",
-            (
-                "fix the contract or the route, approve a fresh plan, then run "
-                "the bounded check"
-            ),
-            _ATTEST_NEXT,
-        ],
-    )
-
-
-def _explain_inconclusive_record(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    warnings = reporting.counted(newest["blocking_warnings"], "blocking warning")
-    return (
-        (
-            f"{_latest(newest)} is WARNED: the run was inconclusive with {warnings}, "
-            "and an inconclusive run never passes the gate."
-        ),
-        [
-            (
-                f"llm-preflight verify {_quote(newest['path'])}   "
-                "(free: the blocking warnings)"
-            ),
-            (
-                "resolve each blocking warning, approve a fresh plan, then run "
-                "the bounded check"
-            ),
-            _ATTEST_NEXT,
-        ],
-    )
-
-
-def _explain_inconsistent_record(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    record = newest["path"]
-    return (
-        f"{record} fails its integrity check: {newest['reason']}.",
-        [
-            (
-                f"llm-preflight verify {_quote(record)}   "
-                "(free: every integrity problem)"
-            ),
-            (
-                "discard the record; attest the saved result again or run a "
-                "fresh bounded check"
-            ),
-            _ATTEST_NEXT,
-        ],
-    )
-
-
-def _explain_committed_record(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    record = newest["path"]
-    return (
-        (
-            f"{record} is tracked by Git. A committed record can be "
-            "hand-typed, so the gate never accepts one."
-        ),
-        [
-            f"git rm --cached {_quote(record)}",
-            f"keep records out of Git: add *{RECORD_SUFFIX} to .gitignore",
-            "let CI attest each run and upload the record as an artifact",
-        ],
-    )
-
-
-def _explain_local_record(
-    newest: dict[str, Any], asked: _Asked
-) -> tuple[str, list[str]]:
-    return (
-        f"{_latest(newest)} has no CI run identity. A local record never passes the gate.",
-        [
-            "run the bounded check in CI",
-            _ATTEST_NEXT,
-            f"download the record, then rerun: {_rerun_gate(asked)}",
-        ],
-    )
-
-
-_EXPLAINERS = {
-    "fresh_pass": _explain_fresh_pass,
-    "foreign_record": _explain_foreign_record,
-    "selection_changed": _explain_selection_changed,
-    "contract_changed": _explain_contract_changed,
-    "routes_changed": _explain_routes_changed,
-    "prompt_changed": _explain_prompt_changed,
-    "stale": _explain_stale,
-    "superseded": _explain_superseded,
-    "failed_record": _explain_failed_record,
-    "inconclusive_record": _explain_inconclusive_record,
-    "inconsistent_record": _explain_inconsistent_record,
-    "committed_record": _explain_committed_record,
-}
-
-
-def describe_selection(selection: Mapping[str, Any]) -> str:
-    return " ".join(selection_flags(selection)) or "a default run"
-
-
-def _with_depth(selection: Mapping[str, Any]) -> str:
-    """The selection and how many times it sends each prompt."""
-    repetitions = reporting.counted(selection["repetitions"], "repetition")
-    return f"{describe_selection(selection)} ({repetitions} per prompt)"
-
-
-def _described(entry: Mapping[str, Any]) -> str:
-    run = f"run {entry['run_id']}" if entry.get("run_id") else "a local run"
-    if entry.get("age_days") is None:
-        return run
-    return f"{run}, {_age(entry['age_days'])}"
-
-
-def _age(days: int) -> str:
-    if days == 0:
-        return "checked today"
-    return f"{reporting.counted(days, 'day')} old"
-
-
-def _short(digest: str | None) -> str:
-    return f"{(digest or '?')[:8]}…"
-
-
-def _quote(text: str) -> str:
-    return shlex.quote(text)
 
 
 def _record_files(
@@ -1874,7 +1515,7 @@ def _subject_problems(subjects: Any) -> list[str]:
         if (
             not isinstance(subject, dict)
             or not isinstance(subject.get("name"), str)
-            or not _is_sha256(_digest(subject))
+            or not is_sha256(_digest(subject))
             or not isinstance(subject.get("annotations"), dict)
         ):
             return ["each subject needs a name, a SHA-256 digest and a role"]
@@ -2034,7 +1675,7 @@ def _provenance_problems(evidence: Mapping[str, Any]) -> list[str]:
     problems = [
         f"provenance.{name}_sha256 is not a SHA-256 digest"
         for name in _FINGERPRINTS
-        if not _is_sha256(evidence.get(f"{name}_sha256"))
+        if not is_sha256(evidence.get(f"{name}_sha256"))
     ]
     if problems:
         return problems
@@ -2055,8 +1696,8 @@ def _valid_prompts(value: Any) -> bool:
     return isinstance(value, list) and all(
         isinstance(entry, dict)
         and isinstance(entry.get("name"), str)
-        and _is_sha256(entry.get("sha256"))
-        and ("request_sha256" not in entry or _is_sha256(entry["request_sha256"]))
+        and is_sha256(entry.get("sha256"))
+        and ("request_sha256" not in entry or is_sha256(entry["request_sha256"]))
         for entry in value
     )
 
@@ -2207,10 +1848,6 @@ def _annotations(descriptor: Any) -> dict[str, Any]:
 def _digest(descriptor: Mapping[str, Any]) -> Any:
     digest = descriptor.get("digest")
     return digest.get("sha256") if isinstance(digest, dict) else None
-
-
-def _is_sha256(value: Any) -> bool:
-    return isinstance(value, str) and _SHA256.fullmatch(value) is not None
 
 
 def _timestamp(value: Any) -> datetime | None:

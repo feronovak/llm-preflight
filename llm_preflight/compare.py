@@ -225,6 +225,12 @@ def _comparison_evidence(
                 ],
                 "duplicate_model_name",
             )
+    return _compare_provenance(baseline, current)
+
+
+def _compare_provenance(
+    baseline: Result, current: Result
+) -> tuple[str, list[str], str | None]:
     baseline_provenance = baseline.get("provenance")
     current_provenance = current.get("provenance")
     if not isinstance(baseline_provenance, dict) or not isinstance(

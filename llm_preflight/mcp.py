@@ -401,13 +401,20 @@ def _prompt_file_error(path: Path, parsed: Any) -> ValueError | None:
     """Name the `prompt_file` whose text is not UTF-8, once the config itself
     has decoded."""
     for index, prompt in enumerate(parsed.get("prompts", [])):
-        try:
-            (path.parent / prompt["prompt_file"]).read_text(encoding="utf-8")
-        except UnicodeDecodeError:
+        if _invalid_prompt_encoding(path, prompt):
             return ValueError(f"prompts[{index}].prompt_file: not valid UTF-8 text")
-        except (OSError, KeyError, TypeError):
-            continue
     return None
+
+
+def _invalid_prompt_encoding(path: Path, prompt: Any) -> bool:
+    try:
+        (path.parent / prompt["prompt_file"]).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return True
+    except (OSError, KeyError, TypeError):
+        # Other validation errors belong to the config loader.
+        return False
+    return False
 
 
 def _config(path: Path, *, run: bool = False) -> dict[str, Any]:

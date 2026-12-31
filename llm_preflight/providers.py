@@ -4,6 +4,29 @@ import re
 import urllib.parse
 from typing import Any
 
+from .route_urls import require_sendable, url_host
+
+__all__ = [
+    "BEDROCK_PROFILE_PREFIXES",
+    "FOUNDRY_DEPLOYMENT_TYPES",
+    "PROVIDER_DEFAULTS",
+    "PROVIDER_OPTION_SECTIONS",
+    "adapter_fault",
+    "base_url_fault",
+    "bedrock_base_model",
+    "bedrock_region",
+    "has_openrouter_preset",
+    "has_openrouter_suffix",
+    "missing_base_url",
+    "model_route_error",
+    "on_openrouter",
+    "require_supported_providers",
+    "unsupported_provider",
+    "unusable_base_url",
+    "url_host",
+    "with_provider_defaults",
+]
+
 # Foundry bills a deployment per type; a bundled price names the types it covers.
 FOUNDRY_DEPLOYMENT_TYPES = ("global", "data_zone", "regional")
 
@@ -165,23 +188,6 @@ def missing_base_url(model: dict[str, Any]) -> str | None:
     return f"model {name!r} requires base_url for provider {provider!r}"
 
 
-def url_host(url: str, *, sends: bool = True) -> str:
-    """The host in `url`; the error never quotes the URL, unlike Python's own.
-
-    With `sends`, also refuse what a request cannot carry: a bad port, and
-    whitespace or a control character anywhere but at the start.
-    """
-    if not (sends and any(char <= " " or char == "\x7f" for char in url.lstrip())):
-        try:
-            parsed = urllib.parse.urlsplit(url)
-            if sends:
-                _ = parsed.port
-            return (parsed.hostname or "").rstrip(".")
-        except ValueError:
-            pass
-    raise ValueError("it is not a valid URL")
-
-
 def on_openrouter(model: dict[str, Any]) -> bool:
     """Whether OpenRouter gets the request, by provider name or by host."""
     if model.get("provider") == "openrouter":
@@ -204,40 +210,6 @@ def has_openrouter_suffix(model: dict[str, Any], suffix: str) -> bool:
 def has_openrouter_preset(model: dict[str, Any]) -> bool:
     """Whether the model ID names an OpenRouter preset, in any letter case."""
     return "@preset/" in str(model.get("model")).lower() and on_openrouter(model)
-
-
-_ASCII_DELETE = 0x7F
-
-
-def _require_sendable(url: str) -> None:
-    """Refuse a path, query or host name that a request cannot carry."""
-    import http.client
-    import urllib.request
-
-    # A client appends a path, so whitespace that ends `url` is sent inside it;
-    # `Request` would strip it from `url` alone.
-    request = urllib.request.Request(url.rstrip("/") + "/models")
-    if not request.selector.isascii():
-        raise ValueError(
-            "its path or query has a non-ASCII character; percent-encode it"
-        )
-    try:
-        request.host.encode("latin-1")  # the `Host` header
-        hostname = urllib.parse.urlsplit(request.full_url).hostname or ""
-        looked_up = hostname.encode("idna")
-        # Reads the port from the decoded host, where `%3A` is a colon.
-        http.client.HTTPConnection(request.host)
-    except (UnicodeError, http.client.InvalidURL):
-        sendable = False
-    else:
-        # IDNA turns a no-break space into a space; `request.host` is
-        # percent-decoded, so `%20` is one there.
-        sendable = not any(
-            byte <= ord(" ") or byte == _ASCII_DELETE
-            for byte in looked_up + request.host.encode("latin-1")
-        )
-    if not sendable:
-        raise ValueError("a request cannot carry its host name")
 
 
 def base_url_fault(model: dict[str, Any]) -> str | None:
@@ -267,7 +239,7 @@ def base_url_fault(model: dict[str, Any]) -> str | None:
         if sends:
             if f".{host}".endswith(".localhost"):
                 raise ValueError("URL must use a public host")
-            _require_sendable(url)
+            require_sendable(url)
         require_https_for_credentials(route, url)
     except ValueError as exc:
         return str(exc)

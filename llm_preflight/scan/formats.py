@@ -154,6 +154,11 @@ def _position_hits(
     folded = text.casefold()
     if not known and not any(clue in folded for clue in _CLUES):
         return []
+    return _format_hits(source, suffix, known)
+
+
+def _format_hits(source: SourceFile, suffix: str, known: set[str]) -> Iterable[Hit]:
+    text = source.text
     if suffix == ".py":
         hits = python_hits(source)
         return _script_hits(_PYTHON_NOTE.sub(_blanked, text)) if hits is None else hits

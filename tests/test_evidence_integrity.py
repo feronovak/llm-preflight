@@ -81,7 +81,7 @@ def test_bounded_routing_contract_through_cli_and_mcp(
         calls.append(json.loads(request.data))
         return io.BytesIO(body)
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", response)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", response)
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
         lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
@@ -179,7 +179,7 @@ def test_enum_boolean_identity_through_cli_and_mcp(
         calls.append(request)
         return io.BytesIO(body)
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", response)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", response)
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
         lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
@@ -235,7 +235,7 @@ def test_protocol_cache_tier_cost_and_retry_completeness(monkeypatch, retry):
             raise TimeoutError("fixture timeout")
         return io.BytesIO(body)
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", response)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", response)
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
         lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
@@ -446,7 +446,7 @@ def test_usage_evidence_survives_protocol_and_automation(
         requests.append(json.loads(request.data))
         return io.BytesIO(body)
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", response)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", response)
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
         lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
@@ -491,7 +491,7 @@ def test_empty_streamed_response_fails_no_markdown_run(monkeypatch, tmp_path, ca
     }
     body = ("data: " + json.dumps(event) + "\n\ndata: [DONE]\n").encode()
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda request, timeout: io.BytesIO(body),
     )
     monkeypatch.setattr(

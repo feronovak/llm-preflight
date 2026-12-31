@@ -493,6 +493,34 @@ def test_dry_run_plan_refuses_a_provider_options_output_limit(tmp_path):
     assert "request.max_output_tokens" in json.dumps(result)
 
 
+def test_dry_run_plan_refuses_a_config_with_no_measured_request(tmp_path):
+    (tmp_path / "benchmark.json").write_text(
+        json.dumps(
+            {
+                "prompt": "hi",
+                "repetitions": 0,
+                "models": [{"provider": "mock", "model": "m", "response": "ok"}],
+            }
+        )
+    )
+
+    result = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "dry_run_plan",
+                "arguments": {"config": "benchmark.json"},
+            },
+        },
+        tmp_path,
+    )["result"]
+
+    assert result["isError"] is True
+    assert "'repetitions' is 0" in json.dumps(result)
+
+
 @pytest.mark.parametrize(
     "name,arguments",
     [
@@ -509,7 +537,7 @@ def test_preset_model_id_is_refused_over_mcp(monkeypatch, tmp_path, name, argume
     monkeypatch.setenv("OPENROUTER_API_KEY", "test")
     sent = []
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda *args, **kwargs: sent.append(args),
     )
 
@@ -1010,7 +1038,7 @@ def test_run_preflight_counts_hosted_tool_requests(monkeypatch, tmp_path):
         b"data: [DONE]\n"
     )
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda request, timeout: io.BytesIO(body),
     )
     monkeypatch.setattr(
@@ -5110,7 +5138,8 @@ def transport(monkeypatch):
 
     for module in (catalog, client):
         monkeypatch.setattr(module, "require_http_url", lambda *_, **__: None)
-        monkeypatch.setattr(module, "open_public_url", send)
+    monkeypatch.setattr(catalog, "open_public_url", send)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", send)
     names = ["OPENAI_API_KEY", "SSLKEYLOGFILE", "REQUEST_METHOD"]
     names += [name for name, _ in github_actions.GITHUB_VARIABLES]
     for name in _NETWORK_VARIABLES:
@@ -5297,7 +5326,9 @@ def test_run_preflight_refuses_an_unsupported_provider(
         discovery=[],
     )
     sent = []
-    monkeypatch.setattr(client, "open_public_url", lambda *a, **k: sent.append(1))
+    monkeypatch.setattr(
+        "llm_preflight.transport.open_public_url", lambda *a, **k: sent.append(1)
+    )
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: sent.append(1))
     arguments = {"confirm_paid_run": True} if confirmed else {}
 
@@ -5577,7 +5608,7 @@ def test_run_preflight_is_inconclusive_without_a_qwen_write_count(
     body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
     monkeypatch.setenv("DASHSCOPE_API_KEY", "fake-key")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+        "llm_preflight.transport.open_public_url", lambda *_a, **_k: io.BytesIO(body)
     )
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
@@ -5666,7 +5697,7 @@ def test_run_preflight_is_inconclusive_without_an_ergo_write_rate(
     body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "fake-key")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+        "llm_preflight.transport.open_public_url", lambda *_a, **_k: io.BytesIO(body)
     )
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
@@ -5743,7 +5774,7 @@ def test_run_preflight_is_inconclusive_without_a_gpt_write_rate(monkeypatch, tmp
     body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
     monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+        "llm_preflight.transport.open_public_url", lambda *_a, **_k: io.BytesIO(body)
     )
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
@@ -5789,7 +5820,7 @@ def test_run_preflight_is_inconclusive_on_an_older_saved_gpt_price(
     body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
     monkeypatch.setenv("OPENROUTER_API_KEY", "fake-key")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+        "llm_preflight.transport.open_public_url", lambda *_a, **_k: io.BytesIO(body)
     )
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",

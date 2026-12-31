@@ -1384,6 +1384,14 @@ def _explain_selection_changed(
             ),
             fresh_check,
         )
+    if ran != requires and ran == describe_selection(redact_secrets(asked.required)):
+        return (
+            (
+                f"The latest record ({_described(newest)}) and this gate have "
+                "different selections. Their names look the same when masked."
+            ),
+            fresh_check,
+        )
     if ran != requires:
         return (
             (

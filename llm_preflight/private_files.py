@@ -77,8 +77,6 @@ def write_private_text(path: Path, content: str, *, label: str) -> None:
         os.replace(temporary, path)
         path.chmod(0o600)
     except BaseException:
-        try:
+        with suppress(FileNotFoundError):
             os.unlink(temporary)
-        except FileNotFoundError:
-            pass
         raise

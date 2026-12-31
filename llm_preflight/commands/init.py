@@ -60,11 +60,14 @@ _RESPONSES_ONLY_MODELS = frozenset(
 
 
 def _render_instruction_block(current: str) -> str:
+    first_ending = re.search(r"\r?\n", current)
+    newline = first_ending.group() if first_ending else "\n"
+    block = _INSTRUCTION_BLOCK.replace("\n", newline)
     starts = current.count(INSTRUCTION_BLOCK_START)
     ends = current.count(INSTRUCTION_BLOCK_END)
     if starts == 0 and ends == 0:
-        separator = "" if not current or current.endswith("\n") else "\n"
-        return f"{current}{separator}{_INSTRUCTION_BLOCK}\n"
+        separator = "" if not current or current.endswith(("\n", "\r")) else newline
+        return f"{current}{separator}{block}{newline}"
     if starts != 1 or ends != 1:
         raise ValueError("instruction file has incomplete or duplicate managed markers")
     start = current.index(INSTRUCTION_BLOCK_START)
@@ -72,7 +75,9 @@ def _render_instruction_block(current: str) -> str:
     if end < start:
         raise ValueError("instruction file has managed markers in the wrong order")
     end += len(INSTRUCTION_BLOCK_END)
-    return f"{current[:start]}{_INSTRUCTION_BLOCK}{current[end:]}"
+    if re.sub(r"\r\n?", "\n", current[start:end]) == _INSTRUCTION_BLOCK:
+        return current
+    return f"{current[:start]}{block}{current[end:]}"
 
 
 def _prepare_instruction_block(path: Path) -> tuple[str, str]:
@@ -84,7 +89,8 @@ def _prepare_instruction_block(path: Path) -> tuple[str, str]:
         raise ValueError(
             "agent instruction destination is a symbolic link; refusing to replace it"
         )
-    current = path.read_text(encoding="utf-8") if path.exists() else ""
+    # Bytes, not text mode: the user's line endings must survive the rewrite.
+    current = path.read_bytes().decode("utf-8") if path.exists() else ""
     return current, _render_instruction_block(current)
 
 
@@ -92,13 +98,13 @@ def _write_instruction_block(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
     descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", dir=path.parent, text=True
+        prefix=f".{path.name}.", dir=path.parent
     )
     temporary_path = Path(temporary_name)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        with os.fdopen(descriptor, "wb") as handle:
             os.fchmod(handle.fileno(), mode)
-            handle.write(content)
+            handle.write(content.encode("utf-8"))
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary_path, path)

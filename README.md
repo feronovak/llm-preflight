@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.feronovak/llm-preflight -->
 
-**Last reviewed:** 2026-12-22 · **As of:** v2.34.1
+**Last reviewed:** 2026-12-31 · **As of:** v3.0.0 (unreleased)
 
 [![PyPI](https://img.shields.io/pypi/v/llm-preflight)](https://pypi.org/project/llm-preflight/)
 [![Tests](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/feronovak/llm-preflight/actions/workflows/tests.yml)
@@ -252,6 +252,39 @@ evidence.
   and [change a model safely](https://github.com/feronovak/llm-preflight/blob/main/docs/guides/model-change.md#change-a-model-safely).
 
 ## New
+
+### Upgrading from 2.34.1 to 3.0.0
+
+This checkout contains the unreleased 3.0.0 build. To try it locally, run
+`python3 -m pip install .` in a fresh virtual environment from the repository
+root. The PyPI install below the introduction and CI examples still use the
+published release.
+
+1. Check scripts against the [removed commands and flags](https://github.com/feronovak/llm-preflight/blob/main/docs/reference/cli.md#removed-in-300).
+   Replace `--profiles` with `--tests` and `--fail-fast` with `--stop-on any-fail`.
+   Workflows that need canaries or catalog management can pin
+   `llm-preflight==2.34.1` in a separate environment.
+2. For configs with validation fixtures or tools, run
+   `llm-preflight CONFIG --contract-check`. Then run
+   `llm-preflight CONFIG --dry-run --json` on a local config without discovery.
+   Review the request count, cost limits and validation changes. Regenerate
+   approval receipts and CI records after reviewing the new plan. The
+   `profiles` configuration key still works.
+3. In CI, expect exit 2 for removed options and exit 3 for inconclusive
+   evidence, including mock-only runs. Remove dependencies on the SVG card
+   and the plan's `smoke_eligibility` field. Keep the published package pin
+   until the new version is available and your upgrade checks pass.
+
+Use `--audit-source . --to MODEL` or MCP `audit_source` with `to` to check
+calls against a specific target with a behavior row. Review `max_tokens`
+warnings when switching to a model that thinks by default. Records now
+include the price source for each route. Use
+`init --agent-instructions PATH --refresh` to update the managed block
+without writing a config. The bundle adds pricing for
+`kimi-k3.2-flash`, and MCP tools have display titles.
+See the [unreleased changes and known issues](https://github.com/feronovak/llm-preflight/blob/main/CHANGELOG.md#unreleased).
+
+### Published version 2.34.1
 
 Fixes to the call-site check of `--audit-source`, which reads the Anthropic
 Messages calls in your Python files. The same results reach the MCP

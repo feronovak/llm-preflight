@@ -1639,7 +1639,7 @@ def _audit_call_lines(
     if not show_all:  # what breaks first, then what a rule found may break
         sites = sorted(
             (site for site in sites if site["findings"] or "bundled" in site),
-            key=lambda site: "still_breaks" != site.get("bundled", site)["result"],
+            key=lambda site: site.get("bundled", site)["result"] != "still_breaks",
         )
     shown = sites if show_all else sites[:_AUDIT_MODEL_LIMIT]
     if shown:

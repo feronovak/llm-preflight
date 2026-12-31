@@ -384,6 +384,12 @@ All native providers use a safe default output limit of 256 tokens when neither
 `max_output_tokens` nor `max_tokens` is set. Set an explicit limit for tasks
 that need longer responses; this makes cost comparisons intentional and fair.
 
+For a custom prompt, either `max_tokens` or `max_output_tokens` overrides the
+run's limit. For example, a prompt with `"request": {"max_tokens": 8}` gets
+eight output tokens even if the run sets `max_output_tokens` to 1024. This
+applies to `--prompt`, `--tests` and `profiles`. If both names occur at the
+same level, `max_output_tokens` wins.
+
 ### Provider option sections
 
 `provider_options` is either one object of request body fields, sent to every

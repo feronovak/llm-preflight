@@ -2758,7 +2758,11 @@ def test_gate_rejects_a_prompt_whose_redacted_name_matches_another(
 
     assert (code, report["reason_code"]) == (1, "selection_changed")
     assert "under the same selection" not in report["why"]
-    assert "sk-beta" in report["why"]
+    assert "sk-beta" not in json.dumps(report)
+    assert "sk-alpha" not in json.dumps(report)
+    assert report["selection"]["prompt"] == "[REDACTED]"
+    assert "different selections" in report["why"]
+    assert "masked" in report["why"]
 
 
 @pytest.mark.parametrize("flag", ["--prompt", "--tests"])
@@ -4714,3 +4718,36 @@ def test_inconclusive_record_counts_blocking_warnings(count, text):
 )
 def test_record_age_counts_days(days, text):
     assert attestation._age(days) == text
+
+
+@pytest.mark.parametrize("output", [[], ["--json"]])
+def test_gate_masks_key_like_paths_and_prompt_names(
+    monkeypatch, tmp_path, capsys, output
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "results").mkdir()
+    name = "sk-privateprompt"
+    path = _config(
+        tmp_path, {**KEY_LIKE_CONFIGS["--prompt"](name), "models": CONFIG["models"]}
+    ).rename("sk-privatepath.json")
+    code, out, err = _run(
+        monkeypatch,
+        capsys,
+        "gate",
+        path.name,
+        *REPO,
+        "--records",
+        "results",
+        "--prompt",
+        name,
+        *output,
+    )
+    assert code == 1, (out, err)
+    assert name not in out
+    assert path.name not in out
+    assert "[REDACTED]" in out
+    if output:
+        report = json.loads(out)
+        assert report["decision"] == "blocked"
+        assert report["selection"]["prompt"] == "[REDACTED]"
+        assert report["config"] == "[REDACTED]"

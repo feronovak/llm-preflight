@@ -746,8 +746,8 @@ def test_project_map_indexes_distribution_assets():
     assert "plugins/llm-preflight/" in project_map
 
 
-def test_local_markdown_links_resolve_after_docs_reorganization():
-    for page in (ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))):
+def test_local_markdown_links_resolve_after_docs_reorganization(public_markdown_pages):
+    for page in public_markdown_pages:
         for target in re.findall(r"\]\(([^)]+)\)", page.read_text()):
             target = target.split("#", 1)[0]
             if not target or "://" in target:
@@ -2560,14 +2560,10 @@ def test_the_retirements_guide_states_what_the_scan_reads(tmp_path):
     assert "reported whole" not in guide
 
 
-def _markdown_pages():
-    return [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
-
-
-def test_only_the_readme_carries_a_version_stamp():
+def test_only_the_readme_carries_a_version_stamp(public_markdown_pages):
     stamped = [
         str(page.relative_to(ROOT))
-        for page in _markdown_pages()
+        for page in public_markdown_pages
         if re.search(r"\*\*As of:\*\*\s*v?\d|Package version: \*\*\d", page.read_text())
     ]
 

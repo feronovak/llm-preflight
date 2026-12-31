@@ -14,7 +14,7 @@ A `scaffolded` document is a skeleton the tool wrote; it asserts nothing.
 | [`AGENTS.md`](../AGENTS.md) | Development Contract | unstamped | — | — |
 | [`CHANGELOG.md`](../CHANGELOG.md) | Changelog | unstamped | — | — |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Contributing | unstamped | — | — |
-| [`README.md`](../README.md) | LLM Preflight | stamped | 2026-12-22 | v2.34.1 |
+| [`README.md`](../README.md) | LLM Preflight | stamped | 2026-12-31 | v3.0.0 |
 | [`SECURITY.md`](../SECURITY.md) | Security policy | unstamped | — | — |
 | [`docs/DECISIONS.md`](DECISIONS.md) | Product decisions | stamped | 2026-12-25 | — |
 | [`docs/FEATURE_MAP.md`](FEATURE_MAP.md) | Product map | stamped | 2026-12-22 | — |

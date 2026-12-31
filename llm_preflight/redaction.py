@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -302,27 +303,40 @@ def redact_except_locales(text: str) -> str:
     return text if redact_secrets(rest) == rest else str(redact_secrets(text))
 
 
-def _mask_credential_strings(value: Any) -> Any:
+def _mask_credential_strings(value: Any, *, provider: bool = False) -> Any:
     if isinstance(value, dict):
-        return {
-            key: REDACTED
-            if isinstance(key, str)
-            and _is_sensitive_key(key)
-            and (item is None or isinstance(item, str))
-            else item
-            if key in _EXPECTED_DATA_KEYS
-            else _mask_credential_strings(item)
-            for key, item in value.items()
-        }
+        masked = {}
+        for key, item in value.items():
+            if provider and key == "token_type" and isinstance(item, str):
+                # Bind application data even in plans that must hide the text.
+                masked[key] = hashlib.sha256(
+                    item.encode("utf-8", "surrogatepass")
+                ).hexdigest()
+            elif (
+                isinstance(key, str)
+                and _is_sensitive_key(key)
+                and (item is None or isinstance(item, str))
+            ):
+                masked[key] = REDACTED
+            elif key in _EXPECTED_DATA_KEYS:
+                masked[key] = item
+            else:
+                masked[key] = _mask_credential_strings(
+                    item,
+                    provider=key == "provider_options"
+                    or (provider and key != "headers"),
+                )
+        return masked
     if isinstance(value, list | tuple):
-        return [_mask_credential_strings(item) for item in value]
+        return [_mask_credential_strings(item, provider=provider) for item in value]
     return value
 
 
 def without_credentials(value: Any) -> Any:
     """`value` with each credential string masked, for a fingerprint.
 
-    Keys are matched as by `redact_secrets`. Under such a key only a string
+    Inside provider_options, token_type strings outside headers count by digest.
+    Other keys are matched as by `redact_secrets`. Under such a key only a string
     or `null` is masked: an object or list is descended into and a number or
     boolean is kept, so a schema property named `token_type` or a
     `token_budget` still counts. `null` stands for a header value that the

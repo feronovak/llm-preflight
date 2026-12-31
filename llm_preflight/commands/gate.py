@@ -9,6 +9,7 @@ from pathlib import Path
 from .. import clock, reporting
 from ..attestation import DEFAULT_MAX_AGE_DAYS, gate
 from ..config import canonical_test_selector
+from ..redaction import redact_secrets
 from . import common
 
 _EXCLUSIONS: tuple[common.Exclusion, ...] = (
@@ -90,6 +91,14 @@ def gate_main(argv: list[str]) -> None:
         repository=args.repository,
         environ=os.environ,
     )
+    # Mask user input after matching. Repository names are CI identities, even
+    # when a segment of the name looks like an API key.
+    report["config"] = redact_secrets(report["config"])
+    report["selection"] = redact_secrets(report["selection"])
+    report["why"] = redact_secrets(report["why"])
+    report["next"] = redact_secrets(report["next"])
+    for record in report["records"]:
+        record["path"] = redact_secrets(record["path"])
     print(
         json.dumps(report, indent=2) if args.json else reporting.format_gate(report),
         end="\n" if args.json else "",

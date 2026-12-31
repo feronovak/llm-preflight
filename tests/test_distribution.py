@@ -397,7 +397,7 @@ LIVE_CONFIG = {
 FAKE_TRANSPORT = """\
 import json
 
-import llm_preflight.client
+import llm_preflight.transport
 import llm_preflight.security
 
 EVENTS = [
@@ -429,7 +429,7 @@ class Stream:
 llm_preflight.security.socket.getaddrinfo = lambda *args, **kwargs: [
     (2, 1, 6, "", ("8.8.8.8", 443))
 ]
-llm_preflight.client.open_public_url = lambda request, timeout: Stream()
+llm_preflight.transport.open_public_url = lambda request, timeout: Stream()
 """
 
 
@@ -1204,3 +1204,31 @@ def test_another_version_says_its_hash_was_not_checked(tmp_path):
 
     assert call == "-m pip install llm-preflight==2.33.0"
     assert "hash was not checked" in output
+
+
+def test_general_bug_form_requests_a_safe_reproduction():
+    form = (ROOT / ".github/ISSUE_TEMPLATE/bug.yml").read_text()
+    for field in ("version", "reproduction", "expected", "actual"):
+        assert f"id: {field}" in form
+    assert "Do not include API keys" in form
+    assert "private prompts" in form
+    assert "security/advisories/new" in form
+
+
+def test_installed_cli_smoke_covers_both_supported_systems():
+    workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+    smoke = workflow.split("  install-smoke:", 1)[-1]
+    assert "os: [ubuntu-latest, macos-latest]" in smoke
+    assert "runs-on: ${{ matrix.os }}" in smoke
+    assert "llm-preflight --audit-source" in smoke
+    assert "--contract-check" in smoke
+    assert "llm-preflight-mcp --workspace" in smoke
+
+
+def test_v3_source_and_upgrade_guidance_agree():
+    assert int(__version__.split(".")[0]) >= 3
+    readme = (ROOT / "README.md").read_text()
+    assert "#removed-in-300" in readme
+    assert "--profiles" in readme and "--tests" in readme
+    assert "approval receipts" in readme
+    assert "## Supported versions" in (ROOT / "SECURITY.md").read_text()

@@ -351,8 +351,10 @@ _HOUR_MINUTES = 60
 _DAY_MINUTES = 24 * _HOUR_MINUTES
 _WEEK_MINUTES = 7 * _DAY_MINUTES
 _LAST_CLOCK = 2400
+# Token rates alone cannot bound these extra charges.
+_EXTRA_FEES = ("request", "web_search", "internal_reasoning")
 # The prices an hour-of-day entry may change that a cost is read from.
-_HOURLY_PRICES = ("prompt", "completion", "request", "input_cache_write")
+_HOURLY_PRICES = ("prompt", "completion", *_EXTRA_FEES, "input_cache_write")
 
 
 def _minute_of_day(clock: Any) -> int | None:
@@ -471,6 +473,10 @@ def _write_price_unreadable(prices: dict[str, Any]) -> bool:
     return listed is not None and _number(listed) is None
 
 
+def _has_extra_fee(prices: dict[str, Any]) -> bool:
+    return any(_number(prices.get(key, 0)) != 0 for key in _EXTRA_FEES)
+
+
 def _token_rates(
     prices: dict[str, Any], *, adds_input: bool
 ) -> dict[str, float] | None:
@@ -483,7 +489,7 @@ def _token_rates(
     if (
         prompt is None
         or completion is None
-        or _number(prices.get("request") or 0) != 0
+        or _has_extra_fee(prices)
         or _write_price_unreadable(prices)
     ):
         return None
@@ -573,8 +579,7 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
         pricing, by_hour = _at_dearest_hour(item.get("pricing") or {}) or ({}, False)
         prompt_price = _number(pricing.get("prompt"))
         completion_price = _number(pricing.get("completion"))
-        # With a fee per request, token prices alone would understate the cost.
-        if _number(pricing.get("request") or 0) != 0:
+        if _has_extra_fee(pricing):
             prompt_price = completion_price = None
         adds_input = lists_write_storage_only(item["id"])
         tiers = _prompt_size_tiers(pricing, adds_input=adds_input, by_hour=by_hour)

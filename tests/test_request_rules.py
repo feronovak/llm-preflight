@@ -413,7 +413,7 @@ def test_client_refusal_is_reported_before_a_run(
     def unexpected_transport(*args, **kwargs):
         pytest.fail("a refused request must not be sent")
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", unexpected_transport)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", unexpected_transport)
 
     for arguments in (["--dry-run"], []):
         assert _cli(monkeypatch, path, *arguments) == 2
@@ -604,7 +604,7 @@ def test_text_only_adapter_is_refused_before_an_earlier_model_is_sent(
         sent.append(args)
         raise OSError("a refused run must not send")
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", unexpected_transport)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", unexpected_transport)
 
     for arguments in (["--dry-run"], []):
         assert _cli(monkeypatch, path, *arguments) == 2

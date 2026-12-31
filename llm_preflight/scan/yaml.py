@@ -92,6 +92,11 @@ _ORDINARY = re.compile(
 _WORD_LINE = re.compile(
     r"(?P<indent>[ \t]*)(?P<item>(?:-[ \t]+)*)(?P<word>\w[\w./-]*)\s*"
 )
+# A line that is one word, or a list of words in brackets.
+_LONE_VALUE = re.compile(
+    r"(?P<indent>[ \t]*)(?P<value>\w[\w./-]*"
+    r"|\[[ \t]*\w[\w./-]*(?:[ \t]*,[ \t]*\w[\w./-]*)*[ \t]*\])[ \t]*"
+)
 # With its templates as letters: a key that is quotes around them.
 _QUOTED_KEY = re.compile(
     r"(?P<head>[ \t]*(?:-[ \t]+)*)(?P<key>(?P<quote>[\"'])x+(?P=quote))(?=:)"
@@ -397,6 +402,8 @@ class _State:
     passed: bool = False  # such a line stood below the listing key
     held: int = 0  # where the template that the listing key stands in ends
     awaiting: bool = False  # the value of the listing key may be on the next line
+    # A dash, anchor or tag stands alone: a plain value beyond this column is its.
+    lone: int | None = None
     depth: int = 0  # flow collections still open from earlier lines
     quote: str = ""  # of a string that is still open
     value_due: bool = True  # whether a node may start on the next line
@@ -553,6 +560,8 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
     doc, state = _document(text, known), _State()
     shaped = doc.lines if doc.shapes == text else split_lines(doc.shapes)
     for (offset, line), (_, shape) in zip(doc.lines, shaped, strict=True):
+        if state.lone is not None and _lone_word(doc, state, offset, line, shape):
+            continue
         # Most lines name no model and change nothing: they are not read further.
         if not (
             state.depth
@@ -599,6 +608,40 @@ def yaml_hits(text: str, known: set[str]) -> Iterator[Hit]:
         state.offset, state.raw, state.shape = offset, line, shape
         _read_line(doc, state)
     return iter(state.hits)
+
+
+def _lone_word(
+    doc: _Document, state: _State, offset: int, line: str, shape: str
+) -> bool:
+    """Read a plain value below a lone marker; False to read the line in full.
+
+    A file may hold thousands, and reading one in full takes several times as long.
+    It reports what `_read_line` would, a known ID only once, and leaves the same open.
+    """
+    found = len(line) < _SHORT and shape == line and _LONE_VALUE.fullmatch(line)
+    if not found:
+        return False
+    value, indent = found["value"], found.end("indent")
+    column, listing = state.lone, state.listing
+    assert column is not None  # nosec B101  # the caller asked
+    # What else is open may give the line another reading.
+    busy = state.depth or state.quote or state.held or state.mapped or state.outer
+    scalar_or_block = state.scalar is not None or state.block is not None
+    if not listing or indent <= column or busy or scalar_or_block or state.env:
+        return False
+    key, _, item_indent = listing
+    # Under a key like a credential's, only the read without a key takes an alias.
+    if not names_model(key):
+        return False
+    if item_indent is None:  # as `_mapping_entry_hits` notes
+        state.child = indent if state.child is None else state.child
+    at = offset + indent
+    state.hits.extend(_yaml_value(doc.text, at, value, key, column))
+    state.lone, state.awaiting, state.text_beyond = None, False, None
+    state.block_scalar, state.value_due = False, False
+    # A list ends on its line; a word may go on.
+    state.scalar = None if value[0] == "[" else max(indent - 1, 0)
+    return True
 
 
 def _read_pair(
@@ -696,6 +739,7 @@ def _read_line(doc: _Document, state: _State) -> None:
         _take_up_outer(state, next_line)
         state.in_list = _in_open_list(state, item, alone == "-", due)
         _note_mapping(state, item)
+        _lone_hits(doc, state, item, alone)
         _listed_hits(doc, state, item, alone, next_line)
         while state.outer and not state.listing:  # the line may go on with it
             _pop_outer(state)
@@ -888,6 +932,7 @@ def _is_template_line(doc: _Document, state: _State) -> bool:
         alone = bool(_LINE_OVER.match(doc.text, at))
         state.templates = at, alone
     state.passed = state.passed or alone
+    state.lone = None if alone else state.lone  # the name below stays unread
     return alone
 
 
@@ -918,6 +963,39 @@ def _note_mapping(state: _State, item: re.Match[str] | None) -> None:
         # Told apart only below a template line, where the list may be its own.
         flow_key = state.passed and _FLOW_KEY.match(shape, indent)
         state.mapped = state.mapped or bool(keyed or flow_key)
+
+
+def _lone_hits(
+    doc: _Document, state: _State, item: re.Match[str] | None, alone: str
+) -> None:
+    """The plain value on a line below a dash, anchor or tag alone.
+
+    `state.awaiting` is not kept on for it: a block mark there is read from the
+    marker's line, and would be read twice.
+    """
+    column, state.lone = state.lone, None
+    if column is None:
+        return
+    assert state.listing  # nosec B101  # the caller asked
+    code, indent, in_flow = state.code, state.indent, state.depth > 0
+    # The pattern can match nothing, so `match` never returns None.
+    mark = _YAML_DECORATION.match(alone).end()  # type: ignore[union-attr]
+    if (
+        item
+        or alone == "-"
+        or state.in_text
+        or _BLOCK_MARK.fullmatch(alone, mark)
+        or not (in_flow or indent > column)
+    ):
+        return
+    if mark == len(alone):  # one more anchor or tag alone
+        state.lone = column
+    elif _is_next_line_value(code[indent:], in_flow):
+        # The pattern can match nothing, so `match` never returns None.
+        start = _YAML_DECORATION.match(code, indent).end()  # type: ignore[union-attr]
+        value = _plain_value(code, start, in_flow)
+        at, beyond = state.offset + start, None if in_flow else column
+        state.hits.extend(_yaml_value(doc.text, at, value, state.listing[0], beyond))
 
 
 def _listed_hits(
@@ -952,6 +1030,8 @@ def _listed_hits(
         above = inner if lone_dash else column
         lone = lone_dash or mark == len(alone)
         end = _mark_below(doc.text, line_end, above) if lone else line_end
+        # Inside a string that is open, a dash or an anchor is its text.
+        state.lone = inner if lone and state.rest is None and not state.quote else None
         if end is not None:
             block += _block_value(doc, end, above, key, inner)
             # Below a dash alone, text that looks like an item is read as one.
@@ -1070,7 +1150,7 @@ def _key_hits(
             state.outer.append((listing, dashes, state.passed, state.held))
         state.mapped, state.passed, state.held = False, False, held
         state.listing, state.child, state.awaiting = (key, column, None), None, True
-        state.dashes = ()
+        state.dashes, state.lone = (), None
         return
     if not model_key:
         if key == "name":

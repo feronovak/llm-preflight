@@ -2142,3 +2142,111 @@ def test_an_approval_needs_its_approver_and_url_together(
 
     assert code == 2 and message in err
     assert spend["benchmark"] == 0
+
+
+@pytest.mark.parametrize(
+    "filename,source",
+    [
+        ("app.py", 'model = "gpt-4o" + suffix\n'),
+        ("app.py", 'model = prefix + ("gpt-4o")\n'),
+        ("app.py", 'model = "gpt-4o".format() + suffix\n'),
+        ("app.py", 'model = ("gpt-4o"  # not a literal ID\n         + suffix)\n'),
+        ("app.ts", 'const model = "gpt-4o" /* old */ + suffix;\n'),
+        ("app.js", 'const model = prefix + "gpt-4o";\n'),
+    ],
+)
+def test_joined_model_is_left_for_review(
+    rows, tmp_path, monkeypatch, capsys, filename, source
+):
+    repo = tmp_path / "src"
+    repo.mkdir()
+    path = repo / filename
+    path.write_text(source)
+    result = _prepare(monkeypatch, capsys, repo, config=None)
+    assert path.read_text() == source
+    assert result["swaps"] == []
+    assert [s["reason"] for s in result["skipped"]] == ["token_not_found"]
+
+
+def test_joined_and_plain_id_on_same_line(rows, repo, monkeypatch, capsys):
+    path = repo / "app.py"
+    path.write_text('model = "gpt-4o" if flag else "gpt-4o" + suffix\n')
+    result = _prepare(monkeypatch, capsys, repo)
+    assert path.read_text() == 'model = "gpt-5.6-luna" if flag else "gpt-4o" + suffix\n'
+    assert any(
+        s["path"] == "app.py" and s["reason"] == "token_not_found"
+        for s in result["skipped"]
+    )
+
+
+def _contents(repo):
+    return {
+        p.relative_to(repo): p.read_bytes()
+        for p in repo.rglob("*")
+        if p.is_file() and ".git" not in p.parts
+    }
+
+
+def test_read_only_swap_writes_nothing(repo, rows, monkeypatch, capsys):
+    last = repo / "z.py"
+    last.write_text('model = "gpt-4o"\n')
+    _commit_all(repo)
+    last.chmod(0o444)
+    before = _contents(repo)
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2 and "z.py" in err
+    assert _contents(repo) == before
+    assert not (repo.parent / "body.md").exists()
+
+
+@pytest.mark.parametrize("old_candidate", [True, False])
+def test_publish_failure_restores_sources_and_candidate(
+    repo, rows, monkeypatch, capsys, old_candidate
+):
+    if old_candidate:
+        (repo / retirement_pr.CANDIDATE_NAME).write_text('{"old": true}')
+    before = _contents(repo)
+    body = repo.parent / "body.md"
+    body.write_text("previous body")
+    replace = os.replace
+
+    def fail_last(src, dst):
+        if Path(dst) == body:
+            raise OSError("body unavailable")
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", fail_last)
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2 and "body unavailable" in err
+    assert _contents(repo) == before
+    assert body.read_text() == "previous body"
+
+
+def test_prepare_keeps_executable_mode(repo, rows, monkeypatch, capsys):
+    path = repo / "app.py"
+    path.chmod(0o751)
+    _prepare(monkeypatch, capsys, repo)
+    assert path.stat().st_mode & 0o777 == 0o751
+
+
+def test_body_collision_with_swap_writes_nothing(repo, rows, monkeypatch, capsys):
+    before = _contents(repo)
+    code, _, err = _run(monkeypatch, capsys, repo, "--body", str(repo / "app.py"))
+    assert code == 2 and "app.py" in err
+    assert _contents(repo) == before
+
+
+def test_changed_during_swap_is_never_overwritten(rows, repo, monkeypatch, capsys):
+    path = repo / "app.py"
+    original = retirement_pr._swap_text
+
+    def changed(text, suffix, swaps):
+        if swaps[0]["path"] == "app.py":
+            path.write_text("# external edit\n")
+        return original(text, suffix, swaps)
+
+    monkeypatch.setattr(retirement_pr, "_swap_text", changed)
+    code, _, err = _run(monkeypatch, capsys, repo)
+    assert code == 2 and "app.py" in err
+    assert path.read_text() == "# external edit\n"
+    assert not (repo / retirement_pr.CANDIDATE_NAME).exists()

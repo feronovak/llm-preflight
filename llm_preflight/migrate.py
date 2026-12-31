@@ -37,6 +37,7 @@ from .config import (
     apply_model_aliases,
     apply_smoke_mode,
     check_config,
+    decode_config,
     validate_config_shape,
 )
 from .model_data import active, active_label, catalog_id
@@ -73,7 +74,7 @@ _SOURCE_HINT = "add --source DIR to list the SDK calls to change with the model 
 
 def load_json_object(path: Path) -> dict[str, Any]:
     try:
-        config = json.loads(path.read_text(encoding="utf-8"))
+        config = decode_config(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"{path} is not valid JSON: {exc}") from None
     except RecursionError:

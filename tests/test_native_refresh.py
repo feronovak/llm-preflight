@@ -150,7 +150,7 @@ def test_native_cohort_text_transport(
         captured.append(request)
         return Stream(events_for(provider, model, usage))
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", transport)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", transport)
     client = create_client({"provider": provider, "model": model}, 10)
     sample = client.run(
         "I was charged twice.",
@@ -227,7 +227,7 @@ def test_native_cohort_failures_are_not_success(
         )
         return Stream(events[:1] if failure == "truncated" else events)
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", transport)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", transport)
     sample = create_client({"provider": provider, "model": model}, 10).run(
         "hi", {"retry": {"max_attempts": 1}}
     )
@@ -758,7 +758,8 @@ def test_native_null_usage_chunks_do_not_hide_later_usage(
     if provider != "cohere":
         events[0]["usage"] = None
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *args, **kwargs: Stream(events)
+        "llm_preflight.transport.open_public_url",
+        lambda *args, **kwargs: Stream(events),
     )
     sample = create_client({"provider": provider, "model": model}, 10).run(
         "hi", {"retry": {"max_attempts": 1}}
@@ -778,7 +779,7 @@ def test_native_malformed_content_becomes_failure(
         else {"choices": [{"delta": {"content": 42}}]}
     )
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda *args, **kwargs: Stream([event, *events_for(provider, model)[1:]]),
     )
     sample = create_client({"provider": provider, "model": model}, 10).run(
@@ -962,7 +963,7 @@ def test_gpt_56_billing_refusal_adds_no_other_gpt_6_check(monkeypatch):
         ]
     }
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda *args, **kwargs: io.BytesIO(json.dumps(reply).encode()),
     )
     sample = create_client({**model, "adapter": "openai_responses"}, 10).run(
@@ -1101,7 +1102,8 @@ def test_unpriced_openai_routes_keep_a_non_standard_service_tier(provider, model
 def test_cohere_malformed_nested_stream_objects_fail_safely(monkeypatch, event):
     monkeypatch.setenv("COHERE_API_KEY", "fixture-key")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *args, **kwargs: Stream([event])
+        "llm_preflight.transport.open_public_url",
+        lambda *args, **kwargs: Stream([event]),
     )
     sample = create_client(
         {"provider": "cohere", "model": "command-a-plus-05-2026"}, 10
@@ -1198,7 +1200,7 @@ def test_deepseek_flash_alias_image_fixture_keeps_observed_identity_and_top_leve
             ]
         )
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", transport)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", transport)
     model = apply_public_pricing({"provider": "deepseek", "model": model_id})
     sample = create_client(model, 10).run("Read the order.", options)
     assert sample["ok"] is True
@@ -1281,7 +1283,7 @@ def test_restricted_mythos_stream_preserves_cache_and_rejects_incomplete_evidenc
             )
         return Stream(events[:-1] if failure == "truncated" else events)
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", transport)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", transport)
     model = apply_public_pricing({"provider": "anthropic", "model": model_id})
     sample = create_client(model, 10).run("hi", {"retry": {"max_attempts": 1}})
     if failure:
@@ -1343,7 +1345,7 @@ def test_anthropic_one_hour_cache_writes_make_the_cost_unavailable(
         {"type": "message_stop"},
     ]
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *a, **k: Stream(events)
+        "llm_preflight.transport.open_public_url", lambda *a, **k: Stream(events)
     )
     model = apply_public_pricing({"provider": "anthropic", "model": model_id})
     sample = create_client(model, 10).run("hi", {"retry": {"max_attempts": 1}})
@@ -1430,7 +1432,8 @@ def test_glm_flash_native_stream_has_explicit_completion_evidence(
     if failure == "truncated":
         events = [{"choices": [{"delta": {"content": "billing"}}]}]
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *args, **kwargs: Stream(events)
+        "llm_preflight.transport.open_public_url",
+        lambda *args, **kwargs: Stream(events),
     )
     sample = create_client({"provider": "zai", "model": model}, 10).run(
         "hi", {"retry": {"max_attempts": 1}}
@@ -1479,7 +1482,8 @@ def test_mistral_native_reasoning_content_chunks_preserve_only_final_text(monkey
         },
     ]
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *args, **kwargs: Stream(events)
+        "llm_preflight.transport.open_public_url",
+        lambda *args, **kwargs: Stream(events),
     )
     sample = create_client({"provider": "mistral", "model": "mistral-large-4"}, 10).run(
         "hi", {"retry": {"max_attempts": 1}}
@@ -1503,7 +1507,8 @@ def test_mistral_malformed_or_unsupported_content_chunks_fail(monkeypatch, chunk
     monkeypatch.setenv("MISTRAL_API_KEY", "fixture-key")
     events = [{"choices": [{"delta": {"content": [chunk]}, "finish_reason": "stop"}]}]
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *args, **kwargs: Stream(events)
+        "llm_preflight.transport.open_public_url",
+        lambda *args, **kwargs: Stream(events),
     )
     assert (
         create_client({"provider": "mistral", "model": "mistral-large-4"}, 10).run(
@@ -1625,7 +1630,7 @@ def test_terra_responses_requires_complete_well_formed_evidence(
 
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-key")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *args, **kwargs: Response()
+        "llm_preflight.transport.open_public_url", lambda *args, **kwargs: Response()
     )
     sample = create_client(
         {"provider": "openai", "model": model_id, "adapter": "openai_responses"},
@@ -1800,7 +1805,7 @@ def _geo_run(monkeypatch, events, options=None):
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-key")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *a, **k: Stream(events)
+        "llm_preflight.transport.open_public_url", lambda *a, **k: Stream(events)
     )
     model = apply_public_pricing({"provider": "anthropic", "model": "claude-fable-5-2"})
     request = {"retry": {"max_attempts": 1}, **(options or {})}
@@ -2023,7 +2028,7 @@ def test_native_text_routes_refuse_hosted_settings_before_any_request(
 ):
     sent = []
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda request, timeout: sent.append(request),
     )
     monkeypatch.setenv("FIXTURE_KEY", "fixture-key")

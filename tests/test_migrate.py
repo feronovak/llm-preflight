@@ -628,6 +628,16 @@ def test_retired_id_with_named_replacement_reaches_plan(
     assert written["save_responses"] == "failures"
 
 
+def test_migrate_plans_a_candidate_from_a_zero_count_config(
+    priced, tmp_path, monkeypatch, capsys
+):
+    path = _write(tmp_path, [_m("oldp")], repetitions=0)
+    target = tmp_path / "migrate.json"
+    code, out = _migrate(monkeypatch, capsys, path, "--output", str(target), "--json")
+    assert code == 0
+    assert json.loads(out.out)["plan"]["requests"] == 1
+
+
 def test_candidate_reloads_with_prompt_file_and_alias(
     priced, tmp_path, monkeypatch, capsys
 ):
@@ -1699,7 +1709,7 @@ def _real_samples(monkeypatch, answers, key_set=True, body=b"no"):
         code = next(codes)
         raise urllib.error.HTTPError(request.full_url, code, "x", {}, io.BytesIO(body))
 
-    monkeypatch.setattr(client, "open_public_url", refuse)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", refuse)
     monkeypatch.setattr(client, "require_http_url", lambda url, **_: None)
     monkeypatch.setattr(client.time, "sleep", lambda _: None)
     monkeypatch.setenv("MIGRATE_TEST_KEY", "k") if key_set else monkeypatch.delenv(
@@ -1797,7 +1807,7 @@ def _unauthorised_network(monkeypatch):
         sent.append(request.full_url)
         raise urllib.error.HTTPError(request.full_url, 401, "x", {}, io.BytesIO(b"no"))
 
-    monkeypatch.setattr(client, "open_public_url", refuse)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", refuse)
     monkeypatch.setattr(client, "require_http_url", lambda url, **_: None)
     return sent
 

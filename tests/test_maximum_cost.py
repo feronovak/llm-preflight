@@ -376,6 +376,10 @@ def test_maximum_counts_tool_definitions_and_schemas(model, provider_options):
         ({}, {"web_search_options": {}}),
         ({}, {"search_parameters": {"mode": "auto"}}),
         ({}, {"enable_search": True}),
+        (
+            {"provider": "qwen", "model": "qwen4-max"},
+            {"qwen": {"enable_code_interpreter": True}},
+        ),
         ({}, {"data_sources": [{"type": "azure_search"}]}),
         ({"provider": "openrouter"}, {"plugins": [{"id": "web"}]}),
         ({"provider": "openrouter", "model": "vendor/model:online"}, {}),
@@ -2157,7 +2161,7 @@ def test_cost_limit_refuses_xai_reasoning_and_sends_nothing(
 ):
     sent = []
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *a, **k: sent.append(1)
+        "llm_preflight.transport.open_public_url", lambda *a, **k: sent.append(1)
     )
     monkeypatch.setenv("XAI_API_KEY", "test")
     monkeypatch.chdir(tmp_path)

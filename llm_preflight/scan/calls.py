@@ -339,12 +339,14 @@ class _Scopes:
             and values[0] is not None
             and (
                 isinstance(values[0], ast.Constant)
-                or name not in self.outside.held
-                and (name not in self.outside.read or _is_flat(values[0], module))
-                and all(
-                    only_sends(self.parents, use)
-                    for use in self.names.get((tree, name), [])
-                    if isinstance(use.ctx, ast.Load)
+                or (
+                    name not in self.outside.held
+                    and (name not in self.outside.read or _is_flat(values[0], module))
+                    and all(
+                        only_sends(self.parents, use)
+                        for use in self.names.get((tree, name), [])
+                        if isinstance(use.ctx, ast.Load)
+                    )
                 )
             )
             and not any(
@@ -417,7 +419,8 @@ class _Scopes:
             return not isinstance(outer, ast.Call)
         if isinstance(parent, ast.Dict):
             return any(
-                k is None and v is node for k, v in zip(parent.keys, parent.values)
+                k is None and v is node
+                for k, v in zip(parent.keys, parent.values, strict=True)
             )
         if isinstance(parent, ast.Attribute):
             if parent.attr == "copy":
@@ -676,7 +679,7 @@ def _entries(node: ast.expr) -> tuple[dict[str, ast.expr], bool] | None:
     if isinstance(node, ast.Dict):
         pairs: list[tuple[Any, ast.expr]] = [
             (key.value if isinstance(key, ast.Constant) else None, value)
-            for key, value in zip(node.keys, node.values)
+            for key, value in zip(node.keys, node.values, strict=True)
         ]
     elif isinstance(node, ast.Call) and dotted_name(node.func) == "dict":
         pairs = [(keyword.arg, keyword.value) for keyword in node.keywords]
@@ -968,9 +971,11 @@ def read_calls(
     if outside != NOTHING_OUTSIDE:
         # Paired by position: the file alone decides which calls count.
         reread = python_calls(source, outside) or calls
-        again = [replace(new, first=old) for old, new in zip(calls, reread)]
+        again = [
+            replace(new, first=old) for old, new in zip(calls, reread, strict=False)
+        ]
     found = []
-    for old, new in zip(calls, again):
+    for old, new in zip(calls, again, strict=False):
         if _counts(old):
             found.append(replace(new, path=path))
         elif _may_count(old):

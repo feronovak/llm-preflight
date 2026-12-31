@@ -606,8 +606,8 @@ _HARMLESS_OPTIONS = {
 }
 
 
-def _bound(node: ast.expr | None) -> Any:
-    """A limit's value; `-5` is a minus applied to a constant, not a constant."""
+def _literal_constant(node: ast.expr | None) -> Any:
+    """Read a literal, including a minus applied to a numeric constant."""
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
         value = constant_value(node.operand)
         return -value if is_finite_number(value) else None
@@ -634,7 +634,7 @@ def _apply_bounds(mapped: _Mapped, options: dict[str, ast.expr]) -> None:
     kind = schema.get("type")
     handled: set[str] = set()
     for key in ("ge", "le"):
-        bound = _bound(options.get(key))
+        bound = _literal_constant(options.get(key))
         if key in options and is_finite_number(bound) and kind in {"integer", "number"}:
             round_ = (
                 (math.ceil if key == "ge" else math.floor)
@@ -644,13 +644,13 @@ def _apply_bounds(mapped: _Mapped, options: dict[str, ast.expr]) -> None:
             _set_limit(schema, mapped.limits, key, round_(bound) if round_ else bound)
             handled.add(key)
     for key in ("gt", "lt"):
-        bound = _bound(options.get(key))
+        bound = _literal_constant(options.get(key))
         if key in options and is_finite_number(bound) and kind == "integer":
             inward = math.floor(bound) + 1 if key == "gt" else math.ceil(bound) - 1
             _set_limit(schema, mapped.limits, key, inward)
             handled.add(key)
     for key, target in (("min_length", "minItems"), ("max_length", "maxItems")):
-        bound = _bound(options.get(key))
+        bound = _literal_constant(options.get(key))
         if key in options and kind == "array" and type(bound) is int:
             schema[target] = bound
             handled.add(key)
@@ -929,7 +929,10 @@ def _ignored_names(assigns: list[ast.Assign]) -> set[str]:
 
 def _is_enum_setting(item: ast.Assign, ignored: set[str]) -> bool:
     """A constant that only names `Enum` never makes members of."""
-    return isinstance(item.value, ast.Constant) and all(
+    return (
+        isinstance(item.value, ast.Constant)
+        or type(_literal_constant(item.value)) is int
+    ) and all(
         isinstance(t, ast.Name) and (t.id in ignored or _RESERVED_NAME.fullmatch(t.id))
         for t in item.targets
     )
@@ -958,22 +961,29 @@ def _enum_class(cls: Class, ctx: _Context) -> _Mapped:
     return _Mapped(_enum_schema(values))
 
 
+def _enum_assignments(node: ast.ClassDef) -> Iterable[ast.Assign]:
+    """Normalize valued annotations without making a bare annotation a member."""
+    for item in node.body:
+        if isinstance(item, ast.Assign):
+            yield item
+        elif isinstance(item, ast.AnnAssign) and item.value is not None:
+            yield ast.Assign(targets=[item.target], value=item.value)
+
+
 def _enum_values(cls: Class) -> list[Any] | None:
     """The values of the members, or None when they make no `enum` schema."""
     assigns = [
         item
-        for item in cls.node.body
-        if isinstance(item, ast.Assign) and not _is_enum_private(item, cls.node.name)
+        for item in _enum_assignments(cls.node)
+        if not _is_enum_private(item, cls.node.name)
     ]
     ignored = _ignored_names(assigns)
-    members = [item for item in assigns if not _is_enum_setting(item, ignored)]
     values = [
-        constant_value(item.value)
-        for item in members
-        if isinstance(item.value, ast.Constant)
+        _literal_constant(item.value)
+        for item in assigns
+        if not _is_enum_setting(item, ignored)
     ]
-    literal = len(values) == len(members) and _enum_type(values)
-    return values if literal else None
+    return values if _enum_type(values) else None
 
 
 def _header(cls: Class) -> At:
@@ -1256,6 +1266,18 @@ def _field_has_default(item: ast.AnnAssign) -> bool:
     )
 
 
+def _field_name(cls: Class, name: str) -> str | None:
+    """TypedDict stores underscore keys, with Python name mangling at declaration."""
+    if cls.kind == "typeddict":
+        owner = cls.node.name.lstrip("_")
+        if owner and name.startswith("__") and not name.endswith("__"):
+            return f"_{owner}{name}"
+        return name
+    if name.startswith("_") or name == "model_config":
+        return None
+    return name
+
+
 def _own_fields(cls: Class, fields: _Fields) -> None:
     """Apply the fields the class declares itself over the inherited ones."""
     if cls.kind == "dataclass" and own_kind(cls.node) != "dataclass":
@@ -1263,8 +1285,8 @@ def _own_fields(cls: Class, fields: _Fields) -> None:
     for item in cls.node.body:
         if not isinstance(item, ast.AnnAssign) or not isinstance(item.target, ast.Name):
             continue
-        name = item.target.id
-        if name.startswith("_") or name == "model_config":
+        name = _field_name(cls, item.target.id)
+        if name is None:
             continue
         if "ClassVar" in ast.dump(item.annotation):
             fields.pop(name, None)
@@ -1365,6 +1387,25 @@ def _field_schema(
     return _annotation(item.annotation, ctx, where, options)
 
 
+def _typed_dict_required(entry: Class, annotation: ast.expr) -> bool:
+    """Only Annotated is transparent to the key's presence qualifier."""
+    while (
+        isinstance(annotation, ast.Subscript)
+        and base_name(annotation.value) == "Annotated"
+    ):
+        inner = annotation.slice
+        if not isinstance(inner, ast.Tuple) or not inner.elts:
+            break
+        annotation = inner.elts[0]
+    wrapper = base_name(annotation)
+    if wrapper in {"Required", "NotRequired"}:
+        return wrapper == "Required"
+    return not any(
+        kw.arg == "total" and constant_value(kw.value) is False
+        for kw in entry.node.keywords
+    )
+
+
 def _is_required(
     cls: Class,
     entry: Class,
@@ -1374,10 +1415,7 @@ def _is_required(
 ) -> bool:
     """Whether `cls` requires the field that `entry` declares."""
     if entry.kind == "typeddict":
-        keywords = {kw.arg: kw.value for kw in entry.node.keywords}
-        total = constant_value(keywords.get("total")) is not False
-        wrapper = base_name(item.annotation)
-        required = wrapper != "NotRequired" and (total or wrapper == "Required")
+        required = _typed_dict_required(entry, item.annotation)
     else:
         required = not _field_has_default(item)
     # A dataclass's own field() hides the class attribute of a base.

@@ -735,7 +735,7 @@ def _record_requests(monkeypatch):
 
     monkeypatch.setattr(MockClient, "run", send)
     monkeypatch.setattr(client.OpenAICompatibleClient, "run", send)
-    monkeypatch.setattr(client, "open_public_url", send)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", send)
     monkeypatch.setattr("urllib.request.urlopen", send)
     return sent
 
@@ -1189,3 +1189,20 @@ def test_an_unusable_discovery_url_is_never_quoted(
         assert "SENTINEL" not in output
 
     assert sent == []
+
+
+@pytest.mark.parametrize("where", ["current", "saved"])
+def test_replay_never_drops_duplicate_request_caps(
+    monkeypatch, tmp_path, capsys, where
+):
+    path, result = _replayable(tmp_path, monkeypatch, capsys)
+    repeated = '"max_requests":1,"max_requests":100,'
+    if where == "current":
+        path.write_text("{" + repeated + path.read_text()[1:])
+    else:
+        saved = json.dumps(json.loads(result.read_text()))
+        result.write_text(
+            saved.replace('"source_config": {', '"source_config": {' + repeated)
+        )
+    assert _cli(monkeypatch, "--replay", str(result), "--dry-run") == 2
+    assert "duplicate config key 'max_requests'" in capsys.readouterr().err

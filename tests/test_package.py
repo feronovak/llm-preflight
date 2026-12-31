@@ -495,11 +495,10 @@ def test_public_docs_give_beginner_and_scripted_users_clear_starting_paths():
     assert "CI and JSON output" in getting_started
 
 
-def test_public_markdown_links_resolve_locally():
-    markdown_files = (Path("README.md"), *Path("docs").rglob("*.md"))
+def test_public_markdown_links_resolve_locally(public_markdown_pages):
     link_pattern = re.compile(r"(?<!!)\[[^]]+\]\(([^)]+)\)")
 
-    for document in markdown_files:
+    for document in public_markdown_pages:
         for target in link_pattern.findall(document.read_text()):
             path = target.split("#", 1)[0]
             if not path or "://" in path or path.startswith("mailto:"):

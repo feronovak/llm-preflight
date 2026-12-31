@@ -9,7 +9,7 @@ Every row was read against the source, not inferred from module names.
 
 | Feature | State | Verified against |
 |---|---|---|
-| Cross-provider preflight run against a set of models before a switch | live | `config.py`, `runner.py`, `client.py` |
+| Cross-provider preflight run against a set of models before a switch | live | `config.py`, `runner.py`, `client.py`, `transport.py` |
 | Strict settings — one loader for the run, `gate`, `migrate` and MCP; an unknown or wrong-typed setting is refused by name before any request | live | `config.py`, `tests/test_settings.py` |
 | CLI, as `llm-preflight` and `python -m llm_preflight` | live | `cli.py`, `commands/`, `__main__.py`, `tests/test_module_rules.py` (which modules may import which, and no private names between them); see `--help` for installed flags |
 | Local stdio MCP server, `llm-preflight-mcp` — standard/2026 handshakes, a zero-config `audit_source` tool, offline `verify` and `gate` tools for proof-of-preflight records (a gate pass is not approval), no-spend tool hints and workflow resource, honest structured-output schemas, symlink-safe workspace credentials, and a safe live-run gate; registry manifest and repository plugin skill | live | `mcp.py`, `mcp_schema.py`, `reporting.py`, `server.json`, `plugins/llm-preflight/`, `docs/automation/mcp.md` |

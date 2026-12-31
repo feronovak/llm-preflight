@@ -159,6 +159,18 @@ nothing listed:
 | `extra="forbid"` | `additionalProperties: false`, only when every field was written |
 | `list[Model]` at a call site | an `array` schema |
 
+A `TypedDict` keeps keys such as `_id` and `model_config`. Python turns a
+private key such as `__id` declared in `Base` into `_Base__id`. Keys are
+required by default and optional with `total=False`. `Required` and
+`NotRequired` override that default even inside `Annotated`. For example,
+a reply can omit `note: Annotated[NotRequired[str], "summary"]`, but if
+present its value must be a string.
+
+An Enum member such as `DONE: str = "done"` contributes its value just like
+`DONE = "done"`. A bare annotation adds no value. If a member depends on a
+call, the draft lists the Enum under `not_inferred` and skips the rule so
+that a partial list cannot reject valid replies.
+
 A field that a subclass declares again takes the subclass's rule; a dataclass
 field declared again without a value keeps a base's default, and one declared
 with a `field()` that states no default is required, as in Python. With several

@@ -800,7 +800,7 @@ def test_overlay_keeps_owner_cache_rates_in_the_run_rows(project, monkeypatch, c
         raise OSError("blocked by test")
 
     monkeypatch.setenv("MISTRAL_API_KEY", "fake-key-for-test")
-    monkeypatch.setattr("llm_preflight.client.open_public_url", refuse)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", refuse)
 
     _code, out, err = _run(
         monkeypatch,
@@ -2514,7 +2514,7 @@ def test_gpt_run_under_a_cost_limit_costs_the_write_rate(project, monkeypatch, c
     body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
     monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+        "llm_preflight.transport.open_public_url", lambda *_a, **_k: io.BytesIO(body)
     )
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
@@ -2562,7 +2562,7 @@ def test_report_names_the_missing_write_rate(
     body = f"data: {json.dumps({'choices': [choice], 'usage': usage})}\n\n".encode()
     monkeypatch.setenv(key_env, "fake-key")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *_a, **_k: io.BytesIO(body)
+        "llm_preflight.transport.open_public_url", lambda *_a, **_k: io.BytesIO(body)
     )
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
@@ -2588,7 +2588,7 @@ def _shared_model_run(project, monkeypatch, capsys, entries, tokens):
         return io.BytesIO(f"data: {json.dumps(event)}\n\n".encode())
 
     monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
-    monkeypatch.setattr("llm_preflight.client.open_public_url", send)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", send)
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
         lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
@@ -2677,7 +2677,7 @@ def _saved_openrouter_gpt(project, monkeypatch):
         return io.BytesIO(body)
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "fake-key")
-    monkeypatch.setattr("llm_preflight.client.open_public_url", send)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", send)
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
         lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],

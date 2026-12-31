@@ -84,7 +84,7 @@ def _arguments_together(
     read = [call.read(name) for name in names]
     unread = {
         name.partition(".")[0]
-        for name, (value, changed) in zip(names, read)
+        for name, (value, changed) in zip(names, read, strict=True)
         if value is UNKNOWN or changed
     }
     if any(value is ABSENT or value is UNKNOWN for value, _ in read):
@@ -236,7 +236,7 @@ def _item(call: Call, node: ast.expr, key: str) -> tuple[ast.expr | None, bool]:
     found: dict[Any, ast.expr] = {k.arg: k.value for k in keywords}  # `**` is None
     if isinstance(outer.node, ast.Dict):
         keys = [k.value if type(k) is ast.Constant else None for k in outer.node.keys]
-        found = dict(zip(keys, outer.node.values))
+        found = dict(zip(keys, outer.node.values, strict=False))
     if key not in found:
         return None, outer.changed
     inner = call.scope.resolve(found[key])
@@ -328,6 +328,17 @@ def _conditions(
     call: Call, rule: dict[str, Any], entry: dict[str, Any]
 ) -> Iterable[tuple[_Conditional, str]]:
     """What each condition of an entry finds, with the page that states it."""
+    if (
+        rule["match"] == "argument_values"
+        and rule["arguments"][0] == "thinking.type"
+        and call.read("thinking.type") == (ABSENT, False)
+        and call.read(_REQUIRED_NUMBER)[0] is not ABSENT
+    ):
+        wording = {
+            "message": "The API requires thinking.type when a thinking budget is set.",
+            "fix": "Choose a supported thinking type or remove the thinking argument.",
+        }
+        yield ([("thinking.type", "breaks", wording)], set()), entry["source_url"]
     if rule["match"] == "last_message_role" and entry["accepts"]:
         yield _blank_turn(call, rule), entry["source_url"]
     if refusal := entry.get("refused_with"):
@@ -780,7 +791,7 @@ def using(
     `calls` are what `sites` were judged from, in that order."""
     return [
         site
-        for site, call in zip(sites, calls)
+        for site, call in zip(sites, calls, strict=False)
         if _own_key(site, call, today) in models
     ]
 
@@ -800,7 +811,7 @@ def uncovered(
     shown = {id(site) for site in listed}
     covered = {
         (call.path, call.model_line(), key[1])
-        for site, call in zip(audit["call_sites"], calls)
+        for site, call in zip(audit["call_sites"], calls, strict=False)
         if id(site) in shown and (key := _own_key(site, call, today))
     }
     return sum(place not in covered for place in places)

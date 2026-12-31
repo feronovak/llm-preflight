@@ -808,6 +808,130 @@ def test_init_refresh_refuses_broken_markers(monkeypatch, tmp_path, capsys):
     assert instructions.read_text() == broken
 
 
+_CRLF_BLOCK = init_command._INSTRUCTION_BLOCK.replace("\n", "\r\n").encode()
+_LF_BLOCK = init_command._INSTRUCTION_BLOCK.encode()
+_OLD_CRLF_BLOCK = (
+    f"{init_command.INSTRUCTION_BLOCK_START}\r\nold\r\n"
+    f"{init_command.INSTRUCTION_BLOCK_END}"
+).encode()
+
+
+def _refresh_argv(instructions, mode="--refresh"):
+    return ["llm-preflight", "init", "--agent-instructions", str(instructions), mode]
+
+
+@pytest.mark.parametrize(
+    ("before", "expected"),
+    [
+        (
+            b"\xef\xbb\xbftop \xc3\xa9\r\n" + _OLD_CRLF_BLOCK + b"\r\nbottom\r\n",
+            b"\xef\xbb\xbftop \xc3\xa9\r\n" + _CRLF_BLOCK + b"\r\nbottom\r\n",
+        ),
+        (
+            b"\xef\xbb\xbf# Notes \xc3\xa9\r\n",
+            b"\xef\xbb\xbf# Notes \xc3\xa9\r\n" + _CRLF_BLOCK + b"\r\n",
+        ),
+        (
+            b"one\r\ntwo \xc3\xa9",
+            b"one\r\ntwo \xc3\xa9\r\n" + _CRLF_BLOCK + b"\r\n",
+        ),
+    ],
+)
+def test_init_refresh_keeps_crlf_line_endings(monkeypatch, tmp_path, before, expected):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(before)
+    monkeypatch.setattr(sys, "argv", _refresh_argv(instructions))
+
+    cli.main()
+
+    assert instructions.read_bytes() == expected
+
+
+def test_init_keeps_crlf_when_it_adds_the_block(monkeypatch, tmp_path):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(b"# Notes\r\nkeep\r\n")
+    argv = ["llm-preflight", "init", str(tmp_path / "benchmark.json")]
+    argv += ["--agent-instructions", str(instructions)]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    cli.main()
+
+    added = b"# Notes\r\nkeep\r\n" + _CRLF_BLOCK + b"\r\n"
+    assert instructions.read_bytes() == added
+
+    monkeypatch.setattr(sys, "argv", [*argv, "--force"])
+    cli.main()
+
+    assert instructions.read_bytes() == added
+
+
+def test_init_refresh_keeps_lf_where_the_platform_writes_crlf(monkeypatch, tmp_path):
+    fdopen = os.fdopen
+
+    def windows_fdopen(descriptor, mode="r", *args, **kwargs):
+        if "b" not in mode:
+            kwargs.setdefault("newline", "\r\n")
+        return fdopen(descriptor, mode, *args, **kwargs)
+
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(b"# Notes\n")
+    monkeypatch.setattr(init_command.os, "fdopen", windows_fdopen)
+    monkeypatch.setattr(sys, "argv", _refresh_argv(instructions))
+
+    cli.main()
+
+    assert instructions.read_bytes() == b"# Notes\n" + _LF_BLOCK + b"\n"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"top\r\n" + _CRLF_BLOCK + b"\r\n",
+        b"top\r\n" + _LF_BLOCK + b"\r\nbottom\r\n",
+    ],
+)
+def test_init_reports_a_current_crlf_block_as_current(
+    monkeypatch, tmp_path, capsys, content
+):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(content)
+    before = instructions.stat()
+
+    for mode in ("--check", "--refresh"):
+        monkeypatch.setattr(sys, "argv", _refresh_argv(instructions, mode))
+        cli.main()
+        assert "is current" in capsys.readouterr().out
+
+    assert instructions.read_bytes() == content
+    assert instructions.stat().st_ino == before.st_ino
+    assert instructions.stat().st_mtime_ns == before.st_mtime_ns
+
+
+@pytest.mark.parametrize(
+    ("before", "expected"),
+    [
+        (
+            b"a\r\nlone\rcr\n" + _LF_BLOCK.replace(b"Run", b"Skip") + b"\nz\n",
+            b"a\r\nlone\rcr\n" + _CRLF_BLOCK + b"\nz\n",
+        ),
+        (
+            b"a\nlone\rcr\r\n" + _OLD_CRLF_BLOCK + b"\r\nz\r\n",
+            b"a\nlone\rcr\r\n" + _LF_BLOCK + b"\r\nz\r\n",
+        ),
+    ],
+)
+def test_init_refresh_uses_the_first_line_ending_of_a_mixed_file(
+    monkeypatch, tmp_path, before, expected
+):
+    instructions = tmp_path / "AGENTS.md"
+    instructions.write_bytes(before)
+    monkeypatch.setattr(sys, "argv", _refresh_argv(instructions))
+
+    cli.main()
+
+    assert instructions.read_bytes() == expected
+
+
 def test_init_instruction_block_names_the_swap_target(monkeypatch, tmp_path):
     instructions = tmp_path / "AGENTS.md"
     monkeypatch.setattr(
@@ -5515,7 +5639,7 @@ def _capture_requests(monkeypatch, tmp_path):
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENAI_API_KEY", "fake-openai-key-for-test")
-    monkeypatch.setattr("llm_preflight.client.open_public_url", opener)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", opener)
     monkeypatch.setattr("llm_preflight.catalog.open_public_url", opener)
     monkeypatch.setattr("llm_preflight.client.require_http_url", lambda *a, **k: None)
     return sent
@@ -5807,7 +5931,7 @@ def test_replay_trust_result_routes_reads_a_symlinked_source_config(
         raise OSError("blocked by test")
 
     _capture_requests(monkeypatch, tmp_path)
-    monkeypatch.setattr("llm_preflight.client.open_public_url", opener)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", opener)
     route = "https://gw.internal.example/team/v1"
     model = {
         "provider": "openai_compatible",
@@ -6837,7 +6961,7 @@ def _passing_stream(monkeypatch, tmp_path):
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MISTRAL_API_KEY", "fake-mistral-key-for-test")
-    monkeypatch.setattr("llm_preflight.client.open_public_url", opener)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", opener)
     monkeypatch.setattr("llm_preflight.client.require_http_url", lambda *a, **k: None)
     return bodies
 
@@ -7453,7 +7577,7 @@ def test_dry_run_and_doctor_refuse_an_unknown_provider(
     config.write_text(json.dumps({"prompt": "hi", "models": [model]}))
     sent = []
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url", lambda *a, **k: sent.append(1)
+        "llm_preflight.transport.open_public_url", lambda *a, **k: sent.append(1)
     )
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: sent.append(1))
     commands = [
@@ -7583,7 +7707,7 @@ def test_run_with_oversized_token_count_exits_3(tmp_path, monkeypatch, capsys):
     _capture_requests(monkeypatch, tmp_path)
     monkeypatch.setenv(_OWN_KEY_MODEL["api_key_env"], "test")
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda request, timeout: io.BytesIO(b"".join(stream) + b"data: [DONE]\n"),
     )
     config = tmp_path / "benchmark.json"
@@ -8011,14 +8135,14 @@ def test_replay_sends_the_same_request_and_contract(
 
 def test_replay_keeps_a_header_named_with_an_underscore(tmp_path, monkeypatch, capsys):
     _passing_stream(monkeypatch, tmp_path)
-    fake = sys.modules["llm_preflight.client"].open_public_url
+    fake = sys.modules["llm_preflight.transport"].open_public_url
     headers = []
 
     def opener(request, timeout):
         headers.append(dict(request.header_items()))
         return fake(request, timeout)
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", opener)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", opener)
     model = {**_REPLAY_BASE["models"][0], "headers": {"_tag": "a", "X-Tag": "b"}}
     saved = _saved_replay(monkeypatch, tmp_path, capsys, {"models": [model]})
     sent = list(headers)
@@ -8167,3 +8291,99 @@ def test_an_empty_name_is_named_before_a_conflict(monkeypatch, capsys, flags, me
 
     assert code == 2
     assert message in captured.err
+
+
+@pytest.mark.parametrize(
+    "settings,flags,setting",
+    [
+        ({"repetitions": 0, "warmups": 1}, [], "repetitions"),
+        ({"repetitions": 0, "warmups": 0}, [], "repetitions"),
+        (
+            {"repetitions": 0, "prompts": [{"name": "one", "prompt": "hi"}]},
+            ["--prompt", "one"],
+            "repetitions",
+        ),
+        (
+            {"suite_repetitions": 0},
+            ["--tests", "quick-migration-check"],
+            "suite_repetitions",
+        ),
+        (
+            {"suite_repetitions": 0},
+            ["--tests", "quick-migration-check,load"],
+            "suite_repetitions",
+        ),
+    ],
+)
+def test_dry_run_refuses_a_config_with_no_measured_request(
+    monkeypatch, tmp_path, capsys, settings, flags, setting
+):
+    config = _write_mock_config(tmp_path, **settings)
+
+    code, captured = _run_main(
+        monkeypatch, capsys, str(config), *flags, "--dry-run", "--json"
+    )
+
+    assert code == 2
+    assert f"'{setting}' is 0" in captured.err
+    assert "would get no measured request" in captured.err
+    assert captured.out == ""
+
+
+def test_dry_run_with_no_measured_request_writes_no_receipt(
+    monkeypatch, tmp_path, capsys
+):
+    config = _write_mock_config(tmp_path, repetitions=0)
+    receipt = tmp_path / "receipt.json"
+
+    code, captured = _run_main(
+        monkeypatch,
+        capsys,
+        str(config),
+        "--dry-run",
+        "--approval-receipt",
+        str(receipt),
+        "--approval-note",
+        "reviewed",
+        "--approval-expires",
+        "2099-01-01T00:00:00Z",
+    )
+
+    assert code == 2
+    assert "'repetitions' is 0" in captured.err
+    assert not receipt.exists()
+
+
+def test_dry_run_refuses_zero_measured_requests_before_discovery(
+    monkeypatch, tmp_path, capsys
+):
+    config = _write_mock_config(tmp_path, repetitions=0)
+    discovered = []
+    monkeypatch.setattr(
+        "llm_preflight.catalog.resolve_models",
+        lambda *a, **k: discovered.append(1) or [],
+    )
+
+    code, _ = _run_main(monkeypatch, capsys, str(config), "--dry-run")
+
+    assert code == 2
+    assert discovered == []
+
+
+@pytest.mark.parametrize(
+    "settings,flags,requests",
+    [
+        ({"suite_repetitions": 0}, ["--tests", "load"], 17),
+        ({"repetitions": 0}, ["--tests", "load"], 17),
+        ({"suite_repetitions": 0}, [], 6),
+        ({"repetitions": 0}, ["--smoke"], 1),
+    ],
+)
+def test_dry_run_plans_a_zero_count_no_selected_test_uses(
+    monkeypatch, tmp_path, capsys, settings, flags, requests
+):
+    config = _write_mock_config(tmp_path, **settings)
+
+    output = _run_cli(monkeypatch, capsys, str(config), *flags, "--dry-run", "--json")
+
+    assert json.loads(output)["requests"] == requests

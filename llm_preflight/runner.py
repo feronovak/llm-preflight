@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from . import clock, reporting
 from . import decision as decisions
+from . import plan as planning
 from .catalog import (
     resolve_models,
 )
@@ -68,6 +69,11 @@ from .profiles import (
 )
 from .providers import require_supported_providers
 from .redaction import mask_base_urls, redact_secrets
+from .workload import (
+    profile_request_breakdown,
+    profile_requests,
+    require_measured_requests,
+)
 
 if TYPE_CHECKING:
     from .shapes import ModelSummary, PricingEvidence, Result, RunFacts, Totals
@@ -554,22 +560,6 @@ def _profile_progress_callback(
     return report_case
 
 
-def profile_requests(
-    profile: dict[str, Any], repetitions: int
-) -> list[tuple[int | None, list[dict[str, Any]]]]:
-    """The cases one test sends, in order, as `(load level, cases)` groups.
-
-    A test without load levels is one group whose level is None.
-    """
-    cases = profile["cases"]
-    if "concurrency_levels" not in profile:
-        return [(None, [case for case in cases for _ in range(repetitions)])]
-    return [
-        (level, [cases[index % len(cases)] for index in range(max(repetitions, level))])
-        for level in profile["concurrency_levels"]
-    ]
-
-
 def _run_profiles(
     run: _ModelRun,
     setup: _Setup,
@@ -632,28 +622,6 @@ def _sample_cost(sample: dict[str, Any], model: dict[str, Any]) -> float | None:
     return estimate_sample_cost(sample, model)
 
 
-def profile_request_breakdown(
-    profiles: list[dict[str, Any]], repetitions: int
-) -> list[dict[str, Any]]:
-    breakdown = []
-    for profile in profiles:
-        groups = profile_requests(profile, repetitions)
-        if "concurrency_levels" in profile:
-            details = "load levels: " + ", ".join(
-                f"c{level}={len(cases)}" for level, cases in groups
-            )
-        else:
-            details = f"{len(profile['cases'])} cases x {repetitions} repetitions"
-        breakdown.append(
-            {
-                "name": profile["name"],
-                "requests_per_model": sum(len(cases) for _, cases in groups),
-                "details": details,
-            }
-        )
-    return breakdown
-
-
 def require_passing_contract(config: dict[str, Any]) -> None:
     """Refuse a config whose validations or their fixtures do not hold up."""
     validate_config_validations(config)
@@ -661,29 +629,6 @@ def require_passing_contract(config: dict[str, Any]) -> None:
         raise ValueError(
             "validation fixtures failed; run --contract-check to inspect the contract"
         )
-
-
-def require_measured_requests(
-    config: dict[str, Any], profiles: list[dict[str, Any]]
-) -> None:
-    """Refuse a run in which a prompt or test would get no measured request."""
-    if run_repetitions(config, profiles):
-        return
-    if not profiles:
-        setting, unmeasured = "repetitions", "the prompt"
-    else:
-        setting = "suite_repetitions"
-        unmeasured = ", ".join(
-            profile["name"]
-            for profile in profiles
-            if not any(cases for _, cases in profile_requests(profile, 0))
-        )
-        if not unmeasured:
-            return
-    raise ValueError(
-        f"'{setting}' is 0, so {unmeasured} would get no measured request; "
-        "set it to 1 or more"
-    )
 
 
 def require_text_models(models: list[dict[str, Any]]) -> None:
@@ -746,8 +691,6 @@ def _price_models(
     config: dict[str, Any], control: RunControl
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Resolve and price the run's models; refuse the ones it may not send to."""
-    from . import plan as planning
-
     if control.resolved:
         resolved, discovery_notes = control.resolved
     else:
@@ -962,6 +905,11 @@ def _settings(setup: _Setup) -> dict[str, Any]:
     }
     if is_preset_limit(setup.request_options, setup.config.get("presets")):
         settings["preset_output_limit"] = True
+    elif "max_output_tokens" in setup.request_options and any(
+        "max_tokens" in (prompt.get("request") or {})
+        for prompt in setup.config.get("prompts", [])
+    ):
+        settings["prompt_limit_precedence"] = True
     return settings
 
 
@@ -1198,8 +1146,6 @@ def paid_run(
     after a signal and `SaveFailed` when the result cannot be written; both
     carry the redacted result.
     """
-    from . import plan as planning
-
     require_supported_providers(config)
     require_measured_requests(config, selected_profiles(config, profile_selector))
     today = today or clock.today_utc()

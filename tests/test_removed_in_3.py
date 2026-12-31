@@ -237,3 +237,19 @@ def test_lowered_starter_limit_is_the_largest_that_fits():
 
     with pytest.raises(ValueError, match="exceeds max_estimated_cost_usd"):
         plan.check_budget(starter)
+
+
+def test_migration_guide_maps_options_of_retired_commands():
+    guide = (ROOT / "docs/reference/cli.md").read_text(encoding="utf-8")
+    removed = guide.split("## Removed in 3.0.0")[1]
+    options = {
+        "canary": "--approval --period-ceiling-usd --period-max-requests --note --expires-at --ledger --start-ledger --fingerprint-out",
+        "catalog": "--providers --snapshot --write-config --all-unapproved --select-candidates --test --against --ledger --approved",
+        "models": "--from --approved --note",
+    }
+    for command, flags in options.items():
+        row = next(
+            line for line in removed.splitlines() if line.startswith(f"| `{command}` ")
+        )
+        for flag in flags.split():
+            assert f"`{flag}`" in row

@@ -58,6 +58,10 @@ llm-preflight verify results/run.preflight.json
 llm-preflight gate benchmark.json --repository acme/app --records records
 ```
 
+`gate` masks key-like text in both terminal and JSON output, including paths,
+prompt names and suggested commands. It compares records using the original
+values. Replace any `[REDACTED]` placeholders before running a suggested command.
+
 `attest` reads a saved result and its configuration and writes
 `results/run.preflight.json`. It refuses a result without schema-version-1
 provenance and never turns an inconclusive run into a pass. The run writes

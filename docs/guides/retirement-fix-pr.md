@@ -22,6 +22,14 @@ ignored or inside a nested repository) or that is marked `skip-worktree` or
 a change. The Action passes the flag when the installed package has it,
 so a job whose earlier step changed a tracked file still works.
 
+During preparation the command stages the source changes, candidate and pull
+request body before replacing any file. Keep their paths distinct. The command
+needs writable files and directories and a filesystem that supports hard links
+for backups. A read-only target stops preparation with exit 2. If a replacement
+fails, the command tries to restore earlier files and remove newly created ones.
+A crash, power loss or a second filesystem error can interrupt recovery. Check
+`git diff` and `git status` before retrying.
+
 ## When the replacement refuses a setting
 
 The replacement keeps your request settings, and it can refuse one of them.
@@ -102,7 +110,10 @@ submodule's repository, since the Action cannot stage it); the body lists those 
 does not copy (`config_row_has_overrides`) in a JSON file other than `--config`
 is left alone too (in any file that holds JSON, whatever its name), because the replacement would keep the old model's prices;
 change that row by hand. The skip itself never makes the verdict `inconclusive`. The source scan gives no verdict for a Bedrock model ID, so it is neither
-edited nor listed. An ID written as several joined strings, or only with a
+edited nor listed. When a Python, JavaScript or TypeScript expression joins an
+ID to other text with `+`, such as `"o3" + suffix`, review the complete ID by
+hand. The command skips the joined literal even beside a plain ID on the same
+line. An ID written as several joined strings, or only with a
 suffix such as `gpt-4o@001`, is reported but not edited
 (`reason: token_not_found`). With a date suffix, such as `gpt-4o@20250414`, and
 a retired or retiring ID before `@`, the reason is `alias_unmapped`, since

@@ -32,7 +32,7 @@ def _public_host_and_key(monkeypatch):
         lambda *args, **kwargs: [(2, 1, 6, "", ("8.8.8.8", 443))],
     )
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda request, timeout: urllib.request.urlopen(request, timeout),
     )
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "bedrock-test-key")

@@ -699,7 +699,7 @@ def test_no_request_before_config_is_checked(
         raise AssertionError("no request may be sent")
 
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", record)
-    monkeypatch.setattr(client, "open_public_url", record)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", record)
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     config = {
         "prompt": "hi",
@@ -842,7 +842,7 @@ def test_a_preset_does_not_decide_whether_the_run_limit_applies(
 ) -> None:
     extra = {"presets": presets, "request": {"max_output_tokens": limit}}
 
-    assert _prompt_limit(tmp_path, extra) == limit
+    assert _prompt_limit(tmp_path, extra) == 900
 
 
 def test_explicit_max_tokens_of_a_prompt_beats_its_own_preset() -> None:
@@ -1947,3 +1947,70 @@ def test_refused_prompt_names_keep_their_text(
     with pytest.raises(ValueError) as caught:
         load_prepared_config(_write(tmp_path, config), environment)
     assert str(caught.value) == message
+
+
+@pytest.mark.parametrize(
+    ("extra", "key"),
+    [
+        (
+            '"max_estimated_cost_usd":0,"max_estimated_cost_usd":100',
+            "max_estimated_cost_usd",
+        ),
+        ('"request":{"max_tokens":5,"max_tokens":900}', "max_tokens"),
+    ],
+)
+def test_duplicate_json_settings_are_refused_before_planning(
+    tmp_path, capsys, extra, key
+):
+    path = _write(tmp_path, _base())
+    path.write_text("{" + extra + "," + path.read_text()[1:])
+    code, error = _exit_and_error([str(path), "--dry-run"], capsys)
+    assert code == 2
+    assert "duplicate" in error and key in error
+    _assert_gate_refuses(path, capsys, "duplicate")
+    with pytest.raises(ValueError, match="duplicate"):
+        migrate.load_json_object(path)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_temperature_is_refused(tmp_path, value):
+    path = _write(tmp_path, {**_base(), "request": {"temperature": value}})
+    with pytest.raises(ValueError, match=r"request\.temperature"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("flags", [("--tests", "p"), ("--prompt", "p"), ()])
+@pytest.mark.parametrize("parent", [{}, {"max_output_tokens": 1024}])
+def test_custom_prompt_limit_replaces_run_and_default(
+    tmp_path, monkeypatch, flags, parent
+):
+    config = _base()
+    del config["prompt"]
+    if parent:
+        config["request"] = parent
+    if not flags:
+        config["profiles"] = ["p"]
+    config["prompts"] = [{"name": "p", "prompt": "ok", "request": {"max_tokens": 8}}]
+    sent = _record_limits(monkeypatch)
+    mock_run(str(_write(tmp_path, config)), *flags, "--no-save")
+    assert sent == [8]
+
+
+def test_replay_preserves_prompt_limit_across_both_formats(tmp_path, monkeypatch):
+    config = {**_two_prompts("json"), "request": {"max_output_tokens": 400}}
+    saved = _saved_run(tmp_path, config)
+    sent = _record_limits(monkeypatch)
+    path = tmp_path / "saved.json"
+    for old in (False, True):
+        if old:
+            saved["settings"].pop("prompt_limit_precedence", None)
+        path.write_text(json.dumps(saved))
+        mock_run(
+            "--replay",
+            str(path),
+            "--tests",
+            "own,filled",
+            "--no-save",
+            "--trust-result-routes",
+        )
+    assert sent == [900, 400, 400, 400]

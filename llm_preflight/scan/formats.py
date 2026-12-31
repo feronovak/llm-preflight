@@ -30,7 +30,7 @@ from .positions import (
     quoted_hit,
     split_lines,
 )
-from .python import SDK_SHAPES, SourceFile, python_hits, python_names
+from .python import SDK_SHAPES, SourceFile, joined_literals, python_hits, python_names
 from .yaml import known_words, yaml_hits, yaml_keys
 
 # A file holding none of these words has no model position, so it is not parsed.
@@ -514,6 +514,27 @@ _CLOSING_AFTER = re.compile(r"\s*\)")
 _CALLED_BEFORE = re.compile(r"[\w)\]]\s*$")
 # A word operator there is no function name, unless a `.` makes it a method.
 _OPERATOR_BEFORE = re.compile(r"[^.\s]\s*\b(?:and|or|not|if|elif|else|in|is)\s*$")
+
+
+def joined_spans(
+    source: SourceFile, suffix: str, spans: list[tuple[int, int]]
+) -> set[tuple[int, int]]:
+    """Keep the audit finding but never rewrite one part of a joined ID."""
+    suffix = suffix.casefold()
+    if not spans or "+" not in source.text:
+        return set()
+    if suffix == ".py" and source.tree is not None:
+        return _within(spans, joined_literals(source.text, source.tree))
+    if suffix != ".py" and suffix not in _JS_SUFFIXES:
+        return set()
+    script = _Script(source.text.replace("\r", "\n"))
+    joined = []
+    for index, token in enumerate(script.tokens):
+        if token.lastgroup == "string":
+            start, end = script.operand(index)
+            if script.at(start - 1) == "+" or script.at(end) == "+":
+                joined.append(token.span())
+    return _within(spans, joined)
 
 
 def naming_spans(

@@ -94,7 +94,7 @@ def _retirement_checks(
     """The retirement checks; adds the output fields to each report entry."""
     checks = []
     # One verdict per model, in order.
-    for model, entry in zip(models, retirement["models"]):
+    for model, entry in zip(models, retirement["models"], strict=False):
         entry.update(
             output_fields(
                 entry["provider"],

@@ -144,6 +144,22 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Breaking: MCP `run_preflight` previously ran mock models even when the plan reported a budget violation. It now returns a tool error before any mock request, including when a cost cap cannot be enforced. Check `dry_run_plan` for the violation.
+- Breaking: a change to a `token_type` string in `request.provider_options` outside headers used to keep the request fingerprint and could still verify an approval receipt. It now changes the fingerprint and receipt verification reports a mismatch (exit 1). Record affected receipts and preflight records again. Authorization and API key rotations still leave fingerprints unchanged.
+- Breaking: `draft-contract` and MCP `draft_contract` used to skip TypedDict keys such as `_id`, require `Annotated[NotRequired[...]]` keys and omit annotated Enum members. New drafts check underscore keys, honor `Required` and `NotRequired` inside `Annotated`, and include annotated string and integer Enum values, including negative integers. If a member has a computed value, the draft reports the gap under `not_inferred` instead of checking a partial list. Existing configs stay unchanged. Regenerate and review affected [drafts](docs/guides/draft-contract.md#what-it-maps).
+- Breaking: a repeated JSON key previously selected the last value, including for spending limits. A config with duplicate keys now exits 2 before requests. The gate returns `config_error` (exit 3). Replay refuses duplicates in the saved result or the current source config it reads. Keep just one value per key.
+- Breaking: a non-finite `request.temperature` could reach a provider. The config now exits 2 before a request. Supply a finite number.
+- Breaking: a custom prompt's `max_tokens` now overrides a run-level `max_output_tokens` and the default 256 in plans and runs. Previously either could win over the prompt. Recheck costs and record a new approval receipt if the plan changes. [Replay](docs/reference/results.md) preserves the limits recorded by older runs.
+- Breaking: `retirement-pr` previously left earlier edits behind when a later file was read-only. Preparation now stages the edits, candidate and PR body together and attempts rollback on a failed replacement. It refuses overlapping destinations and needs writable directories and hard links. See [retirement fixes](docs/guides/retirement-fix-pr.md).
+- Breaking: `retirement-pr` could rewrite the literal part of `"o3" + suffix`. It now skips that occurrence as `token_not_found` while still replacing standalone IDs.
+- Breaking: the Anthropic call-site check previously accepted a thinking budget without a type. A definite omission now gives `still_breaks`, so `--audit-source --ci --fail-on-call-sites` can exit 1 where it exited 0.
+
+- Breaking: a request that enables `enable_code_interpreter` in provider options, including on Qwen, could pass with a token-only estimate. Its cost is now unknown because the provider can charge for execution. A cost cap refuses the request before generation (exit 2). Without a cap an otherwise passing run is inconclusive (exit 3).
+- Breaking: an OpenRouter listing with a nonzero or unreadable `web_search` or `internal_reasoning` fee could previously look free or too cheap. The catalog now leaves its price unknown, including for hourly and prompt-size overrides. Without another price, `--pricing-check` exits 1 where it could exit 0. Refresh previously saved catalog prices with `pricing-refresh --write`. See [pricing confidence](docs/guides/pricing-and-safety.md#pricing-confidence).
+- Breaking: `gate` and `gate --json` now mask key-like text in paths, selections and suggested commands that they previously printed verbatim. Record matching and exit codes stay the same.
+- Breaking: the source audit now reads a plain value or a `[...]` list under a YAML model key on the line after a `-`, an anchor or a tag that is alone on its line. Before, a made-up name, `o1` or `o3` there, alone or in such a list, was neither reported nor counted, so a retired `o1` or `o3` passed `--audit-source --ci`. Now it is reported and `--ci` exits 1, and `retirement-pr` can edit it. A template or alias there is now counted as built at runtime, and a value of several words as skipped. See [retirements](docs/guides/retirements.md).
+- Breaking: `--dry-run` and MCP `dry_run_plan` now refuse a config in which the prompt or a selected test would get no measured request (`repetitions: 0`, or `suite_repetitions: 0` for a test other than `load`), as a live run does. `--dry-run` exits 2 with the run's error and prints no plan, `--approval-receipt` writes no file, `--verify-approval-receipt` exits 2, and `dry_run_plan` returns a tool error. The Action's dry-run step does not change, because it runs with `--smoke`. Before, the dry run exited 0 (or the `--ci` or receipt exit code) with a plan that counted the warmups. Plans and receipts for configs a run accepts do not change. See [configuration schema](docs/reference/configuration-schema.md).
+- `init --agent-instructions`, with or without `--refresh`, no longer turns a file with CRLF line endings into LF. Text outside the managed block is kept byte for byte, and a new or rewritten block takes the file's first line ending. A file that an earlier version turned into LF stays LF. See [coding agents](docs/automation/coding-agents.md).
 - `draft-contract` and the MCP `draft_contract` tool read large projects, real packages and long chains of `import *` files faster. Drafts do not change.
 - Printed output no longer takes part of an `x-api-key` header name for its value and then prints the real value. `x-api-key_suffix: abc` now prints as `x-api-key_suffix: [REDACTED]` (before, `x-api-key[REDACTED] abc`), likewise `x-api-key-v2:`, `x-api-key_` and `x-api-key =`. `x-api-key=abc` keeps its `=`, and a name such as `x-api-key_` with no value after it is printed whole. `Bearer` and the token after it are now masked together, so `x-api-key: Bearer abc` no longer prints `abc`. Where a second header name stands in the value's place, as in `x-api-keys proxy-x-api-key: abc`, it is masked with its value. Where a name and a value cannot be told apart, as in `x-api-keyabc def`, both are masked, also where the name tail holds `sk-`, `AIza`, `xai-`, `LLM_<n>_` or 16 or more letters and digits in a row, the separator spans a line break or one `=` and a space follow the tail.
 - Breaking: a run in which the prompt or a selected test would get no measured request (`repetitions: 0`, or `suite_repetitions: 0` for a test other than `load`) is now refused before any request, warmups included: it exits 2, MCP `run_preflight` returns a tool error, and no result is saved. Before, it sent its warmups and the other tests' requests, some of them paid, and then exited 1 (`api_failure`). `load` alone still runs with `suite_repetitions: 0`. See [configuration schema](docs/reference/configuration-schema.md).
@@ -343,7 +359,7 @@ All notable changes to this project are documented here.
 - Call-site check: reads only Anthropic Messages calls in Python; no batches, raw-response calls or methods passed by reference (since 2.34.0).
 - Call-site check: with thinking on, a refused `temperature`, `top_p` or `top_k` is at most `may_break` (since 2.34.0).
 - Call-site check: effort is read only with `disabled` or `between_tools` thinking; elsewhere it is not checked (since 2.34.0).
-- In a request option, a string under a credential-like key is masked even if it is no credential, so changing it keeps the same fingerprint.
+- In a request option, a string under a credential-like key other than the application field `token_type` is masked even if it is no credential, so changing it keeps the same fingerprint.
 - The source scan gives no verdict behind `azure/`, `openrouter/` etc. and misses YAML list IDs that are dated or follow some quoted, paired or deep items, so `--ci` can exit 0 (since 2.32.5).
 - A broken or hostile file can make the source scan take many seconds (since 2.32.6).
 - The source scan reads some templated YAML layouts, such as a placeholder inside a list (`k: [{{ x }}]`), slower than 2.34.1.
@@ -351,21 +367,11 @@ All notable changes to this project are documented here.
 - A models data row for an alias the bundle does not map replaces its result with no `Overlay:` line (since 2.33.0).
 - The Action's `preflight` mode with a models data file is not verified on a real runner.
 - `draft-contract` drafts a class the file declares itself when a function imports another of that name and parses with it.
-- A prompt's own `max_tokens` loses to a run-level `max_output_tokens`, and in `--tests` or `profiles` runs with no `request` or `presets` to the default 256.
-- `retirement-pr` stops at a read-only file with exit 2, after changing earlier files and writing no body.
-- Call-site check: `thinking` with `budget_tokens` and no `type` is taken to need no change, so `--fail-on-call-sites` passes.
-- `draft-contract` silently drops annotated Enum members and TypedDict keys like `_id`, and requires `Annotated[NotRequired[...]]` keys.
-- `temperature: NaN` is sent, and an image set only in an environment is refused for lack of a config file.
+- An image set only in an environment is refused for lack of a config file.
 - The Markdown report prints `n/as` for a missing p95 latency.
-- `pricing-refresh --write` overwrites your own OpenRouter price when it has no `pricing_metadata`.
-- Listed web search and reasoning prices of an OpenRouter model are not read, so its catalog price can be too low (also in 2.34.1).
-- On `qwen`, `enable_code_interpreter` leaves the maximum cost known, although a provider-run tool can add to it (also in 2.34.1).
 - `draft-contract` can fail a valid reply: `maxItems` on a set, only the values of an Enum with `_missing_`, only the alias under `allow_population_by_field_name` (also in 2.34.1).
-- A key written twice in a config is not refused, and the last value wins. An environment that is not selected is only partly checked (also in 2.34.1).
-- `gate --json` does not mask a key-like config path or prompt name (also in 2.34.1).
+- An environment that is not selected is only partly checked (also in 2.34.1).
 - `attest` does not suggest `--config` when the config path in the result is masked (also in 2.34.1).
-- When code joins a retired ID to more text, as in `"<id>" + suffix`, `retirement-pr` replaces the ID, although its guide says joined strings are not edited (also in 2.34.1).
-- `init --agent-instructions` writes a file with CRLF line endings back with LF (also in 2.34.1).
 
 ## 2.34.1 - 2026-12-24
 

@@ -4,45 +4,15 @@ import resource
 import subprocess
 import sys
 import tracemalloc
-from datetime import date
 
 import pytest
+from position_helpers import TODAY, _apply, _found, _ids, _models, _read
 
 from llm_preflight import change_plan, cli, mcp, retirement_pr
 from llm_preflight.retirements import retirement_verdict
 from llm_preflight.scan import yaml as yaml_reader
 from llm_preflight.scan.audit import audit_source, audit_source_text
 from llm_preflight.scan.formats import naming_spans, scan_positions
-
-TODAY = date(2026, 12, 23)
-
-
-def _found(tmp_path, name, text):
-    (tmp_path / name).write_text(text, encoding="utf-8")
-    return audit_source(tmp_path, today=TODAY)
-
-
-def _models(report):
-    return [(item["line"], item["model"]) for item in report["references"]]
-
-
-def _read(tmp_path, name, text):
-    """What the reader takes from the file, before the audit withholds names.
-
-    The audit must report the same lines.
-    """
-    report = _found(tmp_path, name, text)
-    read = dict.fromkeys(
-        (position.line, position.value)
-        for position in scan_positions(text, f".{name.rpartition('.')[2]}")
-        if position.kind == "reference"
-    )
-    assert [item["line"] for item in report["references"]] == [n for n, _ in read]
-    return list(read)
-
-
-def _ids(tmp_path, name, text):
-    return [value for _, value in _read(tmp_path, name, text)]
 
 
 def test_unquoted_yaml_model_keys_are_found_in_any_case(tmp_path):
@@ -292,28 +262,7 @@ def test_unknown_counts_agree_in_coverage_and_references(tmp_path):
     }
 
 
-@pytest.fixture
-def table(monkeypatch):
-    rows = {
-        ("openai", "gpt-gone"): {
-            "status": "deprecated",
-            "retirement_date": "2026-10-01",
-            "replacement": "gpt-new",
-            "as_of": "2026-12-20",
-            "source_url": "https://example.test/d",
-        }
-    }
-    monkeypatch.setattr("llm_preflight.retirements.PUBLIC_RETIREMENTS", rows)
-
-
-def _apply(tmp_path, name, data):
-    (tmp_path / name).write_bytes(data)
-    swaps, _ = retirement_pr.collect_swaps(tmp_path.resolve(), TODAY, set())
-    done, failed = retirement_pr.apply_swaps(tmp_path.resolve(), swaps)
-    return done, failed, (tmp_path / name).read_bytes()
-
-
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_fix_pr_edits_unquoted_default_model_only_at_its_span(tmp_path):
     done, failed, after = _apply(
         tmp_path,
@@ -325,7 +274,7 @@ def test_fix_pr_edits_unquoted_default_model_only_at_its_span(tmp_path):
     assert after == b"default_model: gpt-new  # was gpt-gone\r\nnote: gpt-gone-x\r\n"
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_fix_pr_leaves_split_string_and_longer_id_alone(tmp_path):
     source = b'a(model="gpt-" "gone")\nb = "gpt-gone-mini"\n'
 
@@ -336,7 +285,7 @@ def test_fix_pr_leaves_split_string_and_longer_id_alone(tmp_path):
     assert after == source
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 @pytest.mark.parametrize(
     ("name", "text"),
     [
@@ -355,7 +304,7 @@ def test_family_id_inside_a_runtime_built_model_keeps_its_verdict(tmp_path, name
     assert report["coverage"]["runtime_built"] == 1
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_yaml_id_with_a_version_suffix_keeps_the_stem_and_is_not_edited(tmp_path):
     source = b"model: gpt-gone@001\n"
 
@@ -458,7 +407,7 @@ def test_a_long_run_of_spaces_in_a_mapping_takes_linear_time(
         "azure/openai/gpt-gone",
     ],
 )
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_an_unknown_route_prefix_gets_no_verdict_and_is_not_edited(tmp_path, model):
     source = f"default_model: {model}\n".encode()
 
@@ -1783,7 +1732,7 @@ def test_a_quote_that_never_closes_does_not_hide_a_script_model(tmp_path, line):
     assert _ids(tmp_path, "c.js", line + "\n") == ["codestral-2405"]
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_fix_pr_edits_a_block_string_value_only_at_its_span(tmp_path):
     done, failed, after = _apply(
         tmp_path, "c.yaml", b"model: >-\r\n  gpt-gone\r\nnote: gpt-gone-x\r\n"
@@ -1867,7 +1816,7 @@ def test_a_retired_id_in_a_decorated_block_fails_ci(tmp_path, monkeypatch, text)
     assert exit_info.value.code == 1
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_fix_pr_edits_a_decorated_block_only_at_its_span(tmp_path):
     done, failed, after = _apply(
         tmp_path, "c.yaml", b"model:\r\n  &m >-\r\n    gpt-gone\r\nnote: gpt-gone-x\r\n"
@@ -2025,7 +1974,7 @@ def test_a_lone_dash_at_the_key_column_keeps_its_list(tmp_path):
     assert _read(tmp_path, "c.yaml", text) == [(3, "gpt-4"), (4, "zeta-9901")]
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_fix_pr_edits_a_block_below_a_lone_dash_only_at_its_span(tmp_path):
     done, failed, after = _apply(
         tmp_path,
@@ -2896,7 +2845,7 @@ def test_an_env_list_is_read_item_by_item(tmp_path, line):
     ] == ["gpt-4", "codestral-2405"]
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_fix_pr_swaps_one_item_of_an_env_list(tmp_path):
     done, failed, after = _apply(
         tmp_path, ".env.example", b'MODELS="gpt-gone-x, gpt-gone"\n'
@@ -3782,7 +3731,7 @@ def test_the_rest_of_a_list_item_is_no_item(tmp_path):
     ["note: gpt-gone\n  is great\n", "model: gpt-gone\n  is great\n"],
     ids=["other-key", "model-key"],
 )
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_retirement_pr_leaves_a_value_that_goes_on(tmp_path, text):
     done, _, data = _apply(tmp_path, "c.yaml", text.encode())
 
@@ -4078,7 +4027,7 @@ def test_a_retired_id_below_a_lone_anchor_or_tag_fails_ci(tmp_path, monkeypatch,
     assert exit_info.value.code == 1
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_fix_pr_edits_a_block_below_a_lone_anchor_only_at_its_span(tmp_path):
     before = b"model:\r\n  &m\r\n  >-\r\n    gpt-gone\r\nnote: gpt-gone-x\r\n"
 
@@ -4095,15 +4044,161 @@ def test_fix_pr_edits_a_block_below_a_lone_anchor_only_at_its_span(tmp_path):
         ("models:\n  - &m\n    >-\n      codestral-2405\n      and more words\n", 1),
         ("notes:\n  &m\n  >-\n    codestral-2405\n", 0),
         ("model:\n  &m\n>-\n  codestral-2405\n", 0),
-        ("model:\n  &m\n  zeta-9901\n", 0),
     ],
-    ids=["several-lines", "several-lines-item", "no-model", "mark-outside", "plain"],
+    ids=["several-lines", "several-lines-item", "no-model", "mark-outside"],
 )
 def test_a_lone_anchor_above_no_readable_block_reads_as_before(tmp_path, text, skipped):
     found = _found(tmp_path, "c.yaml", text)
 
     assert _models(found) == []
     assert found["coverage"]["skipped"] == skipped
+
+
+@pytest.mark.parametrize("name", ["zeta-9901", "o1", "o3"])
+@pytest.mark.parametrize("marker", ["-", "&m", "!!str", "- &m", "- !!str", "- -"])
+def test_a_plain_name_below_a_lone_marker_is_reported(tmp_path, marker, name):
+    text = f"models:\n  {marker}\n      {name}\n"
+
+    assert _read(tmp_path, "c.yaml", text) == [(3, name)]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("models:\n  -\n    &m\n    !!str\n    o3\n", [(5, "o3")]),
+        ("model:\n  &m\n  zeta-9901\n", [(3, "zeta-9901")]),
+        ("models:\n-\n  o3\n", [(3, "o3")]),
+        ("models:\n  -\n    # c\n\n    o3\n", [(5, "o3")]),
+        ("env:\n  - name: MODEL\n    value:\n      &m\n      o3\n", [(5, "o3")]),
+        ('models:\n  -\n    "o3"\n', [(3, "o3")]),
+        ("models:\n  -\n    [a-1, o3]\n", [(3, "a-1"), (3, "o3")]),
+        ("models:\r\n  -\r\n    o3\r\n", [(3, "o3")]),
+        ("models:\n  -\n    o1\n  -\n    o3\n", [(3, "o1"), (5, "o3")]),
+        ("models: [\n  &m\n  o3]\n", [(3, "o3")]),
+    ],
+    ids=[
+        "dash-anchor-tag",
+        "anchor-under-key",
+        "dash-at-key-column",
+        "comment-and-blank",
+        "value-of-a-pair",
+        "quoted",
+        "flow-list",
+        "crlf",
+        "two-in-one-list",
+        "in-a-flow",
+    ],
+)
+def test_other_layouts_below_a_lone_marker_are_read(tmp_path, text, expected):
+    assert _read(tmp_path, "c.yaml", text) == expected
+
+
+@pytest.mark.parametrize("marker", ["-", "&m", "!!str"])
+@pytest.mark.parametrize("value", ["*m", "{{ .Values.m }}", "several plain words"])
+def test_any_value_below_a_lone_marker_is_counted_as_without_it(
+    tmp_path, marker, value
+):
+    without = _found(tmp_path, "c.yaml", f"models:\n    {value}\n")["coverage"]
+
+    found = _found(tmp_path, "c.yaml", f"models:\n  {marker}\n    {value}\n")
+
+    assert found["coverage"] == without
+
+
+@pytest.mark.parametrize("marker", ["- &m", "- !!str"])
+def test_an_item_with_a_lone_anchor_or_tag_keeps_its_own_skip(tmp_path, marker):
+    found = _found(tmp_path, "c.yaml", f"models:\n  {marker}\n    o3\n")
+
+    assert _models(found) == [(3, "o3")]
+    assert found["coverage"]["skipped"] == 1
+
+
+@pytest.mark.parametrize("marker", ["-", "&m", "!!str"])
+def test_a_retired_o3_below_a_lone_marker_fails_ci(tmp_path, monkeypatch, marker):
+    (tmp_path / "c.yaml").write_text(f"models:\n  {marker}\n    o3\n", "utf-8")
+    monkeypatch.setattr(
+        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 1
+
+
+@pytest.mark.parametrize("marker", ["-", "&m", "!!str", "- &m"])
+def test_a_known_id_below_a_lone_marker_is_reported_once(tmp_path, marker):
+    found = _found(tmp_path, "c.yaml", f"models:\n  {marker}\n    gpt-4\n")
+
+    assert _models(found) == [(3, "gpt-4")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  -\n  zeta-9901\n",
+        "notes:\n  -\n    zeta-9901\n",
+        "models:\n  - name: a\n    notes:\n      -\n        zeta-9901\n",
+        "notes: |\n  models:\n    -\n      zeta-9901\n",
+        "models:\n  -\n{{ if x }}\n    zeta-9901\n",
+        "models:\n  -\n    {{ x }}\n    zeta-9901\n",
+    ],
+    ids=[
+        "at-marker-column",
+        "no-model",
+        "notes-in-item",
+        "text-of-a-block",
+        "template-line-left",
+        "template-line-deeper",
+    ],
+)
+def test_a_name_not_below_the_marker_stays_unread(tmp_path, text):
+    assert _read(tmp_path, "c.yaml", text) == []
+
+
+@pytest.mark.parametrize("marker", ["-", "&m"])
+def test_a_value_of_several_lines_below_a_lone_marker_is_skipped(tmp_path, marker):
+    text = f"models:\n  {marker}\n    zeta-9901\n    and more words\n"
+
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _models(found) == []
+    assert found["coverage"]["skipped"] == 1
+
+
+@pytest.mark.parametrize("mark", [">-", "&m >-", "!!str |"])
+def test_a_block_mark_below_a_lone_dash_is_read_once(tmp_path, mark):
+    text = f"models:\n  -\n    {mark}\n      zeta-9901\n"
+
+    found = _found(tmp_path, "c.yaml", text)
+
+    assert _read(tmp_path, "c.yaml", text) == [(4, "zeta-9901")]
+    assert found["coverage"]["skipped"] == 0
+
+
+@pytest.mark.usefixtures("retired_gpt_table")
+def test_fix_pr_edits_a_name_below_a_lone_marker_only_at_its_span(tmp_path):
+    before = b"models:\r\n  -\r\n    gpt-gone\r\nnote: gpt-gone-x\r\n"
+
+    done, failed, after = _apply(tmp_path, "c.yaml", before)
+
+    assert [len(done), failed] == [1, []]
+    assert after == before.replace(b"    gpt-gone\r\n", b"    gpt-new\r\n")
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda n: "models:\n" + "  -\n    zeta-9901\n" * n,
+        lambda n: "models:\n" + "  &m\n  zeta-9901\n" * n,
+        lambda n: "models:\n" + "  &m\n" * n + "  zeta-9901\n",
+    ],
+    ids=["dashes", "anchors", "many-anchors"],
+)
+def test_many_names_below_lone_markers_take_linear_time(
+    tmp_path, assert_linear_time, build
+):
+    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
 
 
 @pytest.mark.parametrize(
@@ -4453,7 +4548,7 @@ def test_a_block_away_from_the_nested_list_stays_unread(tmp_path, text):
     assert "codestral-2405" not in _ids(tmp_path, "c.yaml", text)
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_fix_pr_edits_a_later_nested_block_only_at_its_span(tmp_path):
     before = (
         b"models:\r\n  - - gpt-new\r\n    - >-\r\n      gpt-gone\r\n"
@@ -4543,7 +4638,7 @@ def test_a_low_comment_away_from_a_model_key_reads_nothing(tmp_path):
     assert _ids(tmp_path, "c.yaml", "notes: >-\n    claude-2.1\n  # c\n") == []
 
 
-@pytest.mark.usefixtures("table")
+@pytest.mark.usefixtures("retired_gpt_table")
 def test_fix_pr_edits_a_block_above_a_low_comment_only_at_its_span(tmp_path):
     before = b"model: >-\r\n    gpt-gone\r\n  # gpt-gone\r\nnote: gpt-gone-x\r\n"
 
@@ -4564,366 +4659,3 @@ def test_fix_pr_edits_a_block_above_a_low_comment_only_at_its_span(tmp_path):
 )
 def test_many_low_comments_take_linear_time(tmp_path, assert_linear_time, build):
     assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
-
-
-_LATER_ITEMS = "models:\n  - - gpt-4\n"
-_LATER_PLAIN = {
-    "made-up": (_LATER_ITEMS + "    - zeta-9901\n", "- zeta-9901"),
-    "o3": (_LATER_ITEMS + "    - o3\n", "- o3"),
-    "quoted": (_LATER_ITEMS + '    - "zeta-9901"\n', '- "zeta-9901"'),
-    "flow": (_LATER_ITEMS + "    - [a, o3]\n", "- [a, o3]"),
-    "anchor": (_LATER_ITEMS + "    - &m zeta-9901\n", "- &m zeta-9901"),
-    "three-levels": (
-        "models:\n  - - - gpt-4\n      - zeta-9901\n",
-        "- zeta-9901",
-    ),
-    "value-of-pair": (
-        "env:\n  - name: MODEL\n    value:\n      - - gpt-4\n        - zeta-9901\n",
-        "- zeta-9901",
-    ),
-    "outer-after": (_LATER_ITEMS + "    - b\n  - zeta-9901\n", "- b\n- zeta-9901"),
-}
-
-
-def _counts(report):
-    models = sorted(str(item["model"]) for item in report["references"])
-    return models, report["coverage"]["skipped"]
-
-
-@pytest.mark.parametrize("text, items", _LATER_PLAIN.values(), ids=list(_LATER_PLAIN))
-def test_a_plain_name_on_a_later_nested_item_is_counted(tmp_path, text, items):
-    flat = f"models:\n- gpt-4\n{items}\n"
-    expected = _counts(_found(tmp_path, "c.yaml", flat))
-
-    assert _counts(_found(tmp_path, "c.yaml", text)) == expected
-
-
-def test_a_later_nested_item_below_another_key_stays_unread(tmp_path):
-    text = _LATER_ITEMS + "    - notes:\n      - zeta-9901\n"
-    without = _LATER_ITEMS + "    - notes:\n"
-
-    assert _counts(_found(tmp_path, "c.yaml", text)) == _counts(
-        _found(tmp_path, "c.yaml", without)
-    )
-
-
-def _after(inner, later="  - o1\n", head="models:\n"):
-    return head + inner + later
-
-
-def _between(lines):
-    """The layout with lines that hold no key between `models:` and its list."""
-    return _after(lines + "  - model:\n      - zeta-1\n")
-
-
-# Each list item holds a model key without a value, then the outer list goes on.
-_AFTER_MODEL_ITEM = {
-    "issue-example": _after("  - model:\n     - claude-2.1\n"),
-    "inner-dashes-at-key": _after("  - model:\n    - claude-2.1\n"),
-    "no-value": _after("  - model:\n"),
-    "next-line-value": _after("  - model:\n      claude-2.1\n"),
-    "column-0": "models:\n- model:\n  - claude-2.1\n- o1\n",
-    "sibling-key": _after("  - model:\n      - claude-2.1\n    id: a\n"),
-    "two-model-keys": _after(
-        "  - model:\n      - claude-2.1\n    fallback_model:\n      - claude-2.1\n"
-    ),
-    "key-one-deeper": _after("  - cfg:\n    model:\n      - claude-2.1\n"),
-    "nested-dashes": _after("  - - model:\n        - claude-2.1\n"),
-    "three-lists": _after(
-        "  - models:\n    - models:\n      - model:\n          - claude-2.1\n"
-    ),
-    "lone-dash": _after("  -\n    model:\n      - claude-2.1\n"),
-    "comment-and-blank": _after("  - model:\n      - claude-2.1\n\n  # c\n"),
-    "crlf": _after("  - model:\n      - claude-2.1\n").replace("\n", "\r\n"),
-    "block-after": _after("  - model:\n      - claude-2.1\n", "  - >-\n    o1\n"),
-    "two-helm-ifs": _between("  {{- if .Values.a }}\n  {{- if .Values.b }}\n"),
-    "two-jinja-lines": _between("  {% if a %}\n  {% for m in b %}\n"),
-    "template-over-two-lines": _between("  {{- if\n     .Values.a }}\n"),
-    "jinja-comment-over-two-lines": _between("  {# see\n     below #}\n"),
-    "helm-comment-over-two-lines": _between("  {{- /* see\n     below */}}\n"),
-    "anchor-then-if": _between("  &a\n  {{- if .Values.a }}\n"),
-    "colon-in-template": _between('  {{- if .Values.a }}\n  {{- if eq .x "a: b" }}\n'),
-}
-
-
-@pytest.mark.parametrize(
-    "text", _AFTER_MODEL_ITEM.values(), ids=list(_AFTER_MODEL_ITEM)
-)
-def test_an_item_after_an_item_with_its_own_model_key_is_read(tmp_path, text):
-    (tmp_path / "c.yaml").write_bytes(text.encode())
-    found = audit_source(tmp_path, today=TODAY)
-
-    assert _models(found)[-1] == (len(text.splitlines()), "o1")
-    if "claude-2.1" in text:
-        assert "claude-2.1" in [model for _, model in _models(found)]
-
-
-_UNDER_ANOTHER_KEY = {
-    "other-outer-key": _after("  - model:\n     - a\n", head="things:\n"),
-    "notes-beside-model": _after("  - model:\n     - a\n    notes:\n", "      - o1\n"),
-    "notes-in-later-item": _after("  - model:\n     - a\n  - notes:\n", "    - o1\n"),
-    "mapping-around": _after("  notes:\n  - model:\n     - a\n"),
-    "mapping-then-notes": _after(
-        "  p:\n    - model:\n       - a\n    notes:\n", "      - o1\n"
-    ),
-    "mapping-at-dash-column": _after("  p:\n  - model:\n     - a\n  notes:\n"),
-    "model-keys-outer": _after(
-        "  p:\n    - model:\n       - a\n    notes:\n",
-        "      - o1\n",
-        head="model_keys:\n",
-    ),
-    "templated-mapping-around": _after(
-        "  {{- if .Values.a }}\n  {{ .name }}:\n  - model:\n     - a\n"
-    ),
-    "templated-key-first": _after(
-        "  {{ .name }}:\n    - model:\n       - a-1\n", "    - o1\n"
-    ),
-    "part-templated-key-first": _after(
-        "  p{{ .name }}:\n    - model:\n       - a-1\n", "    - o1\n"
-    ),
-    "shell-variable-key-first": _after(
-        "  ${NAME}:\n    - model:\n       - a-1\n", "    - o1\n"
-    ),
-    "explicit-key-first": _after(
-        "  ? notes\n  :\n    - model:\n       - a-1\n", "    - o1\n"
-    ),
-    "explicit-key-at-dash-column": _after("  ? notes\n  :\n  - model:\n     - a\n"),
-    "explicit-key-later": _after(
-        "  a: b\n  ? notes\n  :\n    - model:\n       - a\n", "    - o1\n"
-    ),
-    "explicit-key-after-if": _after(
-        "  {{- if a }}\n  ?\n    notes\n  :\n  - model:\n     - a\n"
-    ),
-    "new-key": _after("  - model:\n     - a\nnotes:\n"),
-    "new-document": _after("  - model:\n     - a\n---\n"),
-}
-
-
-@pytest.mark.parametrize(
-    "text", _UNDER_ANOTHER_KEY.values(), ids=list(_UNDER_ANOTHER_KEY)
-)
-def test_a_list_under_another_key_after_a_model_item_stays_unread(tmp_path, text):
-    assert "o1" not in _ids(tmp_path, "c.yaml", text)
-
-
-def test_a_retired_id_after_a_model_item_fails_ci(tmp_path, monkeypatch):
-    text = _after("  - model:\n     - zeta-1\n")
-    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
-    )
-
-    with pytest.raises(SystemExit) as exit_info:
-        cli.main()
-
-    assert exit_info.value.code == 1
-
-
-def test_fix_pr_edits_an_item_after_a_model_item_only_at_its_span(tmp_path):
-    before = b"models:\r\n  - model:\r\n     - a\r\n  - o1  # o1\r\n"
-
-    done, failed, after = _apply(tmp_path, "c.yaml", before)
-
-    assert [len(done), failed] == [1, []]
-    assert after == before.replace(b"- o1", b"- gpt-5.6-sol", 1)
-
-
-@pytest.mark.parametrize(
-    "build",
-    [
-        lambda n: "models:\n" + "  - model:\n     - a\n" * n + "  - o1\n",
-        lambda n: (
-            (
-                "models:\n"
-                + "".join(f"{' ' * i}- model:\n" for i in range(1, 60))
-                + f"{' ' * 61}- a\n  - o1\n"
-            )
-            * (n // 60)
-        ),
-    ],
-    ids=["many-items", "many-closed-at-once"],
-)
-def test_many_model_items_take_linear_time(tmp_path, assert_linear_time, build):
-    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 4_000)
-
-
-_TEMPLATE_LINE = {
-    "expression": "models:\n  - a-1\n{{- if x }}\n  - o1\n",
-    "statement": "models:\n  - a-1\n{% if x %}\n  - o1\n",
-    "comment": "models:\n  - a-1\n{# note #}\n  - o1\n",
-    "crlf": "models:\r\n  - a-1\r\n{{- if x }}\r\n  - o1\r\n",
-    "first-under-key": "models:\n{{- if x }}\n  - a-1\n  - o1\n",
-    "dashes-at-key-column": "models:\n- a-1\n{{- if x }}\n- o1\n",
-    "nested-key": "a:\n  models:\n    - a-1\n{{- if x }}\n    - o1\n",
-    "two-on-a-line": "models:\n  - a-1\n{{ end }} {{ if x }}\n  - o1\n",
-    "trailing-comment": "models:\n  - a-1\n{{ end }} # c\n  - o1\n",
-    "colon-inside": 'models:\n  - a-1\n{{ f "a: b" }}\n  - o1\n',
-    "over-lines": "models:\n  - a-1\n{{ if or .a\n   .b }}\n  - o1\n",
-}
-
-
-@pytest.mark.parametrize("text", _TEMPLATE_LINE.values(), ids=list(_TEMPLATE_LINE))
-def test_a_template_line_at_the_key_column_does_not_end_the_list(tmp_path, text):
-    assert "o1" in _ids(tmp_path, "c.yaml", text)
-
-
-@pytest.mark.parametrize(
-    ("text", "ids"),
-    [
-        ("- model:\n   - a-1\n  {{- if x }}\n   - b-2\n", ["a-1", "b-2"]),
-        (
-            "models:\n  - model:\n      - a-1\n{{- if x }}\n      - b-2\n  - o1\n",
-            ["a-1", "b-2", "o1"],
-        ),
-    ],
-    ids=["inner-key-column", "left-of-inner-key"],
-)
-def test_an_inner_model_list_goes_on_past_a_template_line(tmp_path, text, ids):
-    assert _ids(tmp_path, "c.yaml", text) == ids
-
-
-def _other_keys():
-    """A list under another key, in each layout, below a template line."""
-    keys = {
-        "plain": "notes:",
-        "templated": "{{ .name }}:",
-        "part-templated": "x-{{ .name }}:",
-        "quoted-templated": '"{{ .name }}":',
-        "templated-space-colon": "{{ n }} :",
-        "templated-hash": "{{ n }}#b:",
-        "explicit": "? notes\n  :",
-        "flow-sequence": "[a, b]:",
-        "flow-mapping": "{a: b}:",
-    }
-    for name, key in keys.items():
-        yield name, f"models:\n  - a-1\n{{{{- if x }}}}\n  {key}\n  - o1\n"
-        yield f"{name}-first", f"models:\n{{{{- if x }}}}\n  {key}\n  - o1\n"
-        yield (
-            f"{name}-at-dash-column",
-            f"models:\n  - a-1\n{{{{- else }}}}\n  {key}\n  - o1\n",
-        )
-    yield "key-over-lines", "models:\n  - a-1\n{{ .name\n}}:\n  - o1\n"
-    yield "key-over-lines-deeper", "models:\n  - a-1\n{{ .name\n   }}:\n  - o1\n"
-    yield "mapping-before", "models:\n  a: b\n{{- if x }}\n  - o1\n"
-    yield (
-        "mapping-after-inner-list",
-        "models:\n  - model:\n     - a-1\n{{- else }}\n  notes:\n  - o1\n",
-    )
-    yield "new-document", "models:\n  - a-1\n{{- if x }}\n---\n- o1\n"
-
-
-_OTHER_AFTER_TEMPLATE = dict(_other_keys())
-
-
-@pytest.mark.parametrize(
-    "text", _OTHER_AFTER_TEMPLATE.values(), ids=list(_OTHER_AFTER_TEMPLATE)
-)
-def test_a_list_under_another_key_after_a_template_line_stays_unread(tmp_path, text):
-    assert "o1" not in _ids(tmp_path, "c.yaml", text)
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "models:\n  - a-1\n{{/*\n  - o1\n*/}}\n",
-        "models:\n  - a-1\n{#\n  - o1\n#}\n",
-    ],
-    ids=["expression", "comment"],
-)
-def test_an_item_in_a_template_comment_at_the_key_column_stays_unread(tmp_path, text):
-    assert "o1" not in _ids(tmp_path, "c.yaml", text)
-
-
-def test_a_retired_id_after_a_template_line_fails_ci(tmp_path, monkeypatch):
-    text = "models:\n  - claude-opus-4-8\n{{- if x }}\n  - o1\n"
-    (tmp_path / "c.yaml").write_text(text, encoding="utf-8")
-    monkeypatch.setattr(
-        sys, "argv", ["llm-preflight", "--audit-source", str(tmp_path), "--ci"]
-    )
-
-    with pytest.raises(SystemExit) as exit_info:
-        cli.main()
-
-    assert exit_info.value.code == 1
-
-
-@pytest.mark.usefixtures("table")
-def test_fix_pr_edits_an_item_after_a_template_line_only_at_its_span(tmp_path):
-    before = b"models:\r\n  - a\r\n{{- if x }}\r\n  - gpt-gone  # gpt-gone\r\n"
-
-    done, failed, after = _apply(tmp_path, "c.yaml", before)
-
-    assert [len(done), failed] == [1, []]
-    assert after == before.replace(b"- gpt-gone", b"- gpt-new", 1)
-
-
-@pytest.mark.parametrize(
-    "build",
-    [
-        lambda n: "models:\n" + "  - a-1\n{{ x }}\n" * n,
-        lambda n: "models:\n" + "{{ a\n" + "}}{{ b\n" * n + "}}\n",
-        lambda n: "models:\n" + "{{ a\n" + "}}{{ b\n" * n + "}}:\n",
-        lambda n: "models:\n" + "{{ x }}" * n + "\n",
-    ],
-    ids=["item-and-template", "chain", "chain-to-a-key", "many-on-one-line"],
-)
-def test_many_template_lines_in_a_list_take_linear_time(
-    tmp_path, assert_linear_time, build
-):
-    assert_linear_time(lambda text: _found(tmp_path, "c.yaml", text), build, 8_000)
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "args:\n{{- /*\n  models:\n*/}}\n  - o1\n",
-        "args:\n{{- /*\n  models:\n   */}}\n{{- if x }}\n  - o1\n",
-        "args:\n{#\nmodels:\nx\n#}\n- o1\n",
-    ],
-    ids=["closed-at-key-column", "closed-deeper", "letters-inside"],
-)
-def test_a_model_key_inside_a_template_ends_with_it(tmp_path, text):
-    assert "o1" not in _ids(tmp_path, "c.yaml", text)
-
-
-def test_a_list_goes_on_past_a_model_key_inside_a_template(tmp_path):
-    text = "models:\n  - a-1\n{{/*\n  - model:\n     - b-2\n*/}}\n  - o1\n"
-
-    assert "o1" in _ids(tmp_path, "c.yaml", text)
-
-
-@pytest.mark.parametrize("opener", ["{{/*", "  {{/*"], ids=["at-key", "deeper"])
-def test_a_line_of_template_letters_inside_a_comment_ends_no_list(tmp_path, opener):
-    text = f"models:\n  - a-1\n{opener}\nx\n*/}}}}\n  - o1\n"
-
-    assert "o1" in _ids(tmp_path, "c.yaml", text)
-
-
-_COMMENTED_KEY = {
-    "key-column": ("models:\n  - a-1\n{{- /*\nmodels:\n  - old-model\n*/}}\n  - o1\n"),
-    "dash-column": (
-        "models:\n  - a-1\n{{- /*\n  models:\n  - old-model\n*/}}\n  - o1\n"
-    ),
-    "hash-closer": "models:\n  - a-1\n{#\nmodels:\n#}\n  - o1\n",
-    "deeper-closer": "models:\n  - a-1\n{{/*\nmodels:\n    */}}\n  - o1\n",
-    "before-the-first-item": "models:\n{{/*\nmodels:\n*/}}\n  - o1\n",
-    "two-keys": "models:\n  - a-1\n{{/*\nmodels:\nmodel:\n*/}}\n  - o1\n",
-}
-
-
-@pytest.mark.parametrize("text", _COMMENTED_KEY.values(), ids=list(_COMMENTED_KEY))
-def test_a_model_key_inside_a_template_discards_no_open_list(tmp_path, text):
-    assert "o1" in _ids(tmp_path, "c.yaml", text)
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "args:\n{#\n  models:\n#}\n  - o1\n",
-        "tags:\n  {{/*\nmodels:\n  */}}\n- o1\n",
-        "args:\n{{/*\n  models:\n    */}}\n  - o1\n",
-    ],
-    ids=["hash-closer", "deeper-closer", "closer-below-the-key"],
-)
-def test_a_model_key_inside_a_template_ends_where_the_template_does(tmp_path, text):
-    assert "o1" not in _ids(tmp_path, "c.yaml", text)

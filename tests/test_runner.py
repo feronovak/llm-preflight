@@ -22,7 +22,6 @@ from llm_preflight.client import (
 from llm_preflight.config import (
     custom_prompt_profile,
     load_config,
-    load_prepared_config,
     run_counts,
     select_custom_prompt,
     select_test_profiles,
@@ -32,7 +31,6 @@ from llm_preflight.contracts import check_contract, provenance
 from llm_preflight.decision import build_decision, result_failed
 from llm_preflight.metrics import summarize as summarize_samples
 from llm_preflight.plan import check_budget, estimate_budget
-from llm_preflight.profiles import select_profiles
 from llm_preflight.reporting import (
     _failed_tests,
     console_report,
@@ -42,8 +40,6 @@ from llm_preflight.reporting import (
 from llm_preflight.runner import (
     _profile_progress_callback,
     benchmark_run_lock,
-    paid_run,
-    profile_requests,
     run_benchmark,
     save_result,
 )
@@ -4187,7 +4183,7 @@ def _run_over_stubbed_transport(
         sent.append(json.loads(request.data))
         return io.BytesIO(body)
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", transport)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", transport)
     monkeypatch.setattr(
         "llm_preflight.security.socket.getaddrinfo",
         lambda *args: [(2, 1, 6, "", ("8.8.8.8", 443))],
@@ -4267,7 +4263,7 @@ _CLIENT_REPLIES = [
 
 def _client_sample(monkeypatch, model, reply, provider_options):
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda request, timeout: io.BytesIO(reply),
     )
     monkeypatch.setattr(
@@ -4336,6 +4332,10 @@ _HOSTED_CASES = [
     ({}, {"web_search_options": {}}),
     ({}, {"search_parameters": {}}),
     ({}, {"enable_search": True}),
+    (
+        {"provider": "qwen", "model": "qwen4-max"},
+        {"qwen": {"enable_code_interpreter": True}},
+    ),
     ({}, {"mcp_servers": [{"url": "https://mcp.example.test"}]}),
     ({}, {"data_sources": [{"type": "azure_search"}]}),
     ({}, {"tools": [{"type": "web_search"}]}),
@@ -4635,7 +4635,7 @@ def test_fallback_models_are_refused_before_a_request(
     monkeypatch, tmp_path, capsys, model, provider_options
 ):
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda *args: pytest.fail("no request may be sent"),
     )
     config = {
@@ -4850,19 +4850,6 @@ def test_run_benchmark_refuses_unpriced_before_non_text():
         )
 
 
-def test_profile_requests_groups_the_cases_by_load_level():
-    first, second = {"id": "a"}, {"id": "b"}
-
-    assert profile_requests({"cases": [first, second]}, 2) == [
-        (None, [first, first, second, second])
-    ]
-    # A load level sends at least `repetitions` requests, cycling the cases.
-    assert profile_requests(
-        {"cases": [first, second], "concurrency_levels": [1, 3]}, 2
-    ) == [(1, [first, second]), (3, [first, second, first])]
-    assert profile_requests({"cases": [first], "concurrency_levels": []}, 2) == []
-
-
 def test_cost_reason_names_the_missing_cache_write_count(monkeypatch):
     result, _ = _run_over_stubbed_transport(
         monkeypatch,
@@ -4878,304 +4865,3 @@ def test_cost_reason_names_the_missing_cache_write_count(monkeypatch):
     assert coverage["unreported_cache_write_requests"] == 1
     assert "the reply gave no cache-write count" in text
     assert "input and cache-write rates both at the write rate" in text
-
-
-def test_a_load_profile_reports_each_concurrency_level():
-    config = {
-        "profiles": "concurrency-health-check",
-        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
-        "suite_repetitions": 1,
-        "warmups": 0,
-    }
-
-    (profile,) = run_benchmark(config)["models"][0]["profiles"]
-
-    levels = [entry["concurrency"] for entry in profile["by_concurrency"]]
-    assert levels == select_profiles(config["profiles"])[0]["concurrency_levels"]
-    assert (
-        sum(entry["summary"]["requests"] for entry in profile["by_concurrency"])
-        == (profile["summary"]["requests"])
-    )
-
-
-def test_select_test_profiles_rejects_a_custom_prompt_named_like_a_profile_alias():
-    with pytest.raises(ValueError, match="collide with built-in profiles: load"):
-        select_test_profiles({"prompts": [{"name": "load", "prompt": "a"}]}, "all")
-
-
-def _png_header(width):
-    size = width.to_bytes(4, "big") + (1).to_bytes(4, "big")
-    return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + size + bytes(9)
-
-
-def _write_environment_images(folder, image, scope="request", top=None):
-    """A config whose images are set only under the `ci` environment."""
-    folder.mkdir(exist_ok=True)
-    (folder / "receipt.png").write_bytes(_png_header(1))
-    request = {"input_images": [image]}
-    overlay = {"request": request}
-    if scope == "prompts":
-        overlay = {
-            "prompts": [{"name": "read", "prompt": "Read this.", "request": request}]
-        }
-    path = folder / "benchmark.json"
-    config = {
-        "prompt": "Read this.",
-        "models": [{"provider": "mock", "model": "local", "response": "ok"}],
-        "environments": {"ci": overlay},
-        **(top or {}),
-    }
-    path.write_text(json.dumps(config))
-    return path
-
-
-def _dry_run_ci(monkeypatch, capsys, path, environment="ci"):
-    flags = ["--env", environment] if environment else []
-    argv = ["llm-preflight", str(path), "--dry-run", *flags]
-    monkeypatch.setattr(sys, "argv", argv)
-    try:
-        cli.main()
-    except SystemExit as exc:
-        code = exc.code
-    else:
-        code = 0
-    return code, capsys.readouterr().err
-
-
-@pytest.mark.parametrize("scope", ["request", "prompts"])
-def test_env_dry_run_accepts_images_set_only_under_the_environment(
-    monkeypatch, capsys, tmp_path, scope
-):
-    image = {"path": "receipt.png", "mime_type": "image/png"}
-    path = _write_environment_images(tmp_path / "project", image, scope)
-    monkeypatch.chdir(tmp_path)
-
-    code, err = _dry_run_ci(monkeypatch, capsys, path)
-
-    assert code == 0, err
-
-
-@pytest.mark.parametrize(
-    ("image", "reason"),
-    [
-        (
-            {"path": "absent.png", "mime_type": "image/png"},
-            "does not exist or is not a file",
-        ),
-        ({"path": "receipt.png", "mime_type": "image/jpeg"}, "must match the file"),
-    ],
-)
-def test_env_dry_run_names_a_bad_image_under_the_environment(
-    monkeypatch, capsys, tmp_path, image, reason
-):
-    path = _write_environment_images(tmp_path, image)
-
-    code, err = _dry_run_ci(monkeypatch, capsys, path)
-
-    assert code == 2
-    assert "request.input_images[0]" in err
-    assert reason in err
-
-
-def test_bad_image_under_an_unselected_environment_is_not_read(
-    monkeypatch, capsys, tmp_path
-):
-    image = {"path": "absent.png", "mime_type": "image/png"}
-    path = _write_environment_images(tmp_path, image)
-
-    code, err = _dry_run_ci(monkeypatch, capsys, path, environment=None)
-
-    assert code == 0, err
-
-
-@pytest.mark.parametrize("where", ["top", "environment"])
-def test_config_dir_note_does_not_move_the_image_folder(tmp_path, where):
-    image = {"path": "receipt.png", "mime_type": "image/png"}
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    (elsewhere / "receipt.png").write_bytes(_png_header(9))
-    path = _write_environment_images(tmp_path / "project", image)
-    config = json.loads(path.read_text())
-    note = config if where == "top" else config["environments"]["ci"]
-    note["_config_dir"] = str(elsewhere)
-    path.write_text(json.dumps(config))
-
-    prepared = load_prepared_config(path, "ci")
-
-    assert prepared["request"]["input_images"][0]["width"] == 1
-
-
-_MOCK_RUN = {
-    "prompt": "Reply with ok.",
-    "models": [{"provider": "mock", "model": "local", "response": "ok"}],
-    "warmups": 0,
-    "repetitions": 1,
-}
-
-
-def test_saved_result_keeps_sent_underscore_keys():
-    request = {
-        "system_prompt": [{"type": "text", "text": "Be brief.", "_id": "a"}],
-        "provider_options": {"mock": {"response_format": {"_id": "b"}}},
-    }
-
-    result = run_benchmark({**_MOCK_RUN, "request": request})
-
-    for saved in (result["source_config"]["request"], result["settings"]["request"]):
-        assert saved["system_prompt"] == request["system_prompt"]
-        assert saved["provider_options"] == request["provider_options"]
-
-
-def test_saved_result_leaves_out_notes_and_runtime_values():
-    noted = {
-        "_note": "x",
-        "retry": {"_note": "x", "max_attempts": 1},
-        "provider_options": {"_note": "x", "mock": {}},
-    }
-    public = {"retry": {"max_attempts": 1}, "provider_options": {"mock": {}}}
-    config = {
-        **_MOCK_RUN,
-        "_config_dir": "/workspace",
-        "request": noted,
-        "models": [{**_MOCK_RUN["models"][0], "_note": "x"}],
-        "environments": {"tools": {"_note": "x", "request": noted}, "_note": "x"},
-    }
-
-    result = run_benchmark(config)
-
-    assert result["settings"]["request"] == public
-    assert result["source_config"] == {
-        **_MOCK_RUN,
-        "request": public,
-        "environments": {"tools": {"request": public}},
-    }
-
-
-@pytest.mark.parametrize("name", ["_authorization", "_apikey", "__Authorization"])
-@pytest.mark.parametrize(
-    "place",
-    [
-        lambda sent: {"provider_options": {"mock": {"extra": sent}}},
-        lambda sent: {"provider_options": {"extra": sent}},
-        lambda sent: {"system_prompt": [{"type": "text", "text": "x", **sent}]},
-    ],
-    ids=["provider section", "without sections", "system prompt block"],
-)
-def test_saved_result_masks_a_credential_name_behind_underscores(name, place):
-    request = place({name: "plainvalue123"})
-
-    result = run_benchmark({**_MOCK_RUN, "request": request})
-
-    assert "plainvalue123" not in json.dumps(result)
-    assert result["settings"]["request"] == place({name: "[REDACTED]"})
-
-
-@pytest.mark.parametrize("name", ["_authorization", "_apikey"])
-def test_saved_result_masks_an_underscore_credential_in_a_tool_schema(name):
-    value = {"type": "string", "enum": ["plainvalue123"]}
-    parameters = {"type": "object", "properties": {name: value}}
-    tool = {"name": "t", "description": "d", "parameters": parameters}
-
-    result = run_benchmark({**_MOCK_RUN, "tools": [tool]})
-
-    assert "plainvalue123" not in json.dumps(result)
-    saved = result["source_config"]["tools"][0]["parameters"]["properties"]
-    assert saved == {name: "[REDACTED]"}
-
-
-@pytest.mark.parametrize(
-    ("settings", "message"),
-    [
-        ({"repetitions": 0, "warmups": 1}, "'repetitions' is 0"),
-        ({"repetitions": 0, "warmups": 0}, "'repetitions' is 0"),
-        (
-            {"profiles": "quick-migration-check", "suite_repetitions": 0},
-            "'suite_repetitions' is 0, so quick-migration-check would",
-        ),
-        (
-            {
-                "prompts": [{"name": "mine", "prompt": "hi"}],
-                "profiles": "mine",
-                "suite_repetitions": 0,
-            },
-            "'suite_repetitions' is 0, so mine would",
-        ),
-        (
-            {"profiles": "quick-migration-check,load", "suite_repetitions": 0},
-            "'suite_repetitions' is 0, so quick-migration-check would",
-        ),
-    ],
-)
-def test_run_benchmark_refuses_a_run_with_no_measured_request(
-    monkeypatch, settings, message
-):
-    built = []
-    monkeypatch.setattr(
-        "llm_preflight.runner.create_client",
-        lambda *args, **kwargs: built.append(args),
-    )
-    config = {
-        "prompt": "hi",
-        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
-        **settings,
-    }
-
-    with pytest.raises(ValueError, match=message):
-        run_benchmark(config)
-
-    assert built == []
-
-
-def test_paid_run_refuses_zero_measured_requests_before_discovery(
-    tmp_path, monkeypatch
-):
-    discovered = []
-    monkeypatch.setattr(
-        "llm_preflight.runner.resolve_models",
-        lambda *args, **kwargs: discovered.append(args),
-    )
-    config = {
-        "prompt": "hi",
-        "models": [],
-        "discovery": [{"provider": "openai", "limit": 1}],
-        "repetitions": 0,
-    }
-
-    with pytest.raises(ValueError, match="'repetitions' is 0"):
-        paid_run(config, tmp_path)
-
-    assert discovered == []
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_load_alone_still_runs_with_zero_suite_repetitions():
-    config = {
-        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
-        "profiles": "load",
-        "suite_repetitions": 0,
-    }
-
-    test = run_benchmark(config)["models"][0]["profiles"][0]
-
-    assert [level["summary"]["requests"] for level in test["by_concurrency"]] == [
-        1,
-        5,
-        10,
-    ]
-
-
-@pytest.mark.parametrize(
-    "settings",
-    [
-        {"profiles": "quick-migration-check", "repetitions": 0},
-        {"suite_repetitions": 0, "repetitions": 1},
-    ],
-)
-def test_an_unused_zero_count_does_not_refuse_a_run(settings):
-    config = {
-        "prompt": "hi",
-        "models": [{"provider": "mock", "model": "m", "response": "ok"}],
-        **settings,
-    }
-
-    assert run_benchmark(config)["models"][0]["samples"]

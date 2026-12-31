@@ -19,7 +19,6 @@ from .client import (
     needs_mistral_top_p,
     reply_limit,
     requested_inference_geo,
-    retry_config,
     sent_provider_options,
     unpriced_cache_write_settings,
     unseen_cost_settings,
@@ -30,6 +29,7 @@ from .config import (
     profile_selector_text,
     run_counts,
     select_test_profiles,
+    selected_profiles,
 )
 from .contracts import (
     DEFAULT_REQUEST,
@@ -61,7 +61,12 @@ from .pricing import (
 from .providers import bedrock_region, require_supported_providers
 from .redaction import mask_base_url, without_credentials, without_private_fields
 from .retirements import output_fields, retirement_report, unique_next_commands
-from .runner import profile_request_breakdown, profile_requests
+from .transport import retry_config
+from .workload import (
+    profile_request_breakdown,
+    profile_requests,
+    require_measured_requests,
+)
 
 if TYPE_CHECKING:
     from .shapes import Plan
@@ -167,6 +172,7 @@ def dry_run_plan(
     original model rows when `config["models"]` already holds resolved rows.
     """
     require_supported_providers(config)
+    require_measured_requests(config, selected_profiles(config, profile_selector))
     today = today or clock.today_utc()
     budget_config = config_with_profiles(config, profile_selector)
     budget = estimate_budget(budget_config, today=today)
@@ -261,7 +267,9 @@ def output_retirements(plan: Plan, today: date) -> list[dict[str, Any]]:
                 bedrock_region(model.get("base_url")),
             ),
         }
-        for model, entry in zip(plan["models"], plan["retirements"]["models"])
+        for model, entry in zip(
+            plan["models"], plan["retirements"]["models"], strict=False
+        )
     ]
 
 
@@ -711,7 +719,7 @@ def estimate_budget(
         costs.append(_total(expected) if len(expected) == len(work) else None)
         highest = [
             cost * retry_config(options)["max_attempts"]
-            for (_, cost), (_, options) in zip(request_costs, work)
+            for (_, cost), (_, options) in zip(request_costs, work, strict=True)
             if cost is not None
         ]
         maximum_costs.append(_total(highest) if len(highest) == len(work) else None)

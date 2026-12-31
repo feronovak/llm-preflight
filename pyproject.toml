@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llm-preflight"
-version = "2.34.1"
+version = "3.0.0"
 description = "The pre-merge check for LLM model, prompt, schema, and provider changes"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -67,31 +67,27 @@ max-complexity = 15
 "tests/**" = ["PLR0913", "PLR0917", "PLR2004"]
 # Debt, one line per file. It only shrinks: tests/test_lint_baseline.py.
 "llm_preflight/attestation.py" = ["PLR0913", "PLR0917", "PLR2004"]
-"llm_preflight/call_sites.py" = ["B905", "PLR0911", "PLR0913", "PLR0917"]
+"llm_preflight/call_sites.py" = ["PLR0911", "PLR0913", "PLR0917"]
 "llm_preflight/catalog.py" = ["PERF203", "PERF401", "PLR0912"]
 "llm_preflight/cli.py" = ["PLR0915", "PLR2004"]
-"llm_preflight/client.py" = ["PLR0911", "PLR0912", "PLR2004"]
+"llm_preflight/client.py" = ["PLR0912", "PLR2004"]
 "llm_preflight/commands/common.py" = ["PERF401", "PLR2004"]
 "llm_preflight/compare.py" = ["PLR0911"]
 "llm_preflight/contract_draft.py" = ["PERF401", "PLR0911", "PLR0913", "PLR0917", "PLR2004"]
 "llm_preflight/contracts.py" = ["PLR2004"]
-"llm_preflight/doctor.py" = ["B905"]
 "llm_preflight/draft_classes.py" = ["PERF401", "PLR0911", "PLR0913", "PLR0917", "PLR2004"]
 "llm_preflight/env.py" = ["PLR2004"]
 "llm_preflight/images.py" = ["PLR2004"]
 "llm_preflight/mcp.py" = ["PERF203", "PLR0913"]
 "llm_preflight/migrate.py" = ["PLR0911", "PLR0913"]
-"llm_preflight/plan.py" = ["B905"]
-"llm_preflight/private_files.py" = ["SIM105"]
-"llm_preflight/profiles.py" = ["B905"]
 "llm_preflight/providers.py" = ["PLR2004"]
-"llm_preflight/reporting.py" = ["PERF401", "PLR2004", "SIM300"]
+"llm_preflight/reporting.py" = ["PERF401", "PLR2004"]
 "llm_preflight/retirement_pr.py" = ["PLR0911", "PLR0913", "PLR0917"]
 "llm_preflight/runner.py" = ["PLR0913"]
-"llm_preflight/scan/calls.py" = ["B905", "PLR0911", "PLR0912", "RUF021"]
+"llm_preflight/scan/calls.py" = ["PLR0911", "PLR0912"]
 "llm_preflight/scan/formats.py" = ["PLR0911", "PLR2004"]
 "llm_preflight/scan/positions.py" = ["PLR0911"]
-"llm_preflight/scan/python.py" = ["B905", "PERF401"]
+"llm_preflight/scan/python.py" = ["PERF401"]
 "llm_preflight/scan/yaml.py" = ["PLR0912"]
 "llm_preflight/security.py" = ["B904", "PLR0913", "PLR0917"]
 

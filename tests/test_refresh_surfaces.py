@@ -46,7 +46,7 @@ def test_cli_mcp_native_plan_price_and_retirement_evidence_agree(
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda *args, **kwargs: pytest.fail("no-spend plan contacted a provider"),
     )
     monkeypatch.setattr(
@@ -112,7 +112,7 @@ def test_mcp_and_cli_refuse_native_request_settings_before_work(
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(config))
     monkeypatch.setattr(
-        "llm_preflight.client.open_public_url",
+        "llm_preflight.transport.open_public_url",
         lambda *args, **kwargs: pytest.fail("invalid plan contacted a provider"),
     )
     monkeypatch.setattr(

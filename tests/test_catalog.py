@@ -1017,7 +1017,7 @@ def test_discovery_without_base_url_is_refused_before_any_request(
 ):
     sent: list = []
     monkeypatch.setattr("llm_preflight.catalog.open_public_url", sent.append)
-    monkeypatch.setattr("llm_preflight.client.open_public_url", sent.append)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", sent.append)
     config = tmp_path / "config.json"
     source = {"provider": "openai_compatible", "limit": 1}
     config.write_text(json.dumps({"prompt": "Hi", "discovery": [source]}))
@@ -1305,12 +1305,15 @@ def test_openrouter_negative_price_is_unknown(price, monkeypatch):
 
 @pytest.mark.parametrize(
     "fee,priced",
-    [("0.1", False), ("-1", False), ("0", True), (0, True), (None, True)],
+    [("0.1", False), ("-1", False), ("", False), ("0", True), (0, True), (None, True)],
 )
-def test_openrouter_request_fee_leaves_the_price_unknown(fee, priced, monkeypatch):
+@pytest.mark.parametrize("charge", ["request", "web_search", "internal_reasoning"])
+def test_openrouter_request_fee_leaves_the_price_unknown(
+    fee, priced, charge, monkeypatch
+):
     pricing = {"prompt": "0", "completion": "0"}
     if fee is not None:
-        pricing["request"] = fee
+        pricing[charge] = fee
     monkeypatch.setattr(
         "llm_preflight.catalog._get_json",
         lambda *args, **kwargs: {"data": [{"id": "vendor/song", "pricing": pricing}]},
@@ -1325,10 +1328,11 @@ def test_openrouter_request_fee_leaves_the_price_unknown(fee, priced, monkeypatc
 
 
 @pytest.mark.parametrize("fee,code,unknown", [("0.1", 1, 1), ("0", 0, 0)])
+@pytest.mark.parametrize("charge", ["request", "web_search", "internal_reasoning"])
 def test_pricing_check_fails_for_a_model_with_a_request_fee(
-    fee, code, unknown, tmp_path, monkeypatch, capsys
+    fee, code, unknown, tmp_path, charge, monkeypatch, capsys
 ):
-    pricing = {"prompt": "0.000001", "completion": "0.000002", "request": fee}
+    pricing = {"prompt": "0.000001", "completion": "0.000002", charge: fee}
     monkeypatch.setattr(
         "llm_preflight.catalog._get_json",
         lambda *args, **kwargs: {"data": [{"id": "vendor/song", "pricing": pricing}]},
@@ -1619,12 +1623,13 @@ def test_openrouter_overlap_with_an_equal_gap_is_unknown(overrides, monkeypatch)
     assert "pricing_tiers" not in model
 
 
-def test_openrouter_request_fee_in_one_hour_is_unknown(monkeypatch):
-    free = {**_BASE_PRICES, "request": "0"}
+@pytest.mark.parametrize("charge", ["request", "web_search", "internal_reasoning"])
+def test_openrouter_request_fee_in_one_hour_is_unknown(charge, monkeypatch):
+    free = {**_BASE_PRICES, charge: "0"}
     listing = _hourly(
         free,
         _window(0, 1200, free),
-        _window(1200, 0, {**free, "request": "0.01"}),
+        _window(1200, 0, {**free, charge: "0.01"}),
     )
 
     model = _openrouter_priced(monkeypatch, listing)
@@ -1801,3 +1806,15 @@ def test_openrouter_unreadable_write_rate_gives_no_price(price, at_size, monkeyp
     assert "input_cost_per_million" not in model
     assert "output_cost_per_million" not in model
     assert "pricing_tiers" not in model
+
+
+@pytest.mark.parametrize("charge", ["web_search", "internal_reasoning"])
+def test_openrouter_extra_fee_by_prompt_size(monkeypatch, charge):
+    pricing = {
+        **_BASE_PRICES,
+        charge: "0",
+        "overrides": [{"min_prompt_tokens": 500, charge: "0.001"}],
+    }
+    model = _openrouter_priced(monkeypatch, pricing)
+    assert "input_cost_per_million" not in model
+    assert "output_cost_per_million" not in model

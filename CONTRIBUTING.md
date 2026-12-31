@@ -52,7 +52,9 @@ make check-dist
   artifacts; `metrics.py` summarizes samples.
 - `reporting.py` owns result text: run reports, audit, dry-run, `verify` and
   `gate` output and saved-result renderers.
-- `client.py` owns provider adapters, request translation, retries, and timing.
+- `client.py` owns provider adapters, request translation and reply timing.
+- `transport.py` owns HTTP attempts, retries and error masking.
+- `workload.py` groups and counts requests for planning and execution.
 - `catalog.py` owns model discovery and resolution.
 - `plan.py` owns the no-spend run plan, cost estimates and budget limits.
 - `compare.py` compares a result with a baseline and rebuilds the config a
@@ -82,6 +84,13 @@ only shrinks:
   fix, lower the number and remove the entry. Do not raise a number.
 
 A permanent exception is an inline `noqa` with its reason in a comment.
+
+## Reporting a bug
+
+Choose **Bug report** in the [issue chooser](https://github.com/feronovak/llm-preflight/issues/new/choose).
+Include the version, a minimal mock example, expected behavior and redacted
+output. Report suspected vulnerabilities or leaked credentials through the
+[security policy](SECURITY.md).
 
 ## Pull requests
 

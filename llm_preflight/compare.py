@@ -11,7 +11,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from .config import LIMIT_KEYS, validate_config_shape
+from .config import LIMIT_KEYS, decode_config, validate_config_shape
 from .decision import legacy_cost_evidence, paired_by_route, result_model_name
 from .model_data import OVERLAY_SOURCE, is_finite_number
 from .pricing import PRICE_FIELDS
@@ -301,8 +301,8 @@ def _base_urls(value: Any) -> Iterator[str]:
 def load_source_config(path: Any) -> dict[str, Any] | None:
     """The raw config a result recorded, or None when it cannot be read."""
     try:
-        loaded = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
+        loaded = decode_config(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, TypeError):
         return None
     return loaded if isinstance(loaded, dict) else None
 
@@ -760,6 +760,16 @@ def _replay_settings(config: dict[str, Any], settings: dict[str, Any]) -> None:
                 for key, value in request.items()
                 if key != "max_output_tokens"
             }
+        elif "max_output_tokens" in request and not settings.get(
+            "prompt_limit_precedence"
+        ):
+            # Earlier runs kept the parent limit ahead of a prompt's legacy spelling.
+            for prompt in config.get("prompts", []):
+                options = prompt.get("request") or {}
+                if "max_tokens" in options:
+                    options.setdefault(
+                        "max_output_tokens", request["max_output_tokens"]
+                    )
         config["request"] = request
 
 
@@ -849,7 +859,7 @@ def load_saved_result(path: Path, label: str, *, replay: bool = False) -> Result
     shown = f"{label} {os.fsencode(path).decode('utf-8', 'backslashreplace')}"
     try:
         text = path.read_text(encoding="utf-8")
-        result = json.loads(text)
+        result = decode_config(text) if replay else json.loads(text)
     except OSError as exc:
         raise ValueError(
             f"{shown}: cannot read the file ({exc.strerror or exc})"

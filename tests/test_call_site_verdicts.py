@@ -1044,3 +1044,18 @@ def test_a_missing_budget_links_the_page_that_requires_it(tmp_path):
 
     (finding,) = site["findings"]
     assert finding["source_url"] == BUNDLE[HAIKU]["thinking_type"]["source_url"]
+
+
+@pytest.mark.parametrize("model", [NEW, HAIKU])
+def test_thinking_budget_without_type_breaks(tmp_path, model):
+    source = _source("thinking={'budget_tokens': 5000}", model)
+    site = _site(tmp_path / "sample", source)
+    assert ("thinking.type", "breaks") in _findings(site)
+    assert "requires thinking.type" in site["findings"][0]["message"]
+    assert _gate(tmp_path, source) == 1
+
+
+def test_a_spread_may_supply_the_thinking_type(tmp_path):
+    site = _site(tmp_path, _source("thinking={'budget_tokens': 2000, **options}"))
+    assert site["result"] == "needs_review"
+    assert "thinking" in site["not_checked"]

@@ -120,8 +120,10 @@ A prompt run through `profiles` or `--tests` is also bound by its own `request`,
 `presets` and `system_prompt`, as
 [`test_breakdown[].request_sha256`](../reference/results.md#dry-run-plan-fields):
 a change to one of them voids the approval. The exceptions are a `_` note and a
-changed string under a credential-like key, which still verifies;
-[the field's description](../reference/results.md#dry-run-plan-fields) says which
+changed string under a credential-like key, which still verifies. Changing
+`token_type` in `provider_options` outside headers voids the approval for
+both shared and prompt-specific requests.
+[The field's description](../reference/results.md#dry-run-plan-fields) says which
 `_` keys are notes. Under `--prompt` they are part of the plan's `request`.
 
 The same plan has the same hash on every supported Python version.

@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible problem with the CLI, MCP server or GitHub Action.
+title: "bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use a synthetic example. Do not include API keys, headers, account identifiers, private prompts, responses or unreviewed logs.
+        For vulnerabilities or leaked credentials, [report privately](https://github.com/feronovak/llm-preflight/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Tool version and environment
+      description: Include llm-preflight --version, Python version, operating system and installation method.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal steps to reproduce
+      description: Use a mock model and invented data where possible. Include the command or tool name.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: Include the exit code or verdict and only the redacted lines needed to show the problem.
+    validations:
+      required: true

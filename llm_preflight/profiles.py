@@ -735,7 +735,7 @@ def _json_value_equal(left: Any, right: Any) -> bool:
         )
     if isinstance(left, list) and isinstance(right, list):
         return len(left) == len(right) and all(
-            _json_value_equal(a, b) for a, b in zip(left, right)
+            _json_value_equal(a, b) for a, b in zip(left, right, strict=True)
         )
     if isinstance(left, (int, float)) and isinstance(right, (int, float)):
         return left == right

@@ -1,5 +1,14 @@
 # Security policy
 
+## Supported versions
+
+Use the latest published release for fixes. Development builds may include
+unreleased changes. A version pin in a workflow identifies the version it
+runs and does not guarantee backports. If you use an older version, include
+the exact version in a private report even if you cannot test an upgrade.
+
+The CLI supports Python 3.10 or later on Linux and macOS. On Windows, use WSL.
+
 ## Reporting a vulnerability
 
 Do not open a public issue for a suspected vulnerability or leaked credential.

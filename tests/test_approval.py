@@ -571,3 +571,36 @@ def test_absent_null_and_empty_validation_hash_alike():
     ]
 
     assert len({plan["test_breakdown"][0]["validation_sha256"] for plan in plans}) == 1
+
+
+@pytest.mark.parametrize("scope", ["shared", "prompt"])
+@pytest.mark.parametrize(
+    ("option", "expected"),
+    [
+        (lambda value: {"token_type": value}, "mismatch"),
+        (lambda value: {"schema": {"enum": [{"token_type": value}]}}, "mismatch"),
+        (lambda value: {"headers": {"Authorization": value}}, "recorded"),
+        (lambda value: {"api_key": value}, "recorded"),
+    ],
+    ids=["application", "enum", "authorization", "api_key"],
+)
+def test_request_data_and_credential_rotations(scope, option, expected):
+    from llm_preflight.contracts import request_fingerprint
+
+    configs = []
+    fingerprints = []
+    for value in ("synthetic-one", "synthetic-two"):
+        options = {"provider_options": {"all": option(value)}}
+        settings = {"request": options}
+        config = (
+            _prompts_config(**settings)
+            if scope == "shared"
+            else _prompts_config(settings)
+        )
+        configs.append(config)
+        fingerprints.append(request_fingerprint(options))
+        if expected == "recorded":
+            plan = dry_run_plan(config, today=NOW.date())
+            assert value not in json.dumps(plan)
+    assert _prompts_verdict(*configs) == expected
+    assert (fingerprints[0] == fingerprints[1]) is (expected == "recorded")

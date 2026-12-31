@@ -123,7 +123,7 @@ without a cost limit.
   `request.provider_options`, which add input the prompt does not show;
 - hosted search or other tools the provider runs, with fees or input that cannot
   be known: a `tools` entry that is not your own function, `web_search_options`,
-  `search_parameters`, `enable_search`, `plugins`, `mcp_servers` or
+  `search_parameters`, `enable_search`, `enable_code_interpreter`, `plugins`, `mcp_servers` or
   `data_sources` in `request.provider_options`, or the `:online` suffix on an
   OpenRouter model. `search_parameters` counts as not set only when it is absent, `null`
   or has `"mode": "off"`, since an empty object can search. `web_search_options`
@@ -234,8 +234,12 @@ request](../reference/configuration.md).
 
 OpenRouter pricing comes from its live catalog and is labelled `openrouter
 routed` with authoritative confidence: it applies when the benchmark is routed
-through OpenRouter. A model that also charges a fee per request gets no price
-from the catalog. `pricing-refresh --write` removes a price that a catalog saved
+through OpenRouter. If a listing includes a separate fee for a request, web
+search or internal reasoning (`request`, `web_search` or `internal_reasoning`),
+the catalog supplies a token price only when each listed fee is zero. This
+applies across prompt sizes and hours, even if a particular request might
+avoid the fee. Refresh prices saved by earlier versions before relying on them.
+`pricing-refresh --write` removes a price that a catalog saved
 earlier when the catalog now lists the model without one; your own prices stay.
 
 `pricing-refresh` treats a price as yours when its `pricing_metadata.source` is
@@ -275,7 +279,7 @@ always has `pricing_tiers`, and a cached prompt is priced at the input rate. It
 gets no price unless its hour entries cover every minute of the week exactly once,
 where a window that passes midnight covers the end and the start of each listed
 day. It also gets none when an entry cannot be read, leaves out a price another
-states, or adds a request fee.
+states, or adds any of the separate fees above.
 `pricing_metadata.prompt_sizes` `"all"` says the prices by prompt size and hour
 were read. A price
 labelled `live catalog` or `openrouter routed` without it and without

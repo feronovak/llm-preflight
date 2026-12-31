@@ -261,7 +261,7 @@ def _provider_options(value: Any, path: str) -> None:
 
 _REQUEST = _settings(
     {
-        "temperature": _NUMBER,
+        "temperature": _kind("a finite number", _is_finite),
         "max_output_tokens": _BOUNDED_INTEGER,
         "max_tokens": _BOUNDED_INTEGER,
         "system_prompt": _SYSTEM_PROMPT,
@@ -528,11 +528,25 @@ def _repeated_names(names: list[str | None]) -> list[str]:
     )
 
 
+def decode_config(text: str) -> Any:
+    """Reject ambiguous settings before any consumer sees a last-value-wins dict."""
+
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate config key {key!r}")
+            result[key] = value
+        return result
+
+    return json.loads(text, object_pairs_hook=unique)
+
+
 def load_config(path: Path, text: str | None = None) -> dict[str, Any]:
     """The config at `path`, or in `text` when the file was already read."""
     if text is None:
         text = path.read_text(encoding="utf-8")
-    config: dict[str, Any] = json.loads(text)
+    config: dict[str, Any] = decode_config(text)
     validate_config_shape(config)
     config_dir = path.parent.resolve()
     for index, prompt in enumerate(config.get("prompts", [])):
@@ -555,7 +569,7 @@ def source_digest(path: Path, text: str | None = None) -> str:
     """
     if text is None:
         text = path.read_text(encoding="utf-8")
-    written = json.loads(text)
+    written = decode_config(text)
     config_dir = path.parent.resolve()
     files = {name: _named_digest(config_dir, name) for name in named_files(written)}
     return value_fingerprint({"config": without_credentials(written), "files": files})

@@ -201,7 +201,7 @@ class _PythonSource:
         return [Hit(start, end, "", key, runtime=True)]
 
     def entries(self, node: ast.Dict) -> Iterator[Hit]:
-        for name, value in zip(node.keys, node.values):
+        for name, value in zip(node.keys, node.values, strict=True):
             if name and (key := literal_text(name)) and (text := literal_text(value)):
                 yield nested_hit(self.literal(value, text, key))
 
@@ -377,9 +377,9 @@ def _assignments(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
     elif isinstance(node, ast.arguments):
         positional = [*node.posonlyargs, *node.args]
         defaulted = positional[len(positional) - len(node.defaults) :]
-        for argument, value in zip(defaulted, node.defaults):
+        for argument, value in zip(defaulted, node.defaults, strict=True):
             yield argument.arg, value
-        for argument, default in zip(node.kwonlyargs, node.kw_defaults):
+        for argument, default in zip(node.kwonlyargs, node.kw_defaults, strict=True):
             if default:
                 yield argument.arg, default
 
@@ -402,7 +402,7 @@ def _model_slots(
     for name, value in _assignments(node):
         yield value, name, False
     if isinstance(node, ast.Dict):
-        for key, value in zip(node.keys, node.values):
+        for key, value in zip(node.keys, node.values, strict=True):
             if isinstance(key, ast.Constant) and isinstance(key.value, str):
                 yield value, key.value, False
     elif isinstance(node, ast.Call):
@@ -463,6 +463,19 @@ _PYTHON_NAME_METHODS = {
 _PYTHON_COLLECTIONS = {"frozenset", "list", "set", "tuple"}
 
 
+def joined_literals(text: str, tree: ast.Module) -> Iterator[tuple[int, int]]:
+    """Strings used as part of a concatenation, including parenthesized operands."""
+    source = _PythonSource(text, int(text.startswith("\ufeff")))
+    # Keep only outer spans so chained additions have no overlapping ranges.
+    pending: list[ast.AST] = [tree]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            yield source.span(node)
+        else:
+            pending.extend(ast.iter_child_nodes(node))
+
+
 def python_names(text: str, tree: ast.Module) -> Iterator[tuple[int, int]]:
     source = _PythonSource(text, 1 if text.startswith("\ufeff") else 0)
     for parent in ast.walk(tree):
@@ -488,7 +501,7 @@ def _named_expressions(node: ast.AST) -> Iterator[ast.expr]:
         yield node.key
     elif isinstance(node, ast.Compare):
         left = node.left
-        for operator, right in zip(node.ops, node.comparators):
+        for operator, right in zip(node.ops, node.comparators, strict=True):
             if isinstance(operator, ast.Eq | ast.NotEq | ast.In | ast.NotIn):
                 yield from (left, right)
             left = right

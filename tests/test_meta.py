@@ -81,7 +81,7 @@ def run_once(monkeypatch, model, options=None):
             ]
         )
 
-    monkeypatch.setattr("llm_preflight.client.open_public_url", transport)
+    monkeypatch.setattr("llm_preflight.transport.open_public_url", transport)
     client = create_client({"provider": "meta", "model": model}, 10)
     sample = client.run(
         "hi", {"retry": {"max_attempts": 1}, "max_output_tokens": 64, **(options or {})}

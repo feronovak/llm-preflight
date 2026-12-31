@@ -29,6 +29,7 @@ from .git import run_git
 from .migrate import (
     COPIED,
     build_report,
+    check_output,
     exit_code,
     model_provider,
     model_route,
@@ -40,10 +41,11 @@ from .migrate import load_json_object as _load_config
 from .model_data import catalog_id
 from .private_files import file_sha256
 from .redaction import redact_except_locales, redact_secrets
+from .retirement_edits import EditBatch
 from .retirements import FINDING_STATUSES, is_old_row
 from .scan.audit import VERTEX_DATE, audit_source, scan_source
 from .scan.files import display_path
-from .scan.formats import naming_spans, scan_positions
+from .scan.formats import joined_spans, naming_spans, scan_positions
 from .scan.python import SourceFile
 
 if TYPE_CHECKING:
@@ -225,12 +227,16 @@ def _id_spans(
             )
         elif text[position.start : position.end] == position.value:
             positions.append(position)
-    names = naming_spans(source, suffix, [(p.start, p.end) for p in positions])
+    spans = [(p.start, p.end) for p in positions]
+    names = naming_spans(source, suffix, spans)
+    joined = joined_spans(source, suffix, spans)
     used: dict[tuple[int, str], list[tuple[int, int]]] = {}
     named: set[tuple[int, str]] = set()
     for position in positions:
         place = (position.line, position.value)
-        if (position.start, position.end) in names:
+        if (position.start, position.end) in joined:
+            suffixed.setdefault(place, set()).add("token_not_found")
+        elif (position.start, position.end) in names:
             named.add(place)
         else:
             used.setdefault(place, []).append((position.start, position.end))
@@ -287,6 +293,15 @@ def apply_swaps(
     root: Path, swaps: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Write the swaps; one that cannot be applied is skipped, never forced."""
+    edits = EditBatch()
+    result = _stage_swaps(root, swaps, edits)
+    edits.publish()
+    return result
+
+
+def _stage_swaps(
+    root: Path, swaps: list[dict[str, Any]], edits: EditBatch
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     done: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
     by_file: dict[str, list[dict[str, Any]]] = {}
@@ -305,7 +320,8 @@ def apply_swaps(
                 done.append(swap)
             else:
                 failed.append({**swap, "reason": "token_not_found"})
-        path.write_bytes(changed.encode("utf-8"))
+        if changed != text:
+            edits.add(path, changed.encode("utf-8"), original=text.encode("utf-8"))
     return done, failed
 
 
@@ -790,6 +806,25 @@ def build_body(result: dict[str, Any]) -> str:
     return redact_except_locales("\n".join(lines) + "\n")
 
 
+def _prepare_report(
+    config: Path,
+    candidate: Path,
+    today: date,
+    plan_for: Callable[[Path], Plan],
+    edits: EditBatch,
+) -> dict[str, Any]:
+    """Plan beside the config without publishing the candidate ahead of the edits."""
+    check_output(config, candidate, replace=True)
+    with tempfile.NamedTemporaryFile(dir=config.parent, suffix=".json") as temp:
+        path = Path(temp.name)
+        report = build_report(
+            config, today, output=path, replace=True, plan_for=plan_for
+        )
+        if report["candidate_config"] is not None:
+            edits.add(candidate, path.read_bytes(), private=True)
+    return report
+
+
 def run(
     *,
     root: Path,
@@ -799,6 +834,7 @@ def run(
     smoke_for: Callable[[Path], dict[str, Any]],
     approval: tuple[str, str, str] | None = None,
     allow_dirty: bool = False,
+    body: Path | None = None,
 ) -> dict[str, Any]:
     """One retirement fix. `approval` is (comment, approver, comment URL).
 
@@ -815,11 +851,13 @@ def run(
     swaps, skipped = collect_swaps(root, today, protected, audit["references"])
     swaps = _other_configs_kept(swaps, skipped, config, root)
     swaps = _names_kept(swaps, skipped, root)
-    # Before build_report, which already writes the candidate file.
+    edits = EditBatch()
     if swaps and not approval and not allow_dirty:
         _require_committed(root, swaps)
     report = None
-    if config and swaps:
+    if config and candidate and swaps and not approval:
+        report = _prepare_report(config, candidate, today, plan_for, edits)
+    elif config and swaps:
         report = build_report(
             config, today, output=candidate, replace=True, plan_for=plan_for
         )
@@ -847,7 +885,7 @@ def run(
             if not ran:
                 state = _refuse(state["reason"])
     elif not approval and swaps:
-        done, failed = apply_swaps(root, swaps)
+        done, failed = _stage_swaps(root, swaps, edits)
         swaps, skipped = done, skipped + failed
     stage = "run" if ran else "refused" if state["state"] == "refused" else "prepared"
     decision, reason = (
@@ -861,7 +899,11 @@ def run(
     )
     calls = _calls_after(audit["call_sites"], read, swaps, today)
     note = _calls_note(audit, read, calls, swaps, config, root, today)
-    return {**result, "call_sites": _redact_places(calls), "call_sites_note": note}
+    result.update(call_sites=_redact_places(calls), call_sites_note=note)
+    if body and not approval and result["pr"]:
+        edits.add(body, build_body(result).encode("utf-8"))
+    edits.publish()
+    return result
 
 
 def _paid_check(

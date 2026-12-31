@@ -87,8 +87,9 @@ def retirement_pr_main(argv: list[str]) -> None:
         smoke_for=lambda path: migrate_command.migrate_smoke(path, args, today),
         approval=approval,
         allow_dirty=args.allow_dirty,
+        body=args.body,
     )
-    if result["stage"] != "refused" and result["pr"]:
+    if approval and result["stage"] != "refused" and result["pr"]:
         args.body.write_text(retirement_pr.build_body(result), encoding="utf-8")
     if args.json:
         print(json.dumps(result, indent=2))

@@ -3,6 +3,7 @@ import ipaddress
 import math
 import os
 import socket
+import subprocess
 import sys
 import time
 from datetime import date, datetime
@@ -238,3 +239,49 @@ def stop_on_first_request(monkeypatch):
         return sent
 
     return arm
+
+
+@pytest.fixture(scope="session")
+def public_markdown_pages():
+    """Include new public pages before staging, but leave private notes alone."""
+    root = Path(__file__).resolve().parents[1]
+    paths = subprocess.check_output(
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "docs/*.md",
+        ],
+        cwd=root,
+    )
+    return [
+        root / "README.md",
+        *(root / os.fsdecode(name) for name in paths.split(b"\0") if name),
+    ]
+
+
+@pytest.fixture
+def public_provider_dns(monkeypatch):
+    """Keep unit fixtures independent from the machine's DNS configuration."""
+    monkeypatch.setattr(
+        "llm_preflight.security.socket.getaddrinfo",
+        lambda *args, **kwargs: [(2, 1, 6, "", ("8.8.8.8", 443))],
+    )
+
+
+@pytest.fixture
+def retired_gpt_table(monkeypatch):
+    rows = {
+        ("openai", "gpt-gone"): {
+            "status": "deprecated",
+            "retirement_date": "2026-10-01",
+            "replacement": "gpt-new",
+            "as_of": "2026-12-20",
+            "source_url": "https://example.test/d",
+        }
+    }
+    monkeypatch.setattr("llm_preflight.retirements.PUBLIC_RETIREMENTS", rows)

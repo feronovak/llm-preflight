@@ -922,7 +922,7 @@ def _paid_run(
     request: _Request, arguments: dict[str, Any], config: dict[str, Any]
 ) -> dict[str, Any]:
     """Run a live preflight once the user approved it, and save the result."""
-    from . import catalog, runner
+    from . import catalog, runner, workload
     from . import plan as planning
     from .config import require_prompt_selection, selected_profiles
     from .providers import require_supported_providers
@@ -938,7 +938,7 @@ def _paid_run(
     # What a run would refuse without a provider is refused before the question.
     runner.require_passing_contract(config)
     require_prompt_selection(config, config.get("profiles"))
-    runner.require_measured_requests(config, selected_profiles(config, None))
+    workload.require_measured_requests(config, selected_profiles(config, None))
     results = _path("results", request.workspace)
     config_path = Path(config["_source_config_path"])
     env_path = _env_path(arguments, config_path, request.workspace, config)
@@ -1115,6 +1115,7 @@ def _tool_gate(request: _Request, arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tool_run_preflight(request: _Request, arguments: dict[str, Any]) -> dict[str, Any]:
+    from . import plan as planning
     from . import runner
 
     config_path = _path(arguments["config"], request.workspace)
@@ -1125,6 +1126,7 @@ def _tool_run_preflight(request: _Request, arguments: dict[str, Any]) -> dict[st
         for model in config.get("models", [])
     ):
         return _paid_run(request, arguments, config)
+    planning.check_budget(config)
     result = runner.run_benchmark(config)
     return _tool_result(result, standard=request.standard, brief=_run_line(result))
 

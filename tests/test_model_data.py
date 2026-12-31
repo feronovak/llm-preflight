@@ -5,8 +5,10 @@ from pathlib import Path
 from llm_preflight import model_data
 
 
-def test_bundled_file_passes_the_overlay_validator():
-    retirements, prices = model_data.parse_document(model_data.bundled_text())
+def test_bundled_file_passes_the_overlay_validator(snapshot_review_day):
+    retirements, prices = model_data.parse_document(
+        model_data.bundled_text(), today=snapshot_review_day
+    )
 
     assert retirements == model_data.BUNDLED_RETIREMENTS
     assert prices == model_data.BUNDLED_PRICES

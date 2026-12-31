@@ -628,7 +628,7 @@ def _openrouter(source: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _xai(source: dict[str, Any]) -> list[dict[str, Any]]:
     config = with_provider_defaults(source)
-    result = []
+    result: list[dict[str, Any]] = []
     for endpoint, output_type in (
         ("language-models", None),
         ("image-generation-models", "image"),
@@ -639,31 +639,29 @@ def _xai(source: dict[str, Any]) -> list[dict[str, Any]]:
             config.get("api_key_env"),
             config.get("headers"),
         )
-        for item in _listing_rows(payload, "models"):
-            result.append(
-                {
-                    "name": item["id"],
-                    "provider": "xai",
-                    "model": item["id"],
-                    "created": item.get("created"),
-                    "capabilities": {
-                        "input_modalities": item.get("input_modalities"),
-                        "output_modalities": item.get("output_modalities")
-                        or ([output_type] if output_type else None),
-                        "fingerprint": item.get("fingerprint"),
-                        "aliases": item.get("aliases", []),
-                        "text_generation": "ready"
-                        if "text" in (item.get("output_modalities") or [])
-                        and not output_type
-                        else None,
-                        "adapter": "xai_chat",
-                    },
-                    "capability_evidence": [
-                        {"source": "official", "confidence": "high"}
-                    ],
-                    "catalog_metadata": item,
-                }
-            )
+        result.extend(
+            {
+                "name": item["id"],
+                "provider": "xai",
+                "model": item["id"],
+                "created": item.get("created"),
+                "capabilities": {
+                    "input_modalities": item.get("input_modalities"),
+                    "output_modalities": item.get("output_modalities")
+                    or ([output_type] if output_type else None),
+                    "fingerprint": item.get("fingerprint"),
+                    "aliases": item.get("aliases", []),
+                    "text_generation": "ready"
+                    if "text" in (item.get("output_modalities") or [])
+                    and not output_type
+                    else None,
+                    "adapter": "xai_chat",
+                },
+                "capability_evidence": [{"source": "official", "confidence": "high"}],
+                "catalog_metadata": item,
+            }
+            for item in _listing_rows(payload, "models")
+        )
     return result
 
 

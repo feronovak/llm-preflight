@@ -378,7 +378,7 @@ def _expression_strings(
             whole = ends or step in ("||", "??") or (step == ":" and branches > 0)
             # `|| ""` is no default.
             known = not secret or is_bundled(string[1:-1])
-            if whole and known and not compared and len(string) > 2:
+            if whole and known and not compared and string[1:-1]:
                 found.append((start, string))
         elif step in ("||", "??", "&&", "<", ">", "<=", ">="):
             secret = secret or any(map(marks_secret, _NAMES.findall(operand[0])))

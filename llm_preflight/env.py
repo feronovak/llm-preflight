@@ -58,7 +58,7 @@ def env_entries(path: Path) -> Iterator[tuple[str, str]]:
         value = value.strip()
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             raise ValueError(f"{path}:{line_number}: invalid variable name")
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         else:
             value = re.sub(r"\s+#.*$", "", value).strip()

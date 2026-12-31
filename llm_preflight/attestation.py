@@ -1975,7 +1975,7 @@ def _valid_observed(value: Any) -> bool:
         return True
     if isinstance(value, list):
         return (
-            len(value) >= 2
+            len(value) > 1
             and len(set(map(str, value))) == len(value)
             and all(reported_model(item) is not None for item in value)
         )

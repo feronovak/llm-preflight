@@ -771,6 +771,9 @@ def _meanings(index: Index, start: _Place) -> _Meanings:
     return index.meanings[start]
 
 
+_MAX_IMPORT_MEANINGS = 3
+
+
 def _spread(index: Index, start: _Place, stepwise: bool) -> dict[_Place, _Meanings]:
     """What the name stands for at `start` and at each place it can come from."""
     found: dict[_Place, _Meanings] = {}
@@ -792,8 +795,10 @@ def _spread(index: Index, start: _Place, stepwise: bool) -> dict[_Place, _Meanin
         place = changed.pop()
         for taker in takers.get(place, []):
             merged = {**found[taker], **found[place]}
-            if len(found[taker]) < 3 and len(merged) > len(found[taker]):
-                found[taker] = dict(list(merged.items())[:3])
+            if len(found[taker]) < _MAX_IMPORT_MEANINGS and len(merged) > len(
+                found[taker]
+            ):
+                found[taker] = dict(list(merged.items())[:_MAX_IMPORT_MEANINGS])
                 changed.append(taker)
     return found
 

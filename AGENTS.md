@@ -110,15 +110,36 @@ critical-paths:       # a wrong verdict here ships a cost or trust figure users 
   - llm_preflight/data/models.json # every bundled price and retirement row
   - llm_preflight/model_data.py # it validates and picks the rows a verdict or cost reads
   - llm_preflight/pricing.py
+  - llm_preflight/price_sources.py
+  - llm_preflight/catalog_refresh.py
+  - llm_preflight/costing.py
   - llm_preflight/clock.py # the date it gives decides which rate, retirement and staleness verdict applies
   - llm_preflight/config.py # what it loads and fills in decides what a paid run sends and a receipt hashes
   - llm_preflight/plan.py # its budget and plan bound what a paid run may spend and what a receipt hashes
   - llm_preflight/compare.py # a wrong comparison passes a regression through --ci; replay picks where keys are sent
   - llm_preflight/runner.py # it sends the paid requests, applies the stop rules and validations, and saves the result
+  - llm_preflight/client.py
+  - llm_preflight/request_options.py
+  - llm_preflight/adapter_base.py
+  - llm_preflight/adapter_chat.py
+  - llm_preflight/adapter_responses.py
+  - llm_preflight/adapter_native.py
+  - llm_preflight/adapter_cohere.py
+  - llm_preflight/adapter_foundry.py
+  - llm_preflight/adapter_anthropic.py
+  - llm_preflight/adapter_gemini.py
+  - llm_preflight/adapter_mock.py
   - llm_preflight/contract_draft.py # it writes the contract later runs validate against and sets an exit code
+  - llm_preflight/draft_annotations.py
+  - llm_preflight/draft_schema.py
+  - llm_preflight/draft_rules.py
+  - llm_preflight/draft_fixtures.py
+  - llm_preflight/draft_presentation.py
   - llm_preflight/draft_classes.py # which class a name means decides the contract draft-contract writes
   - llm_preflight/decision.py # a wrong pass/inconclusive verdict ships a trust or cost decision users act on
   - llm_preflight/reporting.py # its --audit-source exit code and the gate and dry-run text are what a user acts on
+  - llm_preflight/result_validation.py
+  - llm_preflight/saved_reports.py
   - llm_preflight/retirements.py # a wrong retirement verdict fails or passes a user's CI gate
   - llm_preflight/scan/audit.py # its decision drives the --audit-source --ci exit code
   - llm_preflight/scan/files.py # a file it leaves out is never checked

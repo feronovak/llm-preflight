@@ -284,6 +284,9 @@ def _validate_fixtures(fixtures: Any, location: str) -> None:
         raise ValueError(f"{location} requires at least one pass and fail fixture")
 
 
+_MAX_TOOL_NAME_LENGTH = 64
+
+
 def _validate_tools(tools: Any) -> None:
     if not isinstance(tools, list):
         raise ValueError("tools must be a list")  # noqa: TRY004 - public config error
@@ -299,12 +302,12 @@ def _validate_tools(tools: Any) -> None:
         name = tool["name"]
         if (
             not isinstance(name, str)
-            or not 1 <= len(name) <= 64
+            or not 1 <= len(name) <= _MAX_TOOL_NAME_LENGTH
             or name[0] not in _TOOL_NAME[:52]
             or any(character not in _TOOL_NAME for character in name)
         ):
             raise ValueError(
-                f"{location}.name must be a 1-64 character tool identifier"
+                f"{location}.name must be a 1-{_MAX_TOOL_NAME_LENGTH} character tool identifier"
             )
         if name in names:
             raise ValueError("tool names must be unique")

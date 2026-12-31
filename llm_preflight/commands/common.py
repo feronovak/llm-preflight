@@ -113,13 +113,18 @@ def refuse_exclusions(
             parser.error(text)
 
 
+_MAX_AGE_DAYS = 3650
+
+
 def max_age_days(value: str) -> int:
     try:
         days = int(value)
     except ValueError:
         days = 0
-    if not 1 <= days <= 3650:
-        raise argparse.ArgumentTypeError("must be a whole number of days, 1 to 3650")
+    if not 1 <= days <= _MAX_AGE_DAYS:
+        raise argparse.ArgumentTypeError(
+            f"must be a whole number of days, 1 to {_MAX_AGE_DAYS}"
+        )
     return days
 
 
@@ -333,6 +338,5 @@ def format_contract_check(report: dict[str, Any]) -> str:
         f"- note: prompt {name} declares no fixtures"
         for name in report.get("unproven_prompts", [])
     )
-    for tool in report["tools"]:
-        lines.append(f"- ok: tool {tool['name']} schema")
+    lines.extend(f"- ok: tool {tool['name']} schema" for tool in report["tools"])
     return "\n".join(lines) + "\n"

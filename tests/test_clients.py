@@ -153,7 +153,7 @@ def test_runtime_url_validation_failure_becomes_a_normal_api_failure(monkeypatch
         10,
     )
     monkeypatch.setattr(
-        "llm_preflight.client.require_http_url",
+        "llm_preflight.adapter_base.require_http_url",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             ValueError("URL host could not be resolved: 'api.example.test'")
         ),

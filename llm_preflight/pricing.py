@@ -5,12 +5,35 @@ import json
 import urllib.parse
 from collections.abc import Mapping
 from datetime import date
-from typing import Any, NamedTuple, TypeGuard, cast
+from typing import Any
 
 from . import clock
+from .catalog_refresh import _refresh_from_catalog
+from .costing import (
+    _UNREAD_PROMPT_SIZES_ABOVE,
+    ANTHROPIC_US_INFERENCE_MULTIPLIER,
+    DEARER_WRITE_AUTHORS,
+    GEMINI_4_WRITES_BILLED_FROM,
+    bills_gemini_writes,
+    cache_writes_unread,
+    default_lifetime_write_rate,
+    estimate_sample_cost,
+    hours_unread,
+    inference_geo_unpriced,
+    is_bedrock_ergo,
+    lacks_rate_for_possible_write,
+    lists_write_storage_only,
+    prompt_sizes_unread,
+    sample_cost_evidence,
+    sets_write_rate,
+    tier_ends,
+    unpriced_one_hour_writes,
+    unreported_cache_writes,
+    unreported_requested_writes,
+    valid_token_count,
+)
 from .model_data import (
     BUNDLED_PRICES,
-    BUNDLED_REQUEST_LISTS,
     OVERLAY_SOURCE,
     RATE_KEYS,
     active,
@@ -19,571 +42,77 @@ from .model_data import (
     is_rate,
     require_tier_limits,
 )
+from .price_sources import (
+    _BASE_RATE_KEYS,
+    _CATALOG_SOURCES,
+    _FOUNDRY_HOSTS,
+    _OWNER_PRICE_FIELDS,
+    _SNAPSHOT_SOURCES,
+    FOUNDRY_PRICED_DEPLOYMENT_TYPES,
+    PRICE_FIELDS,
+    PUBLIC_PRICING,
+    PUBLIC_PRICING_CHANGES,
+    PUBLIC_PRICING_DETAILS,
+    PUBLIC_PRICING_SOURCES,
+    _has_both_rates,
+    _has_explicit_rates,
+    _has_usable_pricing,
+    _indexed_tier_rows,
+    _metadata,
+    _price_key,
+    _price_source,
+    _public_price,
+    _rates_in_effect,
+    _tier_rows,
+    _unpriced_above_last_tier,
+    _without_prices,
+    has_public_price,
+)
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .retirements import DEFAULT_MAX_AGE_DAYS, GEMINI_MODEL_REDIRECTS
 
-# Standard synchronous API rates in USD per million tokens, read from
-# `data/models.json`. Provider catalogs do not consistently return prices, so
-# these public rates fill that gap. OpenRouter prices remain dynamic and take
-# precedence when its catalog returns them.
-PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
-    key: (
-        row["input_cost_per_million"],
-        row["output_cost_per_million"],
-        row["as_of"],
-    )
-    for key, row in BUNDLED_PRICES.items()
-}
-
-# Deployment types a bundled Foundry price covers, per model. Microsoft prices
-# each type separately; a type not listed here has no bundled price.
-FOUNDRY_PRICED_DEPLOYMENT_TYPES: dict[str, frozenset[str]] = {}
-_FOUNDRY_HOSTS = (
-    (".services.ai.azure.com", None),
-    (".openai.azure.com", "/openai/v1"),
-)
-
-_DETAIL_FIELDS = (*RATE_KEYS[2:], "pricing_tiers")
-PUBLIC_PRICING_SOURCES: dict[tuple[str, str], str] = {
-    key: row["source_url"] for key, row in BUNDLED_PRICES.items()
-}
-
-
-def _change(row: dict[str, Any]) -> tuple[date, dict[str, Any]]:
-    fields = {key: value for key, value in row["change"].items() if key != "from"}
-    return date.fromisoformat(row["change"]["from"]), fields
-
-
-def _details(row: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in row.items() if key in _DETAIL_FIELDS}
-
-
-# Known future standard rates do not refresh the source's review date.  Each
-# change applies from its date; keys are row fields.
-PUBLIC_PRICING_CHANGES = {
-    key: _change(row) for key, row in BUNDLED_PRICES.items() if "change" in row
-}
-PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
-    key: details for key, row in BUNDLED_PRICES.items() if (details := _details(row))
-}
-
-
-# Sources of a price the package or an overlay file supplied, not the owner's config.
-_SNAPSHOT_SOURCES = ("official snapshot", OVERLAY_SOURCE)
-_OWNER_PRICE_FIELDS = (*RATE_KEYS, "pricing_tiers")
-PRICE_FIELDS = (*_OWNER_PRICE_FIELDS, "pricing_metadata")
-
-
-class _Price(NamedTuple):
-    """One public price row in effect, from the overlay or the bundle."""
-
-    input: float
-    output: float
-    as_of: str
-    details: dict[str, Any]
-    change: tuple[date, dict[str, Any]] | None
-    source_url: str
-    source: str
-
-
-def _public_price(key: tuple[str, str]) -> _Price | None:
-    overlay = active()
-    row = overlay.prices.get(key) if overlay else None
-    if row is not None:
-        return _Price(
-            row["input_cost_per_million"],
-            row["output_cost_per_million"],
-            row["as_of"],
-            _details(row),
-            _change(row) if "change" in row else None,
-            row["source_url"],
-            OVERLAY_SOURCE,
-        )
-    if key not in PUBLIC_PRICING:
-        return None
-    return _Price(
-        *PUBLIC_PRICING[key],
-        PUBLIC_PRICING_DETAILS.get(key, {}),
-        PUBLIC_PRICING_CHANGES.get(key),
-        PUBLIC_PRICING_SOURCES[key],
-        "official snapshot",
-    )
-
-
-def _rates_in_effect(
-    public: _Price, today: date
-) -> tuple[float, float, dict[str, Any]]:
-    """A public row's input rate, output rate and details as of `today`."""
-    input_price, output_price, details = public.input, public.output, public.details
-    if public.change and today >= public.change[0]:
-        changed = dict(public.change[1])
-        input_price = changed.pop("input_cost_per_million", input_price)
-        output_price = changed.pop("output_cost_per_million", output_price)
-        details = {**details, **changed}
-    return input_price, output_price, details
-
-
-def has_public_price(key: tuple[str, str]) -> bool:
-    """Whether the bundle or the active overlay prices this provider and model."""
-    return _public_price(key) is not None
-
-
-def _metadata(model: Mapping[str, Any]) -> Any:
-    return model.get("pricing_metadata") or {}
-
-
-def _price_source(model: Mapping[str, Any], default: str | None = None) -> Any:
-    """Where the model's price came from, as `pricing_metadata` records it."""
-    return _metadata(model).get("source", default)
-
-
-def _without_prices(model: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in model.items() if key not in PRICE_FIELDS}
-
-
-def _indexed_tier_rows(model: Mapping[str, Any]) -> list[tuple[int, dict[str, Any]]]:
-    """Each pricing tier that is a row, with its position in `pricing_tiers`."""
-    tiers = model.get("pricing_tiers")
-    return [
-        (index, tier)
-        for index, tier in enumerate(tiers if isinstance(tiers, list) else [])
-        if isinstance(tier, dict)
-    ]
-
-
-def _tier_rows(model: Mapping[str, Any]) -> list[dict[str, Any]]:
-    return [tier for _index, tier in _indexed_tier_rows(model)]
-
-
-def _pricing_tier(model: dict[str, Any], input_tokens: int) -> dict[str, Any]:
-    for tier in _tier_rows(model):
-        maximum = tier.get("up_to_input_tokens")
-        if maximum is None or input_tokens <= int(maximum):
-            return {**model, **tier}
-    return model
-
-
-def tier_ends(model: dict[str, Any], input_tokens: int) -> list[int]:
-    """The limits `_pricing_tier` passes before the tier of `input_tokens`."""
-    ends = []
-    for tier in _tier_rows(model):
-        # Stop where `_pricing_tier` does: later limits are never read.
-        maximum = tier.get("up_to_input_tokens")
-        if maximum is None or input_tokens <= int(maximum):
-            break
-        ends.append(int(maximum))
-    return [end for end in ends if end > 0]
-
-
-# The last point up to which a float holds every whole number; counts are summed
-# and priced as floats.
-_MAX_TOKEN_COUNT = 2**53
-
-
-def valid_token_count(value: Any) -> TypeGuard[int | float]:
-    """Usage evidence must be an integral number from 0 to `_MAX_TOKEN_COUNT`."""
-    return (
-        is_finite_number(value)
-        and 0 <= value <= _MAX_TOKEN_COUNT
-        and int(value) == value
-    )
-
-
-def unpriced_one_hour_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
-    """True when 1h writes would be billed at the bundled 5-minute write rate."""
-    public = _public_price((str(model.get("provider")), str(model.get("model"))))
-    return (
-        sample.get("cache_write_1h") is True
-        and public is not None
-        and "cache_write_input_cost_per_million" in public.details
-        and _price_source(model) in _SNAPSHOT_SOURCES
-    )
-
-
-def _valid_or_zero(value: Any) -> int:
-    return int(value) if valid_token_count(value) else 0
-
-
-# Google bills Gemini 4 cache writes from a date; an owner write rate counts as a
-# surcharge only then. Stated apart from the rows' `change`, which a later data
-# refresh folds into the base rate.
-_GEMINI_4_WRITES = BUNDLED_REQUEST_LISTS["gemini_4_cache_writes"]
-GEMINI_4_WRITES_BILLED_FROM = date.fromisoformat(_GEMINI_4_WRITES["billed_from"])
-
-
-def sets_write_rate(model: dict[str, Any]) -> bool:
-    """True when the row or any of its pricing tiers states a cache-write rate.
-
-    A bundled row's null rate means unknown, so it states none.
-    """
-    bundled_null = (
-        _price_source(model) in _SNAPSHOT_SOURCES
-        and model.get("cache_write_input_cost_per_million") is None
-    )
-    return ("cache_write_input_cost_per_million" in model and not bundled_null) or any(
-        "cache_write_input_cost_per_million" in tier for tier in _tier_rows(model)
-    )
-
-
-def lists_write_storage_only(model_id: str) -> bool:
-    """Whether a catalog's write rate for this model is the storage price alone.
-
-    OpenRouter charges a Gemini cache write as input plus storage.
-    """
-    return model_id.lstrip("~").startswith("google/gemini-")
-
-
-def default_lifetime_write_rate(
-    model: dict[str, Any], today: date | None = None
-) -> bool:
-    """Whether the price has a write rate read for the default cache lifetime only.
-
-    True for a catalog price's rate, for any catalog price of a model whose writes
-    add storage, and for a bundled or overlay row's own rate. An owner's rate is
-    trusted, also one added to a row that states none.
-    """
-    source = _price_source(model)
-    if source in _CATALOG_SOURCES:
-        return sets_write_rate(model) or lists_write_storage_only(
-            str(model.get("model"))
-        )
-    if source not in _SNAPSHOT_SOURCES:
-        return False
-    provider = str(model.get("provider", "openai_compatible"))
-    public = _public_price(_price_key(provider, str(model.get("model"))))
-    if public is None:
-        return False
-    details = _rates_in_effect(public, today or clock.today_utc())[2]
-    # A `null` rate is published as unknown, so the row states none.
-    return any(
-        is_rate(row.get("cache_write_input_cost_per_million"))
-        for row in (details, *_tier_rows(details))
-    )
-
-
-def bills_gemini_writes(model: dict[str, Any], today: date | None = None) -> bool:
-    """Whether Google bills this model's cache writes, asked for or not."""
-    return (
-        model.get("provider") == "gemini"
-        and (
-            str(model.get("model", "")).startswith(_GEMINI_4_WRITES["prefix"])
-            or model.get("model") in _GEMINI_4_WRITES["models"]
-        )
-        and (today or clock.today_utc()) >= GEMINI_4_WRITES_BILLED_FROM
-    )
-
-
-def is_bedrock_ergo(model: dict[str, Any]) -> bool:
-    """Whether this is Amazon Ergo on Bedrock, which caches without being asked."""
-    return (
-        model.get("provider") == "bedrock"
-        and "amazon.ergo-" in str(model.get("model")).lower()
-    )
-
-
-def _may_hold_ergo_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
-    """True when a bundled or overlay Ergo reply leaves its uncached input unsplit.
-
-    Ergo writes to the cache unasked, so any of that input may be a write.
-    """
-    return (
-        is_bedrock_ergo(model)
-        and _price_source(model) in _SNAPSHOT_SOURCES
-        and sample.get("cache_write_input_tokens") is None
-        and valid_token_count(sample.get("input_tokens"))
-        and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
-    )
-
-
-# OpenAI, OpenRouter and AWS state that GPT-5.6 and later cache no shorter prompt.
-_SMALLEST_GPT_WRITE = 1024
-
-
-def _prices_gpt_writes(model: dict[str, Any]) -> bool:
-    """Whether the GPT write rule applies to this price; an owner's is trusted.
-
-    A catalog listing read in full with no write rate states no write price.
-    """
-    source = _price_source(model)
-    if source in _SNAPSHOT_SOURCES:
-        return True
-    return source in _CATALOG_SOURCES and (
-        _metadata(model).get("prompt_sizes") != "all" or sets_write_rate(model)
-    )
-
-
-def _may_hold_gpt_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
-    """True when a GPT reply leaves its uncached input unsplit.
-
-    The client marks a reply without a write count whose request could write.
-    """
-    tokens = sample.get("input_tokens")
-    return (
-        sample.get("possible_cache_write") is True
-        and sample.get("cache_write_input_tokens") is None
-        and _prices_gpt_writes(model)
-        and valid_token_count(tokens)
-        and int(cast(float, tokens))
-        >= max(
-            _SMALLEST_GPT_WRITE, _valid_or_zero(sample.get("cached_input_tokens")) + 1
-        )
-    )
-
-
-def lacks_rate_for_possible_write(
-    sample: dict[str, Any], entry: dict[str, Any]
-) -> bool:
-    """True when a reply's input may be a cache write its ledger price has no rate for."""
-    saved = entry.get("pricing_metadata")
-    metadata = saved if isinstance(saved, dict) else {}
-    model = {**entry, "pricing_metadata": {**metadata, "source": entry.get("source")}}
-    if not (
-        _may_hold_ergo_writes(sample, model) or _may_hold_gpt_writes(sample, model)
-    ):
-        return False
-    tier = _pricing_tier(model, int(sample["input_tokens"]))
-    return is_rate(tier.get("input_cost_per_million")) and not is_rate(
-        tier.get("cache_write_input_cost_per_million")
-    )
-
-
-def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
-    """True when Gemini writes are surcharged but the response never reports them.
-
-    An overlay price that states no write rate is surcharged too; an owner's own
-    price without one is trusted.
-    """
-    return (
-        bills_gemini_writes(model)
-        and (sets_write_rate(model) or _price_source(model) == OVERLAY_SOURCE)
-        and "cache_write_input_tokens" not in sample
-        and valid_token_count(sample.get("input_tokens"))
-        and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
-    )
-
-
-# Alibaba writes no shorter prompt to the cache.
-_SMALLEST_QWEN_WRITE = 1024
-
-
-def unreported_requested_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
-    """True when a write was asked for, may cost extra and has no reported count."""
-    tokens = sample.get("input_tokens")
-    if (
-        sample.get("unreported_cache_write") is not True
-        or not valid_token_count(tokens)
-        or int(cast(float, tokens))
-        < max(
-            _SMALLEST_QWEN_WRITE, _valid_or_zero(sample.get("cached_input_tokens")) + 1
-        )
-    ):
-        return False
-    tier = _pricing_tier(model, int(cast(float, tokens)))
-    read = tier.get("input_cost_per_million")
-    write = tier.get("cache_write_input_cost_per_million")
-    # Without an input rate the price is missing for that reason alone.
-    if not is_rate(read):
-        return False
-    if is_rate(write):
-        return cast(float, write) > cast(float, read)
-    # A listing read in full states no dearer write price.
-    return not (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") == "all"
-    )
-
-
-ANTHROPIC_US_INFERENCE_MULTIPLIER = 1.1
-
-# The smallest prompt size above which a listing states a dearer price.
-_UNREAD_PROMPT_SIZES_ABOVE = 32_000
-
-
-def prompt_sizes_unread(model: Mapping[str, Any]) -> bool:
-    """Whether a saved catalog price does not say what long prompts cost."""
-    return (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") != "all"
-        and not model.get("pricing_tiers")
-    )
-
-
-# Authors whose models can bill cache writes above input.
-DEARER_WRITE_AUTHORS = ("openai", "anthropic", "qwen")
-
-
-def _saved_storage_rate_only(model: Mapping[str, Any]) -> bool:
-    """Whether a catalog price holds a write rate that can only be the storage price.
-
-    Such a rate is below its input rate, as one copied from the listing is.
-    """
-    if _price_source(model) not in _CATALOG_SOURCES or not lists_write_storage_only(
-        str(model.get("model"))
-    ):
-        return False
-    key = "cache_write_input_cost_per_million"
-    # Only rows that state a write rate: a tier without one takes the model's.
-    rows = [model, *({**model, **tier} for tier in _tier_rows(model) if key in tier)]
-    return any(
-        is_rate(row.get(key))
-        and is_rate(row.get("input_cost_per_million"))
-        and row[key] < row["input_cost_per_million"]
-        for row in rows
-    )
-
-
-def cache_writes_unread(model: Mapping[str, Any]) -> bool:
-    """Whether a saved catalog price does not say what cache writes cost."""
-    model_id = str(model.get("model"))
-    author = model_id.split("/")[0].lstrip("~")
-    return _saved_storage_rate_only(model) or (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") != "all"
-        and (author in DEARER_WRITE_AUTHORS or lists_write_storage_only(model_id))
-        and not sets_write_rate(dict(model))
-    )
-
-
-# OpenRouter models priced by hour of day on 2026-12-27. A price saved for one
-# before its hours were read may be the cheap one.
-_TIME_PRICED_2026_12_27 = frozenset(
-    (
-        "minimax/minimax-m3.1-flash",
-        "deepseek/deepseek-v4.1-flash-1214",
-        "~deepseek/deepseek-flash-latest",
-    )
-)
-
-
-def hours_unread(model: Mapping[str, Any]) -> bool:
-    """Whether a saved catalog price may be that of a cheaper hour of the day."""
-    return (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") != "all"
-        and model.get("model") in _TIME_PRICED_2026_12_27
-    )
-
-
-def _above_listed_size(model: dict[str, Any], input_tokens: int) -> bool:
-    """Whether a tier read from a listing, above its first size, prices the call."""
-    return (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") == "all"
-        and bool(tier_ends(model, input_tokens))
-    )
-
-
-def _inference_geo_multiplier(
-    sample: dict[str, Any], model: dict[str, Any]
-) -> float | None:
-    """Official-snapshot Anthropic multiplier for the route; None = unknown."""
-    geo = sample.get("inference_geo")
-    if (
-        model.get("provider") != "anthropic"
-        or _price_source(model) not in _SNAPSHOT_SOURCES
-        or geo in (None, "global")
-    ):
-        return 1.0
-    return ANTHROPIC_US_INFERENCE_MULTIPLIER if geo == "us" else None
-
-
-def inference_geo_unpriced(geo: str, model: dict[str, Any]) -> bool:
-    """Whether the price has no multiplier for this `inference_geo`."""
-    return _inference_geo_multiplier({"inference_geo": geo}, model) is None
-
-
-def sample_cost_evidence(
-    sample: dict[str, Any], model: dict[str, Any]
-) -> tuple[float | None, bool, bool]:
-    """Return cost, missing/invalid usage, and missing price flags."""
-    input_tokens = sample.get("input_tokens")
-    output_tokens = sample.get("output_tokens")
-    cached_tokens = sample.get("cached_input_tokens")
-    written_tokens = sample.get("cache_write_input_tokens")
-    missing_usage = not all(valid_token_count(v) for v in (input_tokens, output_tokens))
-    if cached_tokens is not None and not valid_token_count(cached_tokens):
-        missing_usage = True
-    if written_tokens is not None and not valid_token_count(written_tokens):
-        missing_usage = True
-    if (
-        valid_token_count(input_tokens)
-        and not missing_usage
-        and int(cached_tokens or 0) + int(written_tokens or 0) > int(input_tokens)
-    ):
-        missing_usage = True
-    tier = (
-        _pricing_tier(model, int(input_tokens))
-        if valid_token_count(input_tokens)
-        else model
-    )
-    input_price = tier.get("input_cost_per_million")
-    output_price = tier.get("output_cost_per_million")
-    cached_price = tier.get("cached_input_cost_per_million", input_price)
-    write_price = (
-        None
-        if _saved_storage_rate_only(model)
-        else tier.get("cache_write_input_cost_per_million")
-    )
-    # A write rate saved on the model is for short prompts; above a listed size
-    # a written token costs no less than an ordinary one.
-    if (
-        is_rate(write_price)
-        and is_rate(input_price)
-        and valid_token_count(input_tokens)
-        and _above_listed_size(model, int(input_tokens))
-    ):
-        write_price = max(cast(float, write_price), cast(float, input_price))
-    if _may_hold_ergo_writes(sample, model) or _may_hold_gpt_writes(sample, model):
-        input_price = (
-            max(cast(float, input_price), cast(float, write_price))
-            if is_rate(input_price) and is_rate(write_price)
-            else None
-        )
-    required_prices = [input_price, output_price]
-    if cached_tokens and valid_token_count(cached_tokens):
-        required_prices.append(cached_price)
-    if written_tokens and valid_token_count(written_tokens):
-        required_prices.append(write_price)
-    # The bundled write rate is the 5-minute one; an owner rate is trusted.
-    multiplier = _inference_geo_multiplier(sample, model)
-    missing_price = (
-        multiplier is None
-        or sample.get("unpriced_tier") is True
-        or sample.get("unpriced_hosted_tool") is True
-        or sample.get("unpriced_cache_lifetime") is True
-        or unpriced_one_hour_writes(sample, model)
-        or hours_unread(model)
-        or unreported_cache_writes(sample, model)
-        or unreported_requested_writes(sample, model)
-        or (
-            valid_token_count(input_tokens)
-            and input_tokens > _UNREAD_PROMPT_SIZES_ABOVE
-            and prompt_sizes_unread(model)
-        )
-        or any(not is_rate(value) for value in required_prices)
-    )
-    if missing_usage or missing_price:
-        return None, missing_usage, missing_price
-    input_tokens = cast(int | float, input_tokens)
-    output_tokens = cast(int | float, output_tokens)
-    input_price = cast(int | float, input_price)
-    output_price = cast(int | float, output_price)
-    cached_price = cast(int | float, cached_price)
-    write_price = cast(int | float, write_price)
-    cached_input = int(cached_tokens or 0)
-    written_input = int(written_tokens or 0)
-    cost = (
-        (int(input_tokens) - cached_input - written_input) * float(input_price)
-        + (cached_input * float(cached_price) if cached_input else 0)
-        + (written_input * float(write_price) if written_input else 0)
-        + int(output_tokens) * float(output_price)
-    ) / 1_000_000
-    return cost * cast(float, multiplier), False, False
-
-
-def estimate_sample_cost(sample: dict[str, Any], model: dict[str, Any]) -> float | None:
-    """Estimate one request using its cache hits and applicable input tier."""
-    return sample_cost_evidence(sample, model)[0]
+__all__ = [
+    "ANTHROPIC_US_INFERENCE_MULTIPLIER",
+    "BUNDLED_PRICES",
+    "DEARER_WRITE_AUTHORS",
+    "FOUNDRY_PRICED_DEPLOYMENT_TYPES",
+    "GEMINI_4_WRITES_BILLED_FROM",
+    "PRICE_FIELDS",
+    "PRICE_LAYERS",
+    "PUBLIC_PRICING",
+    "PUBLIC_PRICING_CHANGES",
+    "PUBLIC_PRICING_DETAILS",
+    "PUBLIC_PRICING_SOURCES",
+    "annotate_coverage",
+    "apply_live_catalog_pricing",
+    "apply_public_pricing",
+    "bills_gemini_writes",
+    "cache_writes_unread",
+    "default_lifetime_write_rate",
+    "drops_owner_price",
+    "estimate_sample_cost",
+    "has_public_price",
+    "hours_unread",
+    "inference_geo_unpriced",
+    "is_bedrock_ergo",
+    "lacks_rate_for_possible_write",
+    "lists_write_storage_only",
+    "owner_price_warnings",
+    "price_layer",
+    "pricing_check_passes",
+    "pricing_coverage_report",
+    "pricing_freshness_report",
+    "prompt_sizes_unread",
+    "require_valid_prices",
+    "resolve_pricing",
+    "sample_cost_evidence",
+    "sets_write_rate",
+    "tier_ends",
+    "unpriced_one_hour_writes",
+    "unreported_cache_writes",
+    "unreported_requested_writes",
+    "valid_token_count",
+]
 
 
 def _foundry_price_applies(model: dict[str, Any]) -> bool:
@@ -623,19 +152,6 @@ def _route_voids_public_price(provider: str, model: dict[str, Any]) -> bool:
         return False
     public_url = PROVIDER_DEFAULTS[provider]["base_url"]
     return str(model.get("base_url", public_url)).rstrip("/") != public_url
-
-
-def _price_key(provider: str, model: str) -> tuple[str, str]:
-    """The key a public price row is looked up by."""
-    # Foundry catalog IDs are written in mixed case; bundled rows are lower case.
-    return provider, model.lower() if provider == "foundry" else model
-
-
-def _has_explicit_rates(model: Mapping[str, Any]) -> bool:
-    return (
-        model.get("input_cost_per_million") is not None
-        and model.get("output_cost_per_million") is not None
-    )
 
 
 def apply_public_pricing(
@@ -1059,31 +575,6 @@ def _classify_pricing(
     return problem or {"entry": entry, "warning": None}
 
 
-_BASE_RATE_KEYS = ("input_cost_per_million", "output_cost_per_million")
-
-
-def _has_both_rates(row: Mapping[str, Any]) -> bool:
-    return all(is_rate(row.get(key)) for key in _BASE_RATE_KEYS)
-
-
-def _unpriced_above_last_tier(model: Mapping[str, Any]) -> bool:
-    """Whether the last tier has a limit and no own rates price larger calls."""
-    tiers = _tier_rows(model)
-    return (
-        bool(tiers)
-        and tiers[-1].get("up_to_input_tokens") is not None
-        and not _has_both_rates(model)
-    )
-
-
-def _has_usable_pricing(model: Mapping[str, Any]) -> bool:
-    """Return whether every input size a call can have has a price."""
-    rows: list[Mapping[str, Any]] = [{**model, **tier} for tier in _tier_rows(model)]
-    return not _unpriced_above_last_tier(model) and all(
-        _has_both_rates(row) for row in rows or [model]
-    )
-
-
 def _null_tier_remediation(
     model: Mapping[str, Any], tiers: list[dict[str, Any]], nulls: list[set[str]]
 ) -> str:
@@ -1167,10 +658,6 @@ def _pricing_problem(
     }
 
 
-# Price sources a catalog wrote, so a later catalog may take the price back.
-_CATALOG_SOURCES = ("live catalog", "openrouter routed")
-
-
 def apply_live_catalog_pricing(
     models: list[dict[str, Any]],
     catalog: list[dict[str, Any]],
@@ -1179,100 +666,6 @@ def apply_live_catalog_pricing(
     """Apply authoritative catalog prices without replacing owner prices."""
     resolution = resolve_pricing(models, {"catalog": catalog, "today": today})
     return resolution["models"], resolution["changes"]
-
-
-class _Quote(NamedTuple):
-    """The parts of a price a catalog refresh reports as changed."""
-
-    rates: tuple[Any, Any]
-    tiers: Any
-    write: Any = None
-
-
-def _quoted_rates(model: Mapping[str, Any]) -> tuple[Any, Any]:
-    return model.get("input_cost_per_million"), model.get("output_cost_per_million")
-
-
-def _price_change(key: tuple[Any, Any], old: _Quote, new: _Quote) -> dict[str, Any]:
-    change = {
-        "provider": key[0],
-        "model": key[1],
-        "before": old.rates,
-        "after": new.rates,
-    }
-    if old.tiers != new.tiers:
-        change["pricing_tiers"] = {"before": old.tiers, "after": new.tiers}
-    if old.write != new.write:
-        change["cache_write_input_cost_per_million"] = {
-            "before": old.write,
-            "after": new.write,
-        }
-    return change
-
-
-def _apply_listed_price(
-    model: dict[str, Any], live: dict[str, Any], stamp: dict[str, Any]
-) -> tuple[dict[str, Any], _Quote, _Quote]:
-    """`model` at the catalog's price `live`, with the old and new quotes.
-
-    `stamp` is the metadata that dates this refresh.
-    """
-    item = dict(model)
-    rates = (live["input_cost_per_million"], live["output_cost_per_million"])
-    item.update(input_cost_per_million=rates[0], output_cost_per_million=rates[1])
-    # Tiers apply before the rates above, so they change with them.
-    old_tiers = item.pop("pricing_tiers", None) or None
-    new_tiers = live.get("pricing_tiers") or None
-    if new_tiers:
-        item["pricing_tiers"] = new_tiers
-    # A listing without a write rate keeps the saved one, never below the new
-    # input rate.
-    old_write = item.get("cache_write_input_cost_per_million")
-    new_write = live.get("cache_write_input_cost_per_million", old_write)
-    if is_rate(new_write):
-        new_write = max(new_write, rates[0])
-        item["cache_write_input_cost_per_million"] = new_write
-    sizes = _metadata(live).get("prompt_sizes")
-    item["pricing_metadata"] = {**stamp, **({"prompt_sizes": sizes} if sizes else {})}
-    return (
-        item,
-        _Quote(_quoted_rates(model), old_tiers, old_write),
-        _Quote(rates, new_tiers, new_write),
-    )
-
-
-def _is_owner_price(model: Mapping[str, Any]) -> bool:
-    """Whether the price is the owner's, which a catalog refresh keeps."""
-    source = _price_source(model)
-    if source == "user override":
-        return True
-    priced = _has_explicit_rates(model) or _has_usable_pricing(model)
-    return priced and source not in (*_CATALOG_SOURCES, *_SNAPSHOT_SOURCES)
-
-
-def _refresh_from_catalog(
-    model: dict[str, Any],
-    live: dict[str, Any] | None,
-    listed: bool,
-    stamp: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """`model` as the catalog leaves it, and the change to report, if any."""
-    key = (model.get("provider", "openai_compatible"), model.get("model"))
-    source = _price_source(model)
-    if live is not None and not _is_owner_price(model):
-        item, old, new = _apply_listed_price(model, live, stamp)
-        changed = (
-            old.rates != new.rates
-            or old.tiers != new.tiers
-            or old.write != new.write
-            or source != "live catalog"
-        )
-        return item, _price_change(key, old, new) if changed else None
-    if live is None and listed and source in _CATALOG_SOURCES:
-        item = {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
-        old = _Quote(_quoted_rates(model), model.get("pricing_tiers") or None)
-        return item, _price_change(key, old, _Quote((None, None), None))
-    return dict(model), None
 
 
 def _ledger_entry(model: dict[str, Any]) -> dict[str, Any]:

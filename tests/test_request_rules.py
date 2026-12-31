@@ -223,9 +223,11 @@ def test_same_verdict_from_data(model, settings, refused):
         validate_native_request_options(model, settings)
 
 
-def test_request_lists_are_bundled_data_a_user_file_cannot_set(tmp_path):
+def test_request_lists_are_bundled_data_a_user_file_cannot_set(
+    tmp_path, snapshot_review_day
+):
     text = model_data.bundled_text()
-    model_data.parse_document(text)
+    model_data.parse_document(text, today=snapshot_review_day)
     path = tmp_path / "models.json"
     path.write_text(
         json.dumps({"schema_version": 1, "request_lists": {}}), encoding="utf-8"

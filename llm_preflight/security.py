@@ -37,7 +37,7 @@ def require_http_url(url: str, *, resolve_host: bool = True) -> list[str]:
         if not addresses or any(
             not ip_address(address).is_global for address in addresses
         ):
-            raise ValueError("URL must use a public host")
+            raise ValueError("URL must use a public host") from None
         return addresses
     if not address.is_global:
         raise ValueError("URL must use a public host")

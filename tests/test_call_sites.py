@@ -350,6 +350,7 @@ def test_a_row_without_the_wording_turns_the_check_off(tmp_path):
     assert _cap_findings(site) == []
 
 
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_a_models_data_file_can_word_the_max_tokens_finding(tmp_path):
     name = ("anthropic", "messages", "first_block_read")
     rule = {**model_data.BUNDLED_CALL_RULES[name], "turned_on": TURNED_ON}
@@ -368,6 +369,7 @@ def test_a_models_data_file_can_word_the_max_tokens_finding(tmp_path):
     assert (finding["data_source"], finding["as_of"]) == ("overlay", "2026-12-20")
 
 
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_a_file_row_does_not_claim_the_bundled_wording(tmp_path):
     row = model_data.BUNDLED_BEHAVIOURS[("anthropic", NEW)]
     overlay = _overlay(tmp_path, behaviours={"anthropic": {NEW: row}})
@@ -998,6 +1000,7 @@ ROW = {
 }
 
 
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_new_model_needs_only_a_data_row(tmp_path):
     overlay = _overlay(tmp_path, behaviours={"anthropic": {"claude-next-9": ROW}})
     with model_data.applied(overlay):
@@ -1013,6 +1016,7 @@ def test_new_model_needs_only_a_data_row(tmp_path):
     assert "forced_tool_choice" in site["not_checked"]
 
 
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_overlay_adds_a_model_row(tmp_path):
     overlay = _overlay(tmp_path, behaviours={"anthropic": {NEW: ROW}})
     with model_data.applied(overlay):
@@ -1023,6 +1027,7 @@ def test_overlay_adds_a_model_row(tmp_path):
     assert "thinking_type" in site["not_checked"]
 
 
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_second_sdk_needs_only_a_shape_and_rows(tmp_path, monkeypatch):
     shape = {
         "module": "acme",
@@ -1559,6 +1564,7 @@ def test_a_key_added_after_the_literal_is_not_checked(tmp_path, field, body):
     assert (site["result"], site["not_checked"]) == ("needs_review", [field])
 
 
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_a_key_added_later_is_seen_by_a_together_rule_too(tmp_path):
     rule = {
         "match": "arguments_together",
@@ -2502,6 +2508,7 @@ def test_a_retiring_model_without_a_replacement_judges_no_unread_call(
     assert site["target_reason"].startswith("model not readable and the scan names no")
 
 
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_an_overlay_only_model_counts_among_the_rules_every_model_shares(tmp_path):
     accepting = {
         "as_of": "2026-12-23",
@@ -2526,6 +2533,7 @@ def test_an_overlay_only_model_counts_among_the_rules_every_model_shares(tmp_pat
     assert "temperature_with_top_p" not in _effects(overlaid)
 
 
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_a_budget_in_a_changed_argument_never_breaks(tmp_path):
     # Only an overlay can bound a number outside the argument that selects the rule.
     rule = {

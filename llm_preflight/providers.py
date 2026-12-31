@@ -206,6 +206,9 @@ def has_openrouter_preset(model: dict[str, Any]) -> bool:
     return "@preset/" in str(model.get("model")).lower() and on_openrouter(model)
 
 
+_ASCII_DELETE = 0x7F
+
+
 def _require_sendable(url: str) -> None:
     """Refuse a path, query or host name that a request cannot carry."""
     import http.client
@@ -230,7 +233,7 @@ def _require_sendable(url: str) -> None:
         # IDNA turns a no-break space into a space; `request.host` is
         # percent-decoded, so `%20` is one there.
         sendable = not any(
-            byte <= 32 or byte == 127
+            byte <= ord(" ") or byte == _ASCII_DELETE
             for byte in looked_up + request.host.encode("latin-1")
         )
     if not sendable:

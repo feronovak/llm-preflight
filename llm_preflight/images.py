@@ -185,6 +185,22 @@ def _read_image(
     return path, resolved_path.read_bytes()
 
 
+# Minimum bytes through the last field read in each header.
+_RIFF_TYPE_END = 12
+_PNG_DIMENSIONS_END = 24
+_GIF_DIMENSIONS_END = 10
+_WEBP_DIMENSIONS_END = 30
+_WEBP_LOSSLESS_END = 25
+_VP8L_SIGNATURE = 0x2F
+
+_JPEG_MARKER_PREFIX = 0xFF
+_JPEG_LENGTH_BYTES = 2
+_JPEG_STANDALONE = frozenset(range(0xD0, 0xDA))  # restart markers, SOI and EOI
+_JPEG_FRAME_MARKERS = frozenset(
+    {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB}
+)
+
+
 def _mime_type(data: bytes) -> str:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -192,19 +208,27 @@ def _mime_type(data: bytes) -> str:
         return "image/jpeg"
     if data.startswith((b"GIF87a", b"GIF89a")):
         return "image/gif"
-    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+    if (
+        len(data) >= _RIFF_TYPE_END
+        and data.startswith(b"RIFF")
+        and data[8:12] == b"WEBP"
+    ):
         return "image/webp"
     raise ValueError("input image must be a PNG, JPEG, WEBP, or GIF file")
 
 
 def _dimensions(data: bytes, mime_type: str, location: str) -> tuple[int, int]:
-    if mime_type == "image/png" and len(data) >= 24 and data[12:16] == b"IHDR":
+    if (
+        mime_type == "image/png"
+        and len(data) >= _PNG_DIMENSIONS_END
+        and data[12:16] == b"IHDR"
+    ):
         return _valid_dimensions(
             int.from_bytes(data[16:20], "big"),
             int.from_bytes(data[20:24], "big"),
             location,
         )
-    if mime_type == "image/gif" and len(data) >= 10:
+    if mime_type == "image/gif" and len(data) >= _GIF_DIMENSIONS_END:
         return _valid_dimensions(
             int.from_bytes(data[6:8], "little"),
             int.from_bytes(data[8:10], "little"),
@@ -226,19 +250,19 @@ def _valid_dimensions(width: int, height: int, location: str) -> tuple[int, int]
 def _jpeg_dimensions(data: bytes, location: str) -> tuple[int, int]:
     index = 2
     while index + 9 < len(data):
-        if data[index] != 0xFF:
+        if data[index] != _JPEG_MARKER_PREFIX:
             index += 1
             continue
         marker = data[index + 1]
         index += 2
-        if marker in {0xD8, 0xD9} or 0xD0 <= marker <= 0xD7:
+        if marker in _JPEG_STANDALONE:
             continue
-        if index + 2 > len(data):
+        if index + _JPEG_LENGTH_BYTES > len(data):
             break
-        length = int.from_bytes(data[index : index + 2], "big")
-        if length < 2 or index + length > len(data):
+        length = int.from_bytes(data[index : index + _JPEG_LENGTH_BYTES], "big")
+        if length < _JPEG_LENGTH_BYTES or index + length > len(data):
             break
-        if 0xC0 <= marker <= 0xC3 or 0xC5 <= marker <= 0xC7 or 0xC9 <= marker <= 0xCB:
+        if marker in _JPEG_FRAME_MARKERS:
             return _valid_dimensions(
                 int.from_bytes(data[index + 5 : index + 7], "big"),
                 int.from_bytes(data[index + 3 : index + 5], "big"),
@@ -250,20 +274,28 @@ def _jpeg_dimensions(data: bytes, location: str) -> tuple[int, int]:
 
 def _webp_dimensions(data: bytes, location: str) -> tuple[int, int]:
     chunk = data[12:16]
-    if chunk == b"VP8X" and len(data) >= 30:
+    if chunk == b"VP8X" and len(data) >= _WEBP_DIMENSIONS_END:
         return _valid_dimensions(
             int.from_bytes(data[24:27], "little") + 1,
             int.from_bytes(data[27:30], "little") + 1,
             location,
         )
-    if chunk == b"VP8L" and len(data) >= 25 and data[20] == 0x2F:
+    if (
+        chunk == b"VP8L"
+        and len(data) >= _WEBP_LOSSLESS_END
+        and data[20] == _VP8L_SIGNATURE
+    ):
         bits = int.from_bytes(data[21:25], "little")
         return _valid_dimensions(
             (bits & 0x3FFF) + 1,
             ((bits >> 14) & 0x3FFF) + 1,
             location,
         )
-    if chunk == b"VP8 " and len(data) >= 30 and data[23:26] == b"\x9d\x01\x2a":
+    if (
+        chunk == b"VP8 "
+        and len(data) >= _WEBP_DIMENSIONS_END
+        and data[23:26] == b"\x9d\x01\x2a"
+    ):
         return _valid_dimensions(
             int.from_bytes(data[26:28], "little") & 0x3FFF,
             int.from_bytes(data[28:30], "little") & 0x3FFF,

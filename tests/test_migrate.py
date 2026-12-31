@@ -1701,7 +1701,7 @@ def _real_samples(monkeypatch, answers, key_set=True, body=b"no"):
     import io
     import urllib.error
 
-    from llm_preflight import client
+    from llm_preflight import adapter_base, client
 
     codes = iter(answers)
 
@@ -1710,7 +1710,7 @@ def _real_samples(monkeypatch, answers, key_set=True, body=b"no"):
         raise urllib.error.HTTPError(request.full_url, code, "x", {}, io.BytesIO(body))
 
     monkeypatch.setattr("llm_preflight.transport.open_public_url", refuse)
-    monkeypatch.setattr(client, "require_http_url", lambda url, **_: None)
+    monkeypatch.setattr(adapter_base, "require_http_url", lambda url, **_: None)
     monkeypatch.setattr(client.time, "sleep", lambda _: None)
     monkeypatch.setenv("MIGRATE_TEST_KEY", "k") if key_set else monkeypatch.delenv(
         "MIGRATE_TEST_KEY", raising=False
@@ -1799,7 +1799,7 @@ def _unauthorised_network(monkeypatch):
     import io
     import urllib.error
 
-    from llm_preflight import client
+    from llm_preflight import adapter_base
 
     sent = []
 
@@ -1808,7 +1808,7 @@ def _unauthorised_network(monkeypatch):
         raise urllib.error.HTTPError(request.full_url, 401, "x", {}, io.BytesIO(b"no"))
 
     monkeypatch.setattr("llm_preflight.transport.open_public_url", refuse)
-    monkeypatch.setattr(client, "require_http_url", lambda url, **_: None)
+    monkeypatch.setattr(adapter_base, "require_http_url", lambda url, **_: None)
     return sent
 
 

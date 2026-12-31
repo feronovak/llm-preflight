@@ -95,6 +95,7 @@ def _overlay(root, **sections):
 @pytest.mark.parametrize(
     ("model", "result"), [(NEW, "ok"), ("claude-opus-4-1-20250805", "swap_only")]
 )
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_old_behaviour_row_is_never_ok(tmp_path, layer, age, old, model, result):
     target = audit_source(
         _write(tmp_path / "probe", {"app.py": _source(model=model)}), today=REVIEWED
@@ -232,6 +233,7 @@ def test_a_certain_cap_never_breaks_on_a_value_that_is_not_certain(tmp_path, set
 
 
 @pytest.mark.parametrize("value", ["yes", 1, None])
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_below_certain_must_be_true_or_false(tmp_path, value):
     bundled = BUNDLE["claude-opus-4-6"]
     entry = bundled["thinking_type"]
@@ -394,6 +396,7 @@ def test_mcp_reports_a_prefill_with_output_format(tmp_path, monkeypatch):
         ("first_block_read", {"refused_with": {}}, "argument_values"),
     ],
 )
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_an_incomplete_limit_or_refusal_is_refused(tmp_path, rule, entry, message):
     bundled = BUNDLE[HAIKU][rule]
     row = {**BUNDLE[HAIKU], rule: {**bundled, **entry}}
@@ -402,6 +405,7 @@ def test_an_incomplete_limit_or_refusal_is_refused(tmp_path, rule, entry, messag
         _overlay(tmp_path, behaviours={"anthropic": {HAIKU: row}})
 
 
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_a_row_without_limits_keeps_working(tmp_path):
     row = {
         key: (
@@ -620,6 +624,7 @@ def test_migrate_still_lists_a_replaced_call_whose_name_is_hidden(
 
 
 @pytest.mark.parametrize("model", [NEW, f"vertex_ai/{NEW}"], ids=["shown", "hidden"])
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_the_overlay_line_counts_a_call_whose_model_name_is_hidden(tmp_path, model):
     entry = {**BUNDLE[NEW]["sampling_parameters"], "accepts": True}
     row = {**BUNDLE[NEW], "sampling_parameters": entry}
@@ -949,6 +954,7 @@ def _forced_choice_needs_budget():
     ],
     ids=["first block read", "missing budget"],
 )
+@pytest.mark.usefixtures("snapshot_review_day")
 def test_a_break_on_a_missing_argument_stays_in_review(
     tmp_path, sections, written, field
 ):

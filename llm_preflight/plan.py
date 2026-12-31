@@ -30,6 +30,7 @@ from .config import (
     profile_selector_text,
     run_counts,
     select_test_profiles,
+    selected_profiles,
 )
 from .contracts import (
     DEFAULT_REQUEST,
@@ -61,7 +62,11 @@ from .pricing import (
 from .providers import bedrock_region, require_supported_providers
 from .redaction import mask_base_url, without_credentials, without_private_fields
 from .retirements import output_fields, retirement_report, unique_next_commands
-from .runner import profile_request_breakdown, profile_requests
+from .runner import (
+    profile_request_breakdown,
+    profile_requests,
+    require_measured_requests,
+)
 
 if TYPE_CHECKING:
     from .shapes import Plan
@@ -167,6 +172,7 @@ def dry_run_plan(
     original model rows when `config["models"]` already holds resolved rows.
     """
     require_supported_providers(config)
+    require_measured_requests(config, selected_profiles(config, profile_selector))
     today = today or clock.today_utc()
     budget_config = config_with_profiles(config, profile_selector)
     budget = estimate_budget(budget_config, today=today)

@@ -8167,3 +8167,99 @@ def test_an_empty_name_is_named_before_a_conflict(monkeypatch, capsys, flags, me
 
     assert code == 2
     assert message in captured.err
+
+
+@pytest.mark.parametrize(
+    "settings,flags,setting",
+    [
+        ({"repetitions": 0, "warmups": 1}, [], "repetitions"),
+        ({"repetitions": 0, "warmups": 0}, [], "repetitions"),
+        (
+            {"repetitions": 0, "prompts": [{"name": "one", "prompt": "hi"}]},
+            ["--prompt", "one"],
+            "repetitions",
+        ),
+        (
+            {"suite_repetitions": 0},
+            ["--tests", "quick-migration-check"],
+            "suite_repetitions",
+        ),
+        (
+            {"suite_repetitions": 0},
+            ["--tests", "quick-migration-check,load"],
+            "suite_repetitions",
+        ),
+    ],
+)
+def test_dry_run_refuses_a_config_with_no_measured_request(
+    monkeypatch, tmp_path, capsys, settings, flags, setting
+):
+    config = _write_mock_config(tmp_path, **settings)
+
+    code, captured = _run_main(
+        monkeypatch, capsys, str(config), *flags, "--dry-run", "--json"
+    )
+
+    assert code == 2
+    assert f"'{setting}' is 0" in captured.err
+    assert "would get no measured request" in captured.err
+    assert captured.out == ""
+
+
+def test_dry_run_with_no_measured_request_writes_no_receipt(
+    monkeypatch, tmp_path, capsys
+):
+    config = _write_mock_config(tmp_path, repetitions=0)
+    receipt = tmp_path / "receipt.json"
+
+    code, captured = _run_main(
+        monkeypatch,
+        capsys,
+        str(config),
+        "--dry-run",
+        "--approval-receipt",
+        str(receipt),
+        "--approval-note",
+        "reviewed",
+        "--approval-expires",
+        "2099-01-01T00:00:00Z",
+    )
+
+    assert code == 2
+    assert "'repetitions' is 0" in captured.err
+    assert not receipt.exists()
+
+
+def test_dry_run_refuses_zero_measured_requests_before_discovery(
+    monkeypatch, tmp_path, capsys
+):
+    config = _write_mock_config(tmp_path, repetitions=0)
+    discovered = []
+    monkeypatch.setattr(
+        "llm_preflight.catalog.resolve_models",
+        lambda *a, **k: discovered.append(1) or [],
+    )
+
+    code, _ = _run_main(monkeypatch, capsys, str(config), "--dry-run")
+
+    assert code == 2
+    assert discovered == []
+
+
+@pytest.mark.parametrize(
+    "settings,flags,requests",
+    [
+        ({"suite_repetitions": 0}, ["--tests", "load"], 17),
+        ({"repetitions": 0}, ["--tests", "load"], 17),
+        ({"suite_repetitions": 0}, [], 6),
+        ({"repetitions": 0}, ["--smoke"], 1),
+    ],
+)
+def test_dry_run_plans_a_zero_count_no_selected_test_uses(
+    monkeypatch, tmp_path, capsys, settings, flags, requests
+):
+    config = _write_mock_config(tmp_path, **settings)
+
+    output = _run_cli(monkeypatch, capsys, str(config), *flags, "--dry-run", "--json")
+
+    assert json.loads(output)["requests"] == requests

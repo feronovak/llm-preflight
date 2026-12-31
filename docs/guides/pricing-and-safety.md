@@ -262,6 +262,11 @@ Where the bundled price replaces such a field, it is not used, and `--dry-run` a
 cache-write rate. On another `base_url` the row also stays as it is, and its
 price is unknown.
 
+OpenRouter discovery accepts zero as a number or a numeric string. A JSON
+boolean in a token rate, cache-write rate or extra fee makes the catalog quote
+unknown. If a listing previously appeared free, check its current rates before
+using a saved quote.
+
 Some OpenRouter models charge more above a prompt size (`pricing.overrides` in the
 listing). Those prices become `pricing_tiers`, so the maximum, the estimate and
 the reported cost of a longer prompt use the listed rate. A long cached prompt is

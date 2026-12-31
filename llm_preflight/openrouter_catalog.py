@@ -226,6 +226,9 @@ def _prompt_size_tiers(
 
 
 def _number(value: Any) -> float | None:
+    # float(False) would turn a malformed quote into a free route.
+    if isinstance(value, bool):
+        return None
     try:
         number = float(value)
     except (TypeError, ValueError):

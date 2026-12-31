@@ -1333,6 +1333,14 @@ def test_pricing_check_fails_for_a_model_with_a_request_fee(
     fee, code, unknown, tmp_path, charge, monkeypatch, capsys
 ):
     pricing = {"prompt": "0.000001", "completion": "0.000002", charge: fee}
+    exit_code, summary = _openrouter_pricing_check(
+        monkeypatch, tmp_path, capsys, pricing
+    )
+    assert exit_code == code
+    assert summary["unknown"] == unknown
+
+
+def _openrouter_pricing_check(monkeypatch, tmp_path, capsys, pricing):
     monkeypatch.setattr(
         "llm_preflight.catalog._get_json",
         lambda *args, **kwargs: {"data": [{"id": "vendor/song", "pricing": pricing}]},
@@ -1355,8 +1363,7 @@ def test_pricing_check_fails_for_a_model_with_a_request_fee(
     except SystemExit as stop:
         exit_code = stop.code
 
-    assert exit_code == code
-    assert json.loads(capsys.readouterr().out)["summary"]["unknown"] == unknown
+    return exit_code, json.loads(capsys.readouterr().out)["summary"]
 
 
 def _openrouter_priced(monkeypatch, pricing, model_id="vendor/long"):
@@ -1369,6 +1376,36 @@ def _openrouter_priced(monkeypatch, pricing, model_id="vendor/long"):
 
 _BASE_PRICES = {"prompt": "0.000001", "completion": "0.000002"}
 _DEARER = {"prompt": "0.000003", "completion": "0.000004"}
+
+
+@pytest.mark.parametrize("price", [False, True])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "prompt",
+        "completion",
+        "input_cache_write",
+        "request",
+        "web_search",
+        "internal_reasoning",
+    ],
+)
+def test_openrouter_boolean_rate_is_unknown(monkeypatch, field, price):
+    model = _openrouter_priced(monkeypatch, {**_BASE_PRICES, field: price})
+    assert "pricing_metadata" not in model
+    assert "pricing_tiers" not in model
+
+
+@pytest.mark.parametrize("price,code", [(False, 1), (True, 1), (0, 0), ("0", 0)])
+def test_openrouter_pricing_check_distinguishes_boolean_from_zero(
+    monkeypatch, tmp_path, capsys, price, code
+):
+    pricing = {"prompt": price, "completion": price}
+    exit_code, summary = _openrouter_pricing_check(
+        monkeypatch, tmp_path, capsys, pricing
+    )
+    assert exit_code == code
+    assert summary["unknown"] == code
 
 
 def _tier(limit, input_rate, output_rate, **rates):

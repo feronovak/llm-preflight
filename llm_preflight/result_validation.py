@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 _SCHEMA_VERSION = 1
 
 
-def _validate_result(result: Any) -> Result:
+def validate_result(result: Any) -> Result:
     if not isinstance(result, dict):
         raise TypeError("saved result must be a JSON object")
     if (
@@ -64,7 +64,10 @@ def _validate_summary(summary: dict[str, Any]) -> None:
             raise ValueError(
                 f"saved result model summary {field} must be a non-negative integer"
             )
-    if "valid_output_rate" in summary and _rate(summary["valid_output_rate"]) is None:
+    if (
+        "valid_output_rate" in summary
+        and bounded_rate(summary["valid_output_rate"]) is None
+    ):
         raise ValueError("saved result valid_output_rate must be between 0 and 1")
 
 
@@ -95,13 +98,13 @@ def _validate_baseline(baseline: Any) -> None:
         raise ValueError("saved result baseline_diff models must be a list of objects")
 
 
-def _number(value: Any) -> float | None:
+def finite_number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     number = float(value)
     return number if math.isfinite(number) else None
 
 
-def _rate(value: Any) -> float | None:
-    number = _number(value)
+def bounded_rate(value: Any) -> float | None:
+    number = finite_number(value)
     return number if number is not None and 0 <= number <= 1 else None

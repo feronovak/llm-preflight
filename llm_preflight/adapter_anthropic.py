@@ -7,7 +7,7 @@ from typing import Any
 from .adapter_base import TOOL_CALL_ERROR, ProviderClient, TokenUsage, reported_model
 from .pricing import valid_token_count
 from .request_options import (
-    _provider_options,
+    provider_options_for,
     reply_limit,
     supports_temperature,
     validate_native_request_options,
@@ -20,11 +20,11 @@ def requested_inference_geo(
     """The non-global `inference_geo` an Anthropic request asks for."""
     if model.get("provider") != "anthropic":
         return None
-    geo = _provider_options(options, "anthropic").get("inference_geo")
+    geo = provider_options_for(options, "anthropic").get("inference_geo")
     return geo if geo is not None and geo != "global" else None
 
 
-def _one_hour_cache_writes(usage: dict[str, Any]) -> bool:
+def one_hour_cache_writes(usage: dict[str, Any]) -> bool:
     detail = usage.get("cache_creation")
     if not isinstance(detail, dict):
         return False
@@ -79,7 +79,7 @@ class AnthropicClient(ProviderClient):
             body["temperature"] = options["temperature"]
         if options.get("system_prompt"):
             body["system"] = options["system_prompt"]
-        body.update(_provider_options(options, "anthropic"))
+        body.update(provider_options_for(options, "anthropic"))
         return body
 
     def parse_event(self, event: dict[str, Any]) -> tuple[str | None, TokenUsage]:
@@ -130,7 +130,7 @@ class AnthropicClient(ProviderClient):
             # without the option report `not_available`, the standard route,
             # which must win over a requested option.
             normalized["inference_geo"] = geo
-        if _one_hour_cache_writes(usage):
+        if one_hour_cache_writes(usage):
             # A later event repeats cumulative counts without this detail, so
             # keep the signal in its own key for the cost estimate.
             normalized["cache_write_1h"] = True

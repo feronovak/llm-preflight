@@ -3206,9 +3206,9 @@ def test_tool_call_on_a_second_gemini_candidate_is_a_failed_request(monkeypatch)
     ],
 )
 def test_only_nonzero_one_hour_cache_writes_are_flagged(usage, expected):
-    from llm_preflight.client import _one_hour_cache_writes
+    from llm_preflight.adapter_anthropic import one_hour_cache_writes
 
-    assert _one_hour_cache_writes(usage) is expected
+    assert one_hour_cache_writes(usage) is expected
 
 
 @pytest.mark.parametrize("extra", [{}, {"adapter": "openai_responses"}])

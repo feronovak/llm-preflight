@@ -8,7 +8,7 @@ from .adapter_base import TOOL_CALL_ERROR, ProviderClient, TokenUsage
 from .images import input_image_parts
 from .pricing import valid_token_count
 from .request_options import (
-    _provider_options,
+    provider_options_for,
     reply_limit,
     supports_temperature,
     validate_native_request_options,
@@ -25,7 +25,7 @@ def _reported_writes(details: Any) -> Any:
     return None
 
 
-def _billing_detail_writes(x_details: Any) -> Any:
+def billing_detail_writes(x_details: Any) -> Any:
     """The written tokens in Alibaba's `x_details`, or None.
 
     An invalid count is passed on, so the cost stays unknown.
@@ -40,7 +40,7 @@ def _billing_detail_writes(x_details: Any) -> Any:
     return invalid[0] if invalid else sum(counts) if counts else None
 
 
-def _xai_output_tokens(
+def xai_output_tokens(
     input_tokens: Any, output_tokens: Any, total: Any, reasoning: Any
 ) -> Any:
     """xAI's billed output, decided by its total; None when the counts disagree.
@@ -116,7 +116,9 @@ class OpenAICompatibleClient(ProviderClient):
         parameter = self.model.get("max_tokens_parameter", "max_tokens")
         body[parameter] = limit
         body.update(
-            _provider_options(options, self.model.get("provider", "openai_compatible"))
+            provider_options_for(
+                options, self.model.get("provider", "openai_compatible")
+            )
         )
         return body
 
@@ -140,7 +142,7 @@ class OpenAICompatibleClient(ProviderClient):
         if written is not None:
             normalized["cache_write_input_tokens"] = written
         if self.model.get("provider") == "xai" and usage:
-            billed = _xai_output_tokens(
+            billed = xai_output_tokens(
                 normalized["input_tokens"],
                 normalized["output_tokens"],
                 usage.get("total_tokens"),

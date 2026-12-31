@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from contract_draft_helpers import ROOT, SCHEMA_FILE, _app, _rules, _schema, _schema_app
 
-from llm_preflight import contract_draft
+from llm_preflight import contract_draft, draft_fixtures
 from llm_preflight.config import load_config
 from llm_preflight.contract_draft import build_report
 from llm_preflight.contracts import check_contract, validate_output_schema
@@ -130,7 +130,7 @@ def test_optional_field_is_not_inferred_and_null_passes(tmp_path):
     ]
     validation = report["config"]["prompts"][0]["validation"]
     evaluator = contract_draft.validation_evaluator(validation)
-    assert contract_draft._accepts(
+    assert draft_fixtures.accepts_response(
         '{"title":"a","assignee":null,"tags":[null,"x"]}', evaluator
     )
 
@@ -1887,7 +1887,7 @@ def _accepts_response(report, value):
     evaluator = contract_draft.validation_evaluator(
         report["config"]["prompts"][0]["validation"]
     )
-    return contract_draft._accepts(json.dumps(value), evaluator)
+    return draft_fixtures.accepts_response(json.dumps(value), evaluator)
 
 
 def test_pattern_properties_keep_additional_properties_false_from_rejecting_keys(

@@ -9,17 +9,17 @@ from typing import Any
 from .adapter_base import (
     MAX_RESPONSE_BYTES,
     TOOL_CALL_ERROR,
-    _stream_object,
     observed_model,
+    stream_object,
 )
 from .adapter_chat import (
     OpenAICompatibleClient,
-    _billing_detail_writes,
-    _xai_output_tokens,
+    billing_detail_writes,
+    xai_output_tokens,
 )
 from .request_options import (
-    _GPT_6_PREFIXES,
-    _provider_options,
+    GPT_6_PREFIXES,
+    provider_options_for,
     reply_limit,
     validate_native_request_options,
 )
@@ -29,7 +29,7 @@ def _responses_writes(input_details: dict[str, Any], x_details: Any) -> dict[str
     """The write count of a Responses reply, from one of its two places."""
     written = input_details.get("cache_write_tokens")
     if written is None:
-        written = _billing_detail_writes(x_details)
+        written = billing_detail_writes(x_details)
     if written is None and "cache_write_tokens" not in input_details:
         return {}
     return {"cache_write_input_tokens": written}
@@ -88,7 +88,7 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             body["instructions"] = options["system_prompt"]
         limit = reply_limit(options)
         body["max_output_tokens"] = limit
-        body.update(_provider_options(options, "openai"))
+        body.update(provider_options_for(options, "openai"))
         return body
 
     def _read_reply(self, response: Any) -> dict[str, Any]:
@@ -96,17 +96,17 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
         body = response.read(MAX_RESPONSE_BYTES + 1)
         if len(body) > MAX_RESPONSE_BYTES:
             raise ValueError("provider response exceeded the 8 MiB safety limit")
-        payload = _stream_object(json.loads(body))
+        payload = stream_object(json.loads(body))
         status = payload.get("status")
         requires_status = self.model.get("provider") == "openai" and self.model[
             "model"
-        ].startswith(_GPT_6_PREFIXES)
+        ].startswith(GPT_6_PREFIXES)
         if payload.get("error") or (
             status != "completed" and (status is not None or requires_status)
         ):
             raise ValueError("Responses API did not finish a complete text response")
-        usage = _stream_object(payload.get("usage"))
-        input_details = _stream_object(usage.get("input_tokens_details"))
+        usage = stream_object(payload.get("usage"))
+        input_details = stream_object(usage.get("input_tokens_details"))
         _reject_responses_tool_call(payload)
         text = payload.get("output_text")
         if text is not None and not isinstance(text, str):
@@ -117,12 +117,12 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             if not isinstance(output_items, list):
                 raise TypeError("Responses API returned malformed output items")
             for output in output_items:
-                output = _stream_object(output)
+                output = stream_object(output)
                 content_items = output.get("content", [])
                 if not isinstance(content_items, list):
                     raise TypeError("Responses API returned malformed content")
                 for content in content_items:
-                    content = _stream_object(content)
+                    content = stream_object(content)
                     if content.get("type") in {"output_text", "text"}:
                         chunk = content.get("text")
                         if not isinstance(chunk, str):
@@ -134,8 +134,8 @@ class OpenAIResponsesClient(OpenAICompatibleClient):
             "output_tokens": usage.get("output_tokens"),
         }
         if self.model.get("provider") == "xai":
-            details = _stream_object(usage.get("output_tokens_details"))
-            counts["output_tokens"] = _xai_output_tokens(
+            details = stream_object(usage.get("output_tokens_details"))
+            counts["output_tokens"] = xai_output_tokens(
                 counts["input_tokens"],
                 counts["output_tokens"],
                 usage.get("total_tokens"),

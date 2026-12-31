@@ -14,19 +14,19 @@ from .model_data import (
     is_rate,
 )
 from .price_sources import (
-    _CATALOG_SOURCES,
-    _SNAPSHOT_SOURCES,
-    _metadata,
-    _price_key,
-    _price_source,
-    _public_price,
-    _rates_in_effect,
-    _tier_rows,
+    CATALOG_SOURCES,
+    SNAPSHOT_SOURCES,
+    lookup_public_price,
+    price_metadata,
+    price_source,
+    public_price_key,
+    rates_in_effect,
+    tier_rows,
 )
 
 
 def _pricing_tier(model: dict[str, Any], input_tokens: int) -> dict[str, Any]:
-    for tier in _tier_rows(model):
+    for tier in tier_rows(model):
         maximum = tier.get("up_to_input_tokens")
         if maximum is None or input_tokens <= int(maximum):
             return {**model, **tier}
@@ -36,7 +36,7 @@ def _pricing_tier(model: dict[str, Any], input_tokens: int) -> dict[str, Any]:
 def tier_ends(model: dict[str, Any], input_tokens: int) -> list[int]:
     """The limits `_pricing_tier` passes before the tier of `input_tokens`."""
     ends = []
-    for tier in _tier_rows(model):
+    for tier in tier_rows(model):
         # Stop where `_pricing_tier` does: later limits are never read.
         maximum = tier.get("up_to_input_tokens")
         if maximum is None or input_tokens <= int(maximum):
@@ -61,12 +61,12 @@ def valid_token_count(value: Any) -> TypeGuard[int | float]:
 
 def unpriced_one_hour_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool:
     """True when 1h writes would be billed at the bundled 5-minute write rate."""
-    public = _public_price((str(model.get("provider")), str(model.get("model"))))
+    public = lookup_public_price((str(model.get("provider")), str(model.get("model"))))
     return (
         sample.get("cache_write_1h") is True
         and public is not None
         and "cache_write_input_cost_per_million" in public.details
-        and _price_source(model) in _SNAPSHOT_SOURCES
+        and price_source(model) in SNAPSHOT_SOURCES
     )
 
 
@@ -87,11 +87,11 @@ def sets_write_rate(model: dict[str, Any]) -> bool:
     A bundled row's null rate means unknown, so it states none.
     """
     bundled_null = (
-        _price_source(model) in _SNAPSHOT_SOURCES
+        price_source(model) in SNAPSHOT_SOURCES
         and model.get("cache_write_input_cost_per_million") is None
     )
     return ("cache_write_input_cost_per_million" in model and not bundled_null) or any(
-        "cache_write_input_cost_per_million" in tier for tier in _tier_rows(model)
+        "cache_write_input_cost_per_million" in tier for tier in tier_rows(model)
     )
 
 
@@ -112,22 +112,22 @@ def default_lifetime_write_rate(
     add storage, and for a bundled or overlay row's own rate. An owner's rate is
     trusted, also one added to a row that states none.
     """
-    source = _price_source(model)
-    if source in _CATALOG_SOURCES:
+    source = price_source(model)
+    if source in CATALOG_SOURCES:
         return sets_write_rate(model) or lists_write_storage_only(
             str(model.get("model"))
         )
-    if source not in _SNAPSHOT_SOURCES:
+    if source not in SNAPSHOT_SOURCES:
         return False
     provider = str(model.get("provider", "openai_compatible"))
-    public = _public_price(_price_key(provider, str(model.get("model"))))
+    public = lookup_public_price(public_price_key(provider, str(model.get("model"))))
     if public is None:
         return False
-    details = _rates_in_effect(public, today or clock.today_utc())[2]
+    details = rates_in_effect(public, today or clock.today_utc())[2]
     # A `null` rate is published as unknown, so the row states none.
     return any(
         is_rate(row.get("cache_write_input_cost_per_million"))
-        for row in (details, *_tier_rows(details))
+        for row in (details, *tier_rows(details))
     )
 
 
@@ -158,7 +158,7 @@ def _may_hold_ergo_writes(sample: dict[str, Any], model: dict[str, Any]) -> bool
     """
     return (
         is_bedrock_ergo(model)
-        and _price_source(model) in _SNAPSHOT_SOURCES
+        and price_source(model) in SNAPSHOT_SOURCES
         and sample.get("cache_write_input_tokens") is None
         and valid_token_count(sample.get("input_tokens"))
         and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
@@ -174,11 +174,11 @@ def _prices_gpt_writes(model: dict[str, Any]) -> bool:
 
     A catalog listing read in full with no write rate states no write price.
     """
-    source = _price_source(model)
-    if source in _SNAPSHOT_SOURCES:
+    source = price_source(model)
+    if source in SNAPSHOT_SOURCES:
         return True
-    return source in _CATALOG_SOURCES and (
-        _metadata(model).get("prompt_sizes") != "all" or sets_write_rate(model)
+    return source in CATALOG_SOURCES and (
+        price_metadata(model).get("prompt_sizes") != "all" or sets_write_rate(model)
     )
 
 
@@ -225,7 +225,7 @@ def unreported_cache_writes(sample: dict[str, Any], model: dict[str, Any]) -> bo
     """
     return (
         bills_gemini_writes(model)
-        and (sets_write_rate(model) or _price_source(model) == OVERLAY_SOURCE)
+        and (sets_write_rate(model) or price_source(model) == OVERLAY_SOURCE)
         and "cache_write_input_tokens" not in sample
         and valid_token_count(sample.get("input_tokens"))
         and sample["input_tokens"] > _valid_or_zero(sample.get("cached_input_tokens"))
@@ -258,22 +258,22 @@ def unreported_requested_writes(sample: dict[str, Any], model: dict[str, Any]) -
         return cast(float, write) > cast(float, read)
     # A listing read in full states no dearer write price.
     return not (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") == "all"
+        price_source(model) in CATALOG_SOURCES
+        and price_metadata(model).get("prompt_sizes") == "all"
     )
 
 
 ANTHROPIC_US_INFERENCE_MULTIPLIER = 1.1
 
 # The smallest prompt size above which a listing states a dearer price.
-_UNREAD_PROMPT_SIZES_ABOVE = 32_000
+UNREAD_PROMPT_SIZES_ABOVE = 32_000
 
 
 def prompt_sizes_unread(model: Mapping[str, Any]) -> bool:
     """Whether a saved catalog price does not say what long prompts cost."""
     return (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") != "all"
+        price_source(model) in CATALOG_SOURCES
+        and price_metadata(model).get("prompt_sizes") != "all"
         and not model.get("pricing_tiers")
     )
 
@@ -287,13 +287,13 @@ def _saved_storage_rate_only(model: Mapping[str, Any]) -> bool:
 
     Such a rate is below its input rate, as one copied from the listing is.
     """
-    if _price_source(model) not in _CATALOG_SOURCES or not lists_write_storage_only(
+    if price_source(model) not in CATALOG_SOURCES or not lists_write_storage_only(
         str(model.get("model"))
     ):
         return False
     key = "cache_write_input_cost_per_million"
     # Only rows that state a write rate: a tier without one takes the model's.
-    rows = [model, *({**model, **tier} for tier in _tier_rows(model) if key in tier)]
+    rows = [model, *({**model, **tier} for tier in tier_rows(model) if key in tier)]
     return any(
         is_rate(row.get(key))
         and is_rate(row.get("input_cost_per_million"))
@@ -307,8 +307,8 @@ def cache_writes_unread(model: Mapping[str, Any]) -> bool:
     model_id = str(model.get("model"))
     author = model_id.split("/")[0].lstrip("~")
     return _saved_storage_rate_only(model) or (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") != "all"
+        price_source(model) in CATALOG_SOURCES
+        and price_metadata(model).get("prompt_sizes") != "all"
         and (author in DEARER_WRITE_AUTHORS or lists_write_storage_only(model_id))
         and not sets_write_rate(dict(model))
     )
@@ -328,8 +328,8 @@ _TIME_PRICED_2026_12_27 = frozenset(
 def hours_unread(model: Mapping[str, Any]) -> bool:
     """Whether a saved catalog price may be that of a cheaper hour of the day."""
     return (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") != "all"
+        price_source(model) in CATALOG_SOURCES
+        and price_metadata(model).get("prompt_sizes") != "all"
         and model.get("model") in _TIME_PRICED_2026_12_27
     )
 
@@ -337,8 +337,8 @@ def hours_unread(model: Mapping[str, Any]) -> bool:
 def _above_listed_size(model: dict[str, Any], input_tokens: int) -> bool:
     """Whether a tier read from a listing, above its first size, prices the call."""
     return (
-        _price_source(model) in _CATALOG_SOURCES
-        and _metadata(model).get("prompt_sizes") == "all"
+        price_source(model) in CATALOG_SOURCES
+        and price_metadata(model).get("prompt_sizes") == "all"
         and bool(tier_ends(model, input_tokens))
     )
 
@@ -350,7 +350,7 @@ def _inference_geo_multiplier(
     geo = sample.get("inference_geo")
     if (
         model.get("provider") != "anthropic"
-        or _price_source(model) not in _SNAPSHOT_SOURCES
+        or price_source(model) not in SNAPSHOT_SOURCES
         or geo in (None, "global")
     ):
         return 1.0
@@ -427,7 +427,7 @@ def sample_cost_evidence(
         or unreported_requested_writes(sample, model)
         or (
             valid_token_count(input_tokens)
-            and input_tokens > _UNREAD_PROMPT_SIZES_ABOVE
+            and input_tokens > UNREAD_PROMPT_SIZES_ABOVE
             and prompt_sizes_unread(model)
         )
         or any(not is_rate(value) for value in required_prices)

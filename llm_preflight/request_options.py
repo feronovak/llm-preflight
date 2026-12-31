@@ -43,10 +43,10 @@ DEFAULT_MAX_OUTPUT_TOKENS = 256
 
 
 # Model lists of the request checks. Claude's rules are its `behaviours` rows.
-_LISTS = BUNDLED_REQUEST_LISTS
-GEMINI_4_THINKING_LEVELS = _LISTS["gemini_thinking_levels"]
+REQUEST_LISTS = BUNDLED_REQUEST_LISTS
+GEMINI_4_THINKING_LEVELS = REQUEST_LISTS["gemini_thinking_levels"]
 GEMINI_4_MODELS = frozenset(GEMINI_4_THINKING_LEVELS)
-_GPT_6_PREFIXES = tuple(_LISTS["openai_gpt6_prefixes"])
+GPT_6_PREFIXES = tuple(REQUEST_LISTS["openai_gpt6_prefixes"])
 # The first API version that rejects sampling parameters on every Claude model.
 _NO_SAMPLING_API_VERSION = "2026-10-21"
 
@@ -73,9 +73,9 @@ def supports_temperature(model: dict[str, Any]) -> bool:
     model_id = model["model"]
     if provider == "openai":
         return not (
-            model_id in _LISTS["openai_no_temperature"]
+            model_id in REQUEST_LISTS["openai_no_temperature"]
             or model_id.startswith(
-                (*_LISTS["openai_no_temperature_prefixes"], *_GPT_6_PREFIXES)
+                (*REQUEST_LISTS["openai_no_temperature_prefixes"], *GPT_6_PREFIXES)
             )
         )
     if provider in {"moonshot", "minimax"}:
@@ -88,7 +88,7 @@ def supports_temperature(model: dict[str, Any]) -> bool:
     return True
 
 
-def _provider_options(options: dict[str, Any], provider: str) -> dict[str, Any]:
+def provider_options_for(options: dict[str, Any], provider: str) -> dict[str, Any]:
     configured = options.get("provider_options", {})
     if not isinstance(configured, dict):
         return {}
@@ -111,7 +111,7 @@ def _is_number(value: Any, expected: int) -> bool:
     )
 
 
-MISTRAL_GREEDY_TOP_P_MODELS = frozenset(_LISTS["mistral_greedy_top_p"])
+MISTRAL_GREEDY_TOP_P_MODELS = frozenset(REQUEST_LISTS["mistral_greedy_top_p"])
 
 
 def needs_mistral_top_p(models: Sequence[dict[str, Any]]) -> bool:
@@ -180,10 +180,10 @@ def validate_foundry_route(model: dict[str, Any]) -> None:
 
 # Native routes held to one text adapter, token-limit parameter and request checks.
 # Model Studio's max_tokens excludes reasoning on the combined-output models.
-_QWEN_COMBINED_PARAMETER = "max_completion_tokens"
+QWEN_COMBINED_PARAMETER = "max_completion_tokens"
 # Their APIs do not take `stream_options`.
-_NO_STREAM_OPTIONS = frozenset({"mistral", "cohere", "zai"})
-_NATIVE_TEXT_PROVIDERS = frozenset(
+NO_STREAM_OPTIONS = frozenset({"mistral", "cohere", "zai"})
+NATIVE_TEXT_PROVIDERS = frozenset(
     {"moonshot", "minimax", "mistral", "meta", "cohere", "foundry", "bedrock"}
 )
 
@@ -265,7 +265,7 @@ def sent_provider_options(
     model: dict[str, Any], options: dict[str, Any]
 ) -> dict[str, Any]:
     """The ``provider_options`` fields that go into this model's request body."""
-    return _provider_options(options, _merged_section(model))
+    return provider_options_for(options, _merged_section(model))
 
 
 # Options that make the provider add input the prompt does not show: stored
@@ -322,10 +322,10 @@ def uncapped_reasoning_settings(
 ) -> list[str]:
     """The xAI reasoning that no output limit bounds, so its cost has no maximum."""
     model_id = str(model.get("model"))
-    if model.get("provider") != "xai" or model_id in _LISTS["xai_no_reasoning"]:
+    if model.get("provider") != "xai" or model_id in REQUEST_LISTS["xai_no_reasoning"]:
         return []
     named = f"the reasoning of xAI model {model_id!r}, billed beyond any output limit"
-    if model_id not in _LISTS["xai_reasoning_off"]:
+    if model_id not in REQUEST_LISTS["xai_reasoning_off"]:
         return [named]
     sent = sent_provider_options(model, options)
     # Each route spells the effort its own way.
@@ -500,7 +500,7 @@ def _writes_unasked(name: str) -> bool:
     return version is not None and (int(version[1]), int(version[2] or 0)) >= (5, 6)
 
 
-def _dearer_write_family(model: dict[str, Any]) -> str | None:
+def dearer_write_family(model: dict[str, Any]) -> str | None:
     """Whose write surcharge applies to this model, also behind a router."""
     author = str(model.get("provider"))
     name = str(model.get("model")).lower()
@@ -599,7 +599,7 @@ def _lacks_bedrock_switch(model: dict[str, Any]) -> bool:
     name = str(model.get("model")).lower().rpartition("openai.")[2]
     return (
         model.get("provider") == "bedrock"
-        and _dearer_write_family(model) == "openai"
+        and dearer_write_family(model) == "openai"
         and name not in _BEDROCK_CHAT_SWITCH
     )
 
@@ -623,7 +623,7 @@ def _unasked_write(model: dict[str, Any], sent: dict[str, Any]) -> str | None:
     return f'{write} unless request.provider_options.prompt_cache_options.mode is "explicit"'
 
 
-def _cache_write_settings(
+def cache_write_settings(
     model: dict[str, Any], options: dict[str, Any], family: str
 ) -> list[str]:
     """What makes a request write to the cache, whatever the price states."""
@@ -674,10 +674,10 @@ def unpriced_cache_write_settings(
         return []
     if bills_gemini_writes(model, today) or is_bedrock_ergo(model):
         return ["a cache write the model makes without being asked"]
-    family = _dearer_write_family(model)
+    family = dearer_write_family(model)
     if family is None:
         return []
-    return _cache_write_settings(model, options, family)
+    return cache_write_settings(model, options, family)
 
 
 # Fields that pick a service tier, and the values that keep the standard price.
@@ -745,7 +745,7 @@ def _keeps_standard_price(model: dict[str, Any], key: str, value: Any) -> bool:
     return value in _STANDARD_TIERS
 
 
-def _adds_default_tier(model: dict[str, Any], options: dict[str, Any]) -> bool:
+def adds_default_tier(model: dict[str, Any], options: dict[str, Any]) -> bool:
     """Whether to keep priority endpoints out of a request that asks for no tier."""
     if not on_openrouter(model) or has_openrouter_suffix(model, "nitro"):
         return False
@@ -873,7 +873,7 @@ _GEMINI_SNAKE_CASE_FIELDS = {
 def _validate_gemini_generation_config(options: dict[str, Any]) -> None:
     """Refuse generation settings the cost estimate would not see."""
     limit = reply_limit(options)
-    provider_options = _provider_options(options, "gemini")
+    provider_options = provider_options_for(options, "gemini")
     if "generation_config" in provider_options:
         raise ValueError(
             "provider_options generation_config is not accepted; use generationConfig"
@@ -946,7 +946,7 @@ def _refused_argument(
 
 def _validate_claude_options(model: dict[str, Any], options: dict[str, Any]) -> None:
     """Refuse the settings the API rejects for this Claude model or API version."""
-    body = dict(_provider_options(options, "anthropic"))
+    body = dict(provider_options_for(options, "anthropic"))
     if "temperature" in options and supports_temperature(model):
         body.setdefault("temperature", options["temperature"])
     row = claude_behaviour(model.get("model", "")) or {}
@@ -984,7 +984,7 @@ def _validate_gemini_4_options(model_id: str, options: dict[str, Any]) -> None:
         raise ValueError(
             f"Gemini 4 synchronous output is limited to {_GEMINI_4_SYNC_LIMIT} tokens"
         )
-    provider_options = _provider_options(options, "gemini")
+    provider_options = provider_options_for(options, "gemini")
     if "cachedContent" in provider_options:
         raise ValueError("Gemini 4 supports implicit caching only")
     thinking = provider_options.get("generationConfig", {}).get("thinkingConfig", {})
@@ -1027,7 +1027,7 @@ def _check_moonshot(
         raise ValueError("Kimi snapshot supports implicit 5m cache-write pricing only")
     efforts = (
         ("low", "medium", "high", "xhigh", "max")
-        if model_id in _LISTS["moonshot_five_efforts"]
+        if model_id in REQUEST_LISTS["moonshot_five_efforts"]
         else ("low", "high", "max")
     )
     if (
@@ -1060,7 +1060,7 @@ def _check_minimax(
     thinking = provider_options.get("thinking", {"type": "adaptive"})
     allowed = (
         ("adaptive",)
-        if model["model"] in _LISTS["minimax_adaptive_only"]
+        if model["model"] in REQUEST_LISTS["minimax_adaptive_only"]
         else ("adaptive", "disabled")
     )
     if not isinstance(thinking, dict) or thinking.get("type") not in allowed:
@@ -1080,7 +1080,7 @@ def _check_zai(
     _options: dict[str, Any],
     provider_options: dict[str, Any],
 ) -> None:
-    if model.get("model") in _LISTS["zai_reasoning_required"]:
+    if model.get("model") in REQUEST_LISTS["zai_reasoning_required"]:
         thinking = provider_options.get("thinking", {"type": "enabled"})
         if not isinstance(thinking, dict) or thinking.get("type") != "enabled":
             raise ValueError("GLM-5.3 models require enabled reasoning")
@@ -1099,13 +1099,13 @@ def _check_qwen(
     _options: dict[str, Any],
     provider_options: dict[str, Any],
 ) -> None:
-    if model.get("model") not in _LISTS["qwen_combined_output"]:
+    if model.get("model") not in REQUEST_LISTS["qwen_combined_output"]:
         return
-    parameter = model.get("max_tokens_parameter", _QWEN_COMBINED_PARAMETER)
+    parameter = model.get("max_tokens_parameter", QWEN_COMBINED_PARAMETER)
     thinking_disabled = provider_options.get(
         "enable_thinking"
     ) is False and provider_options.get("reasoning_effort") in (None, "none")
-    if parameter != _QWEN_COMBINED_PARAMETER and not (
+    if parameter != QWEN_COMBINED_PARAMETER and not (
         parameter == "max_tokens" and thinking_disabled
     ):
         raise ValueError(
@@ -1132,7 +1132,7 @@ def _reject_unsupported_responses_options(options: dict[str, Any]) -> None:
         "prompt_cache_retention",
         "prompt_cache_key",
     }
-    unsupported = _provider_options(options, "openai").keys() - supported
+    unsupported = provider_options_for(options, "openai").keys() - supported
     if unsupported:
         raise ValueError(
             "Responses provider_options are unsupported: "
@@ -1142,14 +1142,14 @@ def _reject_unsupported_responses_options(options: dict[str, Any]) -> None:
 
 
 def _reject_unpriced_claude_settings(model_id: str, options: dict[str, Any]) -> None:
-    provider_options = _provider_options(options, "anthropic")
+    provider_options = provider_options_for(options, "anthropic")
     if provider_options.get("speed", "standard") != "standard":
         raise ValueError(
             "Anthropic preflight prices standard-speed requests only; "
             "fast mode is not priced"
         )
     if (
-        model_id in _LISTS["anthropic_no_inference_geo"]
+        model_id in REQUEST_LISTS["anthropic_no_inference_geo"]
         and "inference_geo" in provider_options
     ):
         raise ValueError(f"{model_id} does not support inference_geo")
@@ -1201,16 +1201,19 @@ def _check_standard_prices(
     provider: str, model_id: str, options: dict[str, Any], strict_openai: bool
 ) -> None:
     # Exact IDs: only these GPT-5.6 models are held to the bundled standard rates.
-    if provider == "openai" and model_id in _LISTS["openai_gpt56_standard_priced"]:
+    if (
+        provider == "openai"
+        and model_id in REQUEST_LISTS["openai_gpt56_standard_priced"]
+    ):
         _validate_openai_standard_pricing(
-            _provider_options(options, provider), "GPT-5.6"
+            provider_options_for(options, provider), "GPT-5.6"
         )
     elif (
         provider == "openai"
         and not strict_openai
         and has_public_price((provider, model_id))
     ):
-        _validate_openai_service_tier(_provider_options(options, provider), model_id)
+        _validate_openai_service_tier(provider_options_for(options, provider), model_id)
 
 
 def validate_native_request_options(
@@ -1229,10 +1232,10 @@ def validate_native_request_options(
         and options.get("input_images")
     ):
         raise ValueError("GLM-5.3 is text-only; remove input_images")
-    strict_openai = provider == "openai" and model_id.startswith(_GPT_6_PREFIXES)
+    strict_openai = provider == "openai" and model_id.startswith(GPT_6_PREFIXES)
     if provider == "openai" and model.get("adapter") == "openai_responses":
         _reject_unsupported_responses_options(options)
-    sent_options = _provider_options(options, _merged_section(model))
+    sent_options = provider_options_for(options, _merged_section(model))
     _reject_output_limit_override(sent_options)
     _reject_completion_count(model, sent_options)
     if _merged_section(model) == "gemini":
@@ -1243,7 +1246,7 @@ def validate_native_request_options(
     _reject_prompt_override(model, sent_options)
     if provider == "anthropic":
         _validate_claude_options(model, options)
-    provider_options = _provider_options(options, provider)
+    provider_options = provider_options_for(options, provider)
     if strict_openai:
         _validate_openai_standard_pricing(provider_options, "GPT-6")
     if provider == "foundry":
@@ -1252,7 +1255,7 @@ def validate_native_request_options(
         validate_bedrock_route(model)
     if fault := adapter_fault(model):
         raise ValueError(fault)
-    if provider in _NATIVE_TEXT_PROVIDERS:
+    if provider in NATIVE_TEXT_PROVIDERS:
         _validate_native_text(model, options, provider_options)
     if own_route and provider == "gemini" and model_id in GEMINI_4_MODELS:
         _validate_gemini_4_options(model_id, options)

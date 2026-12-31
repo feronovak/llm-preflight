@@ -9,7 +9,7 @@ from .images import input_image_parts
 from .pricing import valid_token_count
 from .request_options import (
     GEMINI_4_MODELS,
-    _provider_options,
+    provider_options_for,
     reply_limit,
     supports_temperature,
     validate_native_request_options,
@@ -81,7 +81,7 @@ class GeminiClient(ProviderClient):
         validate_native_request_options(self.model, options)
         if options.get("system_prompt"):
             body["systemInstruction"] = {"parts": [{"text": options["system_prompt"]}]}
-        provider_options = _provider_options(options, "gemini")
+        provider_options = provider_options_for(options, "gemini")
         provider_generation = provider_options.pop("generationConfig", {})
         generation.update(provider_generation)
         if self.model["model"] in GEMINI_4_MODELS:

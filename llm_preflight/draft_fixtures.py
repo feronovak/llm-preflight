@@ -7,7 +7,7 @@ import math
 from bisect import bisect_left
 from typing import Any
 
-from .draft_rules import _LONG_SAMPLE, MAX_SAMPLE, _skipped
+from .draft_rules import LONG_SAMPLE, MAX_SAMPLE, skipped_file
 from .profiles import evaluate_consumer_response, evaluate_response
 from .redaction import redact_secrets
 
@@ -48,32 +48,30 @@ def _json_length(value: Any) -> int:
     return len(json.dumps(value, separators=(",", ":")))
 
 
-def _sample_size(schema: dict[str, Any], dropped: frozenset[int]) -> int:
-    """How long `_synth`'s sample is as JSON, without writing its lists out.
+def sample_size(schema: dict[str, Any], dropped: frozenset[int]) -> int:
+    """How long `synthesize`'s sample is as JSON, without writing its lists out.
 
     Each item or member counts 1 for its comma or the closing bracket, and the
     opening bracket counts 1 more; an empty list or object is 2.
     """
     if "enum" not in schema and schema["type"] == "array":
         items = schema.get("items")
-        item = (
-            _json_length("example") if items is None else _sample_size(items, dropped)
-        )
+        item = _json_length("example") if items is None else sample_size(items, dropped)
         return 1 + (_item_count(schema, dropped) * (item + 1) or 1)
     if "enum" not in schema and schema["type"] == "object":
         properties = schema.get("properties", {})
         members = sum(
-            _json_length(key) + 2 + _sample_size(child, dropped)
+            _json_length(key) + 2 + sample_size(child, dropped)
             for key, child in properties.items()
         )
-        # `_synth` also writes each required key that has no property.
+        # `synthesize` also writes each required key that has no property.
         members += sum(
             _json_length(key) + 2 + _json_length("example")
             for key in schema.get("required", [])
             if key not in properties
         )
         return 1 + (members or 1)
-    return _json_length(_synth(schema))
+    return _json_length(synthesize(schema))
 
 
 def _minimums(rules: list[dict[str, Any]]) -> list[tuple[dict[str, Any], Any]]:
@@ -89,33 +87,39 @@ def _minimums(rules: list[dict[str, Any]]) -> list[tuple[dict[str, Any], Any]]:
     return sorted(found.values(), key=lambda item: -item[0]["minItems"])
 
 
-def _drop_long_lists(schema: dict[str, Any], rules: list[dict[str, Any]]) -> None:
+def drop_long_lists(schema: dict[str, Any], rules: list[dict[str, Any]]) -> None:
     """Leave out as few `minItems`, largest first, as keeps a sample reply short.
 
     The sample must pass the drafted schema, so it cannot just be cut.
     """
     lists = _minimums(rules)
     ids = [id(inner) for inner, _ in lists]
-    limit = _sample_size(schema, frozenset(ids)) + MAX_SAMPLE
+    limit = sample_size(schema, frozenset(ids)) + MAX_SAMPLE
     # Searched by halves: sizing the sample once per list would be quadratic.
     count = bisect_left(
         range(len(ids)),
         True,
-        key=lambda n: _sample_size(schema, frozenset(ids[:n])) <= limit,
+        key=lambda n: sample_size(schema, frozenset(ids[:n])) <= limit,
     )
     for inner, rule in lists[:count]:
-        note = f"at least {inner.pop('minItems')} items is not enforced: {_LONG_SAMPLE}"
+        note = f"at least {inner.pop('minItems')} items is not enforced: {LONG_SAMPLE}"
         rule["note"] = "; ".join(filter(None, (rule["note"], note)))
         rule["status"] = "partial"
 
 
-def _synth(schema: dict[str, Any]) -> Any:
+def _integer_example(low: float | None, high: float | None) -> int:
+    if low is not None:
+        return math.ceil(low)
+    return math.floor(high) if high is not None and high < 0 else 0
+
+
+def synthesize(schema: dict[str, Any]) -> Any:
     if "enum" in schema:
         return schema["enum"][0]
     kind = schema["type"]
     if kind == "object":
         properties = schema.get("properties", {})
-        found = {key: _synth(child) for key, child in properties.items()}
+        found = {key: synthesize(child) for key, child in properties.items()}
         return {
             **found,
             **{
@@ -123,25 +127,21 @@ def _synth(schema: dict[str, Any]) -> Any:
             },
         }
     if kind == "array":
-        item = _synth(schema["items"]) if "items" in schema else "example"
+        item = synthesize(schema["items"]) if "items" in schema else "example"
         return [item] * _item_count(schema, frozenset())
     if kind == "integer":
-        low, high = schema.get("minimum"), schema.get("maximum")
-        fallback = (
-            math.floor(high) if low is None and high is not None and high < 0 else 0
-        )
-        return math.ceil(low) if low is not None else fallback
+        return _integer_example(schema.get("minimum"), schema.get("maximum"))
     if kind == "number":
         value = schema.get("minimum", min(0, schema.get("maximum", 0)))
         return min(value, schema.get("maximum", value))
     return True if kind == "boolean" else "example"
 
 
-def _text(value: Any) -> str:
+def fixture_text(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-def _accepts(response: str, evaluator: dict[str, Any]) -> bool:
+def accepts_response(response: str, evaluator: dict[str, Any]) -> bool:
     if not evaluate_response(response, evaluator)["valid"]:
         return False
     consumed = evaluate_consumer_response(response, evaluator)
@@ -164,7 +164,7 @@ def _is_fixture_path(name: str) -> bool:
     )
 
 
-def _repo_fixtures(
+def repository_fixtures(
     json_files: dict[str, Any],
     schema: dict[str, Any],
     evaluator: dict[str, Any],
@@ -182,10 +182,10 @@ def _repo_fixtures(
             continue
         if names and not names & set(sample):
             continue
-        text = _text(value)
+        text = fixture_text(value)
         if redact_secrets(text) != text:
-            skipped.append(_skipped(name, "looks like it holds a secret"))
-        elif not _accepts(text, evaluator):
+            skipped.append(skipped_file(name, "looks like it holds a secret"))
+        elif not accepts_response(text, evaluator):
             conflicts.append(
                 {"source": f"{name}:1", "reason": "fails the inferred schema"}
             )
@@ -232,13 +232,13 @@ def _mutations(schema: dict[str, Any], sample: Any) -> list[tuple[str, Any]]:
     holder = _first_object(sample)
     if holder is not None and target.get("required"):
         key = target["required"][0]
-        broken = json.loads(_text(sample))
+        broken = json.loads(fixture_text(sample))
         # The sample holds an object, so its copy does too.
         _first_object(broken).pop(key, None)  # type: ignore[union-attr]
         found.append((f"missing required key {key}", broken))
     slot = _enum_slot(sample, schema)
     if slot is not None:
-        broken = json.loads(_text(sample))
+        broken = json.loads(fixture_text(sample))
         _, key = slot
         enum = target["properties"][key]["enum"]
         # The sample holds an object, so its copy does too.
@@ -249,18 +249,18 @@ def _mutations(schema: dict[str, Any], sample: Any) -> list[tuple[str, Any]]:
     return found
 
 
-def _fail_fixtures(
+def failure_fixtures(
     schema: dict[str, Any], pass_text: str, evaluator: dict[str, Any]
 ) -> list[dict[str, str]]:
     sample = json.loads(pass_text)
     candidates: list[tuple[str, str]] = [
-        (name, _text(value)) for name, value in _mutations(schema, sample)
+        (name, fixture_text(value)) for name, value in _mutations(schema, sample)
     ]
     candidates.append(("fenced payload", f"```json\n{pass_text}\n```"))
     fails = [
         {"name": name, "response": text, "origin": "synthesized", "source": "mutation"}
         for name, text in candidates
-        if not _accepts(text, evaluator)
+        if not accepts_response(text, evaluator)
     ]
     if not fails:
         fails.append(

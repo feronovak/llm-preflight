@@ -6,7 +6,7 @@ from typing import Any
 
 from .adapter_base import TokenUsage
 from .adapter_chat import OpenAICompatibleClient
-from .request_options import _NO_STREAM_OPTIONS
+from .request_options import NO_STREAM_OPTIONS
 
 
 class NativeTextClient(OpenAICompatibleClient):
@@ -18,7 +18,7 @@ class NativeTextClient(OpenAICompatibleClient):
         body = super().body(prompt, options)
         if self.model.get("provider") == "minimax":
             body.setdefault("reasoning_split", True)
-        if self.model.get("provider") in _NO_STREAM_OPTIONS:
+        if self.model.get("provider") in NO_STREAM_OPTIONS:
             body.pop("stream_options", None)
         return body
 

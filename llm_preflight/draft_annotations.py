@@ -33,16 +33,16 @@ from .draft_classes import (
     restore_names,
 )
 from .draft_rules import (
-    _TOO_DEEP,
-    _TOO_LONG,
-    _TOO_WRAPPED,
+    DRAFT_TOO_LONG,
     MAX_NESTED,
     MAX_WRITTEN,
-    _enum_type,
-    _names,
-    _not_inferred,
-    _rule,
-    _source,
+    TOO_DEEP,
+    TOO_WRAPPED,
+    draft_rule,
+    enum_type,
+    inference_gap,
+    referenced_names,
+    source_location,
 )
 from .model_data import is_finite_number
 from .scan.python import dotted_name, is_none
@@ -111,7 +111,7 @@ def _extra(text: str) -> int:
 
 
 @dataclass
-class _Context:
+class AnnotationContext:
     index: Index
     rules: list[dict[str, Any]] = field(default_factory=list)
     not_inferred: list[dict[str, str]] = field(default_factory=list)
@@ -124,7 +124,7 @@ class _Context:
 
     def skip(self, file: str, node: ast.AST, construct: str, reason: str) -> None:
         self.spend(0, construct)
-        self.note([_not_inferred(_source(file, node), construct[:80], reason)])
+        self.note([inference_gap(source_location(file, node), construct[:80], reason)])
 
     def note(self, notes: list[dict[str, str]]) -> None:
         self.not_inferred += notes
@@ -137,11 +137,11 @@ class _Context:
     def full(self) -> str:
         """Why no further model or enum is written out; "" while there is room."""
         if len(self.stack) >= MAX_NESTED:
-            return _TOO_DEEP
-        return _TOO_LONG if self.written >= MAX_WRITTEN else ""
+            return TOO_DEEP
+        return DRAFT_TOO_LONG if self.written >= MAX_WRITTEN else ""
 
     def rule(self, path: str, value: Any, file: str, node: ast.AST, note: str) -> None:
-        self.rules.append(_rule(path, value, _source(file, node), note))
+        self.rules.append(draft_rule(path, value, source_location(file, node), note))
 
 
 @dataclass(frozen=True)
@@ -253,12 +253,12 @@ def _literal_values(node: ast.expr) -> list[Any] | None:
 
 
 def _enum_schema(values: list[Any]) -> dict[str, Any] | None:
-    kind = _enum_type(values)
+    kind = enum_type(values)
     return {"type": kind, "enum": values} if kind else None
 
 
 def _annotation(
-    node: ast.expr, ctx: _Context, where: _Where, options: dict[str, ast.expr]
+    node: ast.expr, ctx: AnnotationContext, where: _Where, options: dict[str, ast.expr]
 ) -> _Mapped:
     mapped = _map(node, ctx, where)
     if options:
@@ -266,7 +266,7 @@ def _annotation(
     return mapped
 
 
-def _unquoted(node: ast.expr, file: str, ctx: _Context) -> ast.expr | None:
+def _unquoted(node: ast.expr, file: str, ctx: AnnotationContext) -> ast.expr | None:
     """The expression a quoted annotation holds, or None when it does not parse."""
     if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
         return node
@@ -276,7 +276,7 @@ def _unquoted(node: ast.expr, file: str, ctx: _Context) -> ast.expr | None:
 
 
 def _parse_quoted(
-    node: ast.expr, text: str, file: str, ctx: _Context
+    node: ast.expr, text: str, file: str, ctx: AnnotationContext
 ) -> ast.expr | None:
     try:
         parsed = ast.parse(text, mode="eval").body
@@ -288,14 +288,16 @@ def _parse_quoted(
     return parsed
 
 
-def _unquoted_field(item: ast.AnnAssign, file: str, ctx: _Context) -> ast.AnnAssign:
+def _unquoted_field(
+    item: ast.AnnAssign, file: str, ctx: AnnotationContext
+) -> ast.AnnAssign:
     """The field with a quoted annotation as the expression it holds."""
     annotation = _unquoted(item.annotation, file, ctx) or item.annotation
     field_ = ast.AnnAssign(item.target, annotation, item.value, item.simple)
     return ast.copy_location(field_, item)
 
 
-def _map(node: ast.expr, ctx: _Context, where: _Where) -> _Mapped:
+def _map(node: ast.expr, ctx: AnnotationContext, where: _Where) -> _Mapped:
     parsed = _unquoted(node, where.file, ctx)
     if parsed is None:
         return _unmapped(ctx, where.file, node, str(constant_value(node)))
@@ -310,7 +312,7 @@ def _map(node: ast.expr, ctx: _Context, where: _Where) -> _Mapped:
 
 
 def _unmapped(
-    ctx: _Context, file: str, node: ast.AST, construct: str, reason: str = ""
+    ctx: AnnotationContext, file: str, node: ast.AST, construct: str, reason: str = ""
 ) -> _Mapped:
     ctx.skip(
         file,
@@ -321,7 +323,9 @@ def _unmapped(
     return _Mapped(None)
 
 
-def _named(reference: str, ctx: _Context, where: _Where, node: ast.AST) -> _Mapped:
+def _named(
+    reference: str, ctx: AnnotationContext, where: _Where, node: ast.AST
+) -> _Mapped:
     name = reference.rpartition(".")[2]
     if name in _SCALARS:
         return _Mapped({"type": _SCALARS[name]})
@@ -336,7 +340,7 @@ def _named(reference: str, ctx: _Context, where: _Where, node: ast.AST) -> _Mapp
         ordered = order_decides(ctx.index, reference, file, target, at)
         reason = _ORDER if ordered else ctx.full()
         if not reason:
-            return _class_schema(target, ctx, where.path)
+            return class_schema(target, ctx, where.path)
         return _unmapped(ctx, file, node, reference, reason)
     prefix = reference.rpartition(".")[0]
     if len(classes_named(ctx.index, reference, file, at)) > 1:
@@ -353,7 +357,7 @@ def _dict_schema() -> _Mapped:
 
 
 def _union(
-    parts: list[ast.expr], ctx: _Context, where: _Where, node: ast.AST
+    parts: list[ast.expr], ctx: AnnotationContext, where: _Where, node: ast.AST
 ) -> _Mapped:
     return _unmapped(
         ctx,
@@ -367,7 +371,7 @@ def _union(
     )
 
 
-def _subscript(node: ast.Subscript, ctx: _Context, where: _Where) -> _Mapped:
+def _subscript(node: ast.Subscript, ctx: AnnotationContext, where: _Where) -> _Mapped:
     head = base_name(node.value)
     inner = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
     if not inner:
@@ -394,7 +398,7 @@ def _subscript(node: ast.Subscript, ctx: _Context, where: _Where) -> _Mapped:
     )
 
 
-def _literal(node: ast.Subscript, ctx: _Context, where: _Where) -> _Mapped:
+def _literal(node: ast.Subscript, ctx: AnnotationContext, where: _Where) -> _Mapped:
     values = _literal_values(node)
     schema = _enum_schema(values) if values is not None else None
     if schema is None:
@@ -405,7 +409,7 @@ def _literal(node: ast.Subscript, ctx: _Context, where: _Where) -> _Mapped:
     return _Mapped(schema)
 
 
-def _annotated(inner: list[ast.expr], ctx: _Context, where: _Where) -> _Mapped:
+def _annotated(inner: list[ast.expr], ctx: AnnotationContext, where: _Where) -> _Mapped:
     """The type in `Annotated`, `Required` or `NotRequired`, under its metadata."""
     file = where.file
     for extra in inner[1:]:
@@ -429,11 +433,11 @@ def _annotated(inner: list[ast.expr], ctx: _Context, where: _Where) -> _Mapped:
     return mapped
 
 
-def _wrapped(node: ast.expr, ctx: _Context, where: _Where) -> _Mapped:
+def _wrapped(node: ast.expr, ctx: AnnotationContext, where: _Where) -> _Mapped:
     """The type inside a list or `Annotated`, unless too many are around it."""
     if ctx.wrapped >= MAX_NESTED:
         name = base_name(node) or ast.unparse(node)
-        return _unmapped(ctx, where.file, node, name, _TOO_WRAPPED)
+        return _unmapped(ctx, where.file, node, name, TOO_WRAPPED)
     ctx.wrapped += 1
     try:
         return _map(node, ctx, where)
@@ -442,7 +446,7 @@ def _wrapped(node: ast.expr, ctx: _Context, where: _Where) -> _Mapped:
 
 
 def _sequence(
-    node: ast.Subscript, inner: list[ast.expr], ctx: _Context, where: _Where
+    node: ast.Subscript, inner: list[ast.expr], ctx: AnnotationContext, where: _Where
 ) -> _Mapped:
     """A list or set of one type, or a `tuple[X, ...]`."""
     if base_name(node.value) in _TUPLES and not (
@@ -463,7 +467,7 @@ def _sequence(
     return _Mapped({"type": "array", "items": items.schema}, notes=items.notes)
 
 
-def _class_schema(cls: Class, ctx: _Context, path: str) -> _Mapped:
+def class_schema(cls: Class, ctx: AnnotationContext, path: str) -> _Mapped:
     if id(cls) in ctx.stack:
         return _unmapped(ctx, cls.file, cls.node, cls.name, "recursive model")
     ctx.stack.append(id(cls))
@@ -479,9 +483,9 @@ def _class_schema(cls: Class, ctx: _Context, path: str) -> _Mapped:
         ctx.stack.pop()
 
 
-def _model(cls: Class, ctx: _Context) -> _Model:
+def _model(cls: Class, ctx: AnnotationContext) -> _Model:
     """Read the class with its bases, once for all the places that use it."""
-    own = _Context(ctx.index)
+    own = AnnotationContext(ctx.index)
     opened: set[str] = set()
     # Pydantic runs those of a plain mixin too; bases are listed first.
     for entry in reversed(_lineage(cls, ctx)):
@@ -525,7 +529,7 @@ def _is_enum_private(item: ast.Assign, owner: str) -> bool:
     )
 
 
-def _enum_class(cls: Class, ctx: _Context) -> _Mapped:
+def _enum_class(cls: Class, ctx: AnnotationContext) -> _Mapped:
     if id(cls) not in ctx.enums:
         ctx.enums[id(cls)] = _enum_values(cls)
     values = ctx.enums[id(cls)]
@@ -559,7 +563,7 @@ def _enum_values(cls: Class) -> list[Any] | None:
         for item in assigns
         if not _is_enum_setting(item, ignored)
     ]
-    return values if _enum_type(values) else None
+    return values if enum_type(values) else None
 
 
 def _header(cls: Class) -> At:
@@ -567,7 +571,7 @@ def _header(cls: Class) -> At:
     return At(cls.outer, cls.node.lineno)
 
 
-def _bases(cls: Class, ctx: _Context) -> list[Class]:
+def _bases(cls: Class, ctx: AnnotationContext) -> list[Class]:
     """The direct bases that are models and were read, as written."""
     found = ((base, base_class(ctx.index, cls, base)) for base in cls.node.bases)
     return [
@@ -599,12 +603,12 @@ def _walk(
     return met, left
 
 
-def _ancestors(cls: Class, ctx: _Context) -> list[Class]:
+def _ancestors(cls: Class, ctx: AnnotationContext) -> list[Class]:
     """`cls` after every model it inherits from, each once."""
     return _walk(cls, lambda item: _bases(item, ctx))[1]
 
 
-def _lineage(cls: Class, ctx: _Context) -> list[Class]:
+def _lineage(cls: Class, ctx: AnnotationContext) -> list[Class]:
     """`cls` and every class it inherits from that was read, plain ones too."""
     return _walk(cls, lambda i: (base_class(ctx.index, i, b) for b in i.node.bases))[0]
 
@@ -629,14 +633,14 @@ def _class_attributes(cls: Class) -> set[str]:
                 and base_name(value.func) == "field"
                 and "default" not in call_keywords(value)
             ):
-                found |= _names(item.target)
+                found |= referenced_names(item.target)
         elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             found.add(item.name)
     return found
 
 
 def _note_unknown_bases(
-    cls: Class, ctx: _Context, fields: _Fields, defaulted: set[str]
+    cls: Class, ctx: AnnotationContext, fields: _Fields, defaulted: set[str]
 ) -> bool:
     """Note each base whose part in the fields is unknown, and say if any is.
 
@@ -824,7 +828,7 @@ def _unreadable(
     return "", ""
 
 
-def _held_field(item: ast.AnnAssign, file: str, ctx: _Context) -> str:
+def _held_field(item: ast.AnnAssign, file: str, ctx: AnnotationContext) -> str:
     """The value or metadata that may be a `Field` whose options cannot be read."""
     held = [item.value] if item.value else []
     note = item.annotation
@@ -870,7 +874,7 @@ def _own_fields(cls: Class, fields: _Fields) -> None:
             fields[name] = (cls, item)
 
 
-def _inherited(cls: Class, ctx: _Context) -> tuple[_Options, _Fields]:
+def _inherited(cls: Class, ctx: AnnotationContext) -> tuple[_Options, _Fields]:
     """The config and fields the class ends up with.
 
     Both come from each direct base's own result, not from the resolution order:
@@ -892,7 +896,7 @@ def _inherited(cls: Class, ctx: _Context) -> tuple[_Options, _Fields]:
     return done[id(cls)]
 
 
-def _always_required(node: ast.expr, file: str, ctx: _Context, at: At) -> bool:
+def _always_required(node: ast.expr, file: str, ctx: AnnotationContext, at: At) -> bool:
     """Whether every Pydantic requires a field of this type that has no default.
 
     Pydantic 1 does not require one that takes None or anything. An alias or a
@@ -913,7 +917,9 @@ def _always_required(node: ast.expr, file: str, ctx: _Context, at: At) -> bool:
     return model_class(ctx.index, reference, file, at) is not None
 
 
-def _declared(cls: Class, ctx: _Context) -> tuple[_Options, _Fields, set[str], bool]:
+def _declared(
+    cls: Class, ctx: AnnotationContext
+) -> tuple[_Options, _Fields, set[str], bool]:
     """The config and fields of the model, the names a base may give a default,
     and whether every base was read.
     """
@@ -933,7 +939,7 @@ def _json_key(
     config: _Options,
     name: str,
     declared_as: tuple[Class, ast.AnnAssign],
-    ctx: _Context,
+    ctx: AnnotationContext,
 ) -> tuple[str | None, str, str]:
     """The JSON key of a field, or None with the construct that hides it and why."""
     entry, item = declared_as
@@ -954,7 +960,7 @@ def _json_key(
 
 
 def _field_schema(
-    item: ast.AnnAssign, ctx: _Context, where: _Where, opened: bool
+    item: ast.AnnAssign, ctx: AnnotationContext, where: _Where, opened: bool
 ) -> _Mapped:
     if opened:
         return _Mapped(None, opened=True)
@@ -1003,7 +1009,7 @@ def _is_required(
 
 
 def _skip_key(
-    ctx: _Context,
+    ctx: AnnotationContext,
     entry: Class,
     item: ast.AnnAssign,
     why: tuple[str, str],
@@ -1019,7 +1025,11 @@ def _skip_key(
 
 
 def _forbid_extra(
-    cls: Class, ctx: _Context, path: str, schema: dict[str, Any], complete: bool
+    cls: Class,
+    ctx: AnnotationContext,
+    path: str,
+    schema: dict[str, Any],
+    complete: bool,
 ) -> None:
     """Reject extra keys, when every field is there to tell them apart."""
     note = ""
@@ -1031,7 +1041,7 @@ def _forbid_extra(
 
 
 def _object_schema(
-    cls: Class, ctx: _Context, path: str, model: _Model
+    cls: Class, ctx: AnnotationContext, path: str, model: _Model
 ) -> dict[str, Any]:
     opened, config, defaulted = model.opened, model.config, model.defaulted
     complete = model.complete
@@ -1047,7 +1057,7 @@ def _object_schema(
         text = f"{path}{key or name}"
         if ctx.written >= MAX_WRITTEN and _extra(text):
             complete = False
-            ctx.skip(entry.file, item, name[:80], _TOO_LONG)
+            ctx.skip(entry.file, item, name[:80], DRAFT_TOO_LONG)
             continue
         ctx.spend(1, text)
         if key is None:
@@ -1093,7 +1103,7 @@ def _object_schema(
     return schema
 
 
-def _note_validators(cls: Class, ctx: _Context) -> set[str]:
+def _note_validators(cls: Class, ctx: AnnotationContext) -> set[str]:
     """List the validators of the class; the fields they open, as `_opened_by`."""
     opening: set[str] = set()  # what the validators lead to, "@" and a field
     for item in class_statements(cls.node.body):

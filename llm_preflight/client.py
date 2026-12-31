@@ -5,7 +5,6 @@ from typing import Any
 
 from .adapter_anthropic import (
     AnthropicClient,
-    _one_hour_cache_writes,
     requested_inference_geo,
 )
 from .adapter_base import (
@@ -31,14 +30,13 @@ from .providers import (
     with_provider_defaults,
 )
 from .request_options import (
-    _LISTS,
-    _NATIVE_TEXT_PROVIDERS,
-    _QWEN_COMBINED_PARAMETER,
     DEFAULT_MAX_OUTPUT_TOKENS,
     GEMINI_4_MODELS,
     GEMINI_4_THINKING_LEVELS,
     MISTRAL_GREEDY_TOP_P_MODELS,
-    _dearer_write_family,
+    NATIVE_TEXT_PROVIDERS,
+    QWEN_COMBINED_PARAMETER,
+    REQUEST_LISTS,
     cannot_turn_writes_off,
     claude_behaviour,
     hosted_tool_settings,
@@ -82,8 +80,6 @@ __all__ = [
     "OpenAIResponsesClient",
     "ProviderClient",
     "TokenUsage",
-    "_dearer_write_family",
-    "_one_hour_cache_writes",
     "cannot_turn_writes_off",
     "claude_behaviour",
     "create_client",
@@ -112,8 +108,11 @@ __all__ = [
 def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
     provider = model.get("provider", "openai_compatible")
     resolved = with_provider_defaults(model)
-    if provider == "qwen" and resolved.get("model") in _LISTS["qwen_combined_output"]:
-        resolved.setdefault("max_tokens_parameter", _QWEN_COMBINED_PARAMETER)
+    if (
+        provider == "qwen"
+        and resolved.get("model") in REQUEST_LISTS["qwen_combined_output"]
+    ):
+        resolved.setdefault("max_tokens_parameter", QWEN_COMBINED_PARAMETER)
     if "base_url" not in resolved:
         raise ValueError(
             f"model {model.get('name', model.get('model'))!r} requires base_url "
@@ -122,7 +121,7 @@ def create_client(model: dict[str, Any], timeout: float) -> ProviderClient:
     if "[REDACTED]" in str(resolved["base_url"]):
         raise ValueError("base_url is masked; copy the route from your config")
     require_http_url(resolved["base_url"], resolve_host=False)
-    if provider in _NATIVE_TEXT_PROVIDERS:
+    if provider in NATIVE_TEXT_PROVIDERS:
         validate_native_request_options(resolved, {})
     adapters: dict[str, Any] = {
         "openai": OpenAICompatibleClient,

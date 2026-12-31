@@ -11,7 +11,7 @@ from .contracts import (
     SCHEMA_TYPES,
     validate_output_schema,
 )
-from .draft_rules import _enum_type, _not_inferred, _rule
+from .draft_rules import draft_rule, enum_type, inference_gap
 from .model_data import is_finite_number
 
 # --- JSON Schema files ----------------------------------------------------
@@ -45,7 +45,7 @@ _INTEGER_NOTE = "JSON Schema accepts 1.0 as an integer; this validator rejects i
 _MAX_SCHEMA_PATH = 64
 
 
-def _key_lines(text: str) -> dict[tuple[Any, ...], int]:
+def schema_key_lines(text: str) -> dict[tuple[Any, ...], int]:
     """The line of every key and value of a JSON text that json.loads accepted."""
     newlines = [at for at, char in enumerate(text) if char == "\n"]
     lines: dict[tuple[Any, ...], int] = {}
@@ -84,11 +84,11 @@ def _key_lines(text: str) -> dict[tuple[Any, ...], int]:
     return lines
 
 
-def _informative(schema: dict[str, Any]) -> bool:
+def has_constraints(schema: dict[str, Any]) -> bool:
     return bool(schema.get("properties") or "items" in schema or "enum" in schema)
 
 
-class _SchemaMapper:
+class SchemaMapper:
     """Map a JSON Schema onto the output-schema subset the validator enforces.
 
     Every keyword written is one the validator enforces as JSON Schema does;
@@ -114,7 +114,7 @@ class _SchemaMapper:
         return f"{self.file}:{self.lines.get(path, 1)}"
 
     def _skip(self, path: tuple[Any, ...], construct: str, reason: str) -> None:
-        self.not_inferred.append(_not_inferred(self._source(path), construct, reason))
+        self.not_inferred.append(inference_gap(self._source(path), construct, reason))
 
     def node(
         self,
@@ -183,7 +183,7 @@ class _SchemaMapper:
     ) -> str | None:
         declared = value.get("type")
         if "type" not in value:
-            inferred = _enum_type(value.get("enum"))
+            inferred = enum_type(value.get("enum"))
             if inferred is None:
                 self._skip(path, shown, "has no type the subset can state; not written")
             return inferred
@@ -355,7 +355,7 @@ class _SchemaMapper:
         detail: dict[str, Any] = {"schema": out}
         if required is not None:
             detail["required"] = required
-        self.rules.append(_rule(shown, detail, self._source(path), notes))
+        self.rules.append(draft_rule(shown, detail, self._source(path), notes))
 
     @staticmethod
     def _notes(out: dict[str, Any], dropped: list[str], incomplete: bool) -> str:

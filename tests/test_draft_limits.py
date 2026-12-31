@@ -20,7 +20,7 @@ from contract_draft_helpers import (
     _schema,
 )
 
-from llm_preflight import contract_draft, draft_classes
+from llm_preflight import contract_draft, draft_classes, draft_fixtures, draft_rules
 from llm_preflight.config import load_config
 from llm_preflight.contract_draft import build_report
 from llm_preflight.contracts import check_contract
@@ -403,7 +403,7 @@ def test_a_field_with_a_long_path_past_the_cap_is_left_out_and_named(tmp_path):
 
     assert name not in _schema(report)["properties"]
     assert "additionalProperties" not in _schema(report)
-    assert (name, contract_draft._TOO_LONG) in [
+    assert (name, draft_rules.DRAFT_TOO_LONG) in [
         (i["construct"], i["reason"]) for i in report["not_inferred"]
     ]
 
@@ -603,9 +603,9 @@ def test_required_keys_without_a_property_count_in_the_sample(
     ],
 )
 def test_the_sample_size_is_the_length_of_the_sample_as_json_escapes_it(schema):
-    written = json.dumps(contract_draft._synth(schema), separators=(",", ":"))
+    written = json.dumps(draft_fixtures.synthesize(schema), separators=(",", ":"))
 
-    assert contract_draft._sample_size(schema, frozenset()) == len(written)
+    assert draft_fixtures.sample_size(schema, frozenset()) == len(written)
 
 
 def test_a_reused_model_lists_its_validator_and_base_notes_at_each_use(tmp_path):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .adapter_base import TokenUsage, _stream_object
+from .adapter_base import TokenUsage, stream_object
 from .adapter_native import NativeTextClient
 
 
@@ -25,14 +25,14 @@ class CohereClient(NativeTextClient):
         if not isinstance(delta, dict):
             raise TypeError("Cohere returned a malformed delta")
         if event.get("type") == "content-delta":
-            message = _stream_object(delta.get("message"))
-            content = _stream_object(message.get("content"))
+            message = stream_object(delta.get("message"))
+            content = stream_object(message.get("content"))
             return content.get("text"), {}
         if event.get("type") == "message-end":
             if delta.get("finish_reason") != "COMPLETE":
                 raise ValueError("Cohere did not finish a complete text response")
-            raw = _stream_object(delta.get("usage"))
-            billed = _stream_object(raw.get("billed_units"))
+            raw = stream_object(delta.get("usage"))
+            billed = stream_object(raw.get("billed_units"))
             return None, {
                 "input_tokens": billed.get("input_tokens"),
                 "output_tokens": billed.get("output_tokens"),

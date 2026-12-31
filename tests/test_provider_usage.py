@@ -3,11 +3,9 @@ import json
 
 import pytest
 
-from llm_preflight.client import (
-    _dearer_write_family,
-    create_client,
-)
+from llm_preflight.client import create_client
 from llm_preflight.providers import PROVIDER_DEFAULTS
+from llm_preflight.request_options import dearer_write_family
 
 pytestmark = pytest.mark.usefixtures("public_provider_dns")
 
@@ -489,7 +487,7 @@ def test_gpt_sample_says_whether_the_request_could_write(
     ],
 )
 def test_openai_write_surcharge_starts_at_gpt_5_6(provider, name, family):
-    assert _dearer_write_family({"provider": provider, "model": name}) == family
+    assert dearer_write_family({"provider": provider, "model": name}) == family
 
 
 # The `~openai/` aliases OpenRouter lists with a write price, read 2026-12-28.

@@ -30,7 +30,7 @@ PUBLIC_PRICING: dict[tuple[str, str], tuple[float, float, str]] = {
 # Deployment types a bundled Foundry price covers, per model. Microsoft prices
 # each type separately; a type not listed here has no bundled price.
 FOUNDRY_PRICED_DEPLOYMENT_TYPES: dict[str, frozenset[str]] = {}
-_FOUNDRY_HOSTS = (
+FOUNDRY_HOSTS = (
     (".services.ai.azure.com", None),
     (".openai.azure.com", "/openai/v1"),
 )
@@ -61,9 +61,9 @@ PUBLIC_PRICING_DETAILS: dict[tuple[str, str], dict[str, Any]] = {
 
 
 # Sources of a price the package or an overlay file supplied, not the owner's config.
-_SNAPSHOT_SOURCES = ("official snapshot", OVERLAY_SOURCE)
-_OWNER_PRICE_FIELDS = (*RATE_KEYS, "pricing_tiers")
-PRICE_FIELDS = (*_OWNER_PRICE_FIELDS, "pricing_metadata")
+SNAPSHOT_SOURCES = ("official snapshot", OVERLAY_SOURCE)
+OWNER_PRICE_FIELDS = (*RATE_KEYS, "pricing_tiers")
+PRICE_FIELDS = (*OWNER_PRICE_FIELDS, "pricing_metadata")
 
 
 class _Price(NamedTuple):
@@ -78,7 +78,7 @@ class _Price(NamedTuple):
     source: str
 
 
-def _public_price(key: tuple[str, str]) -> _Price | None:
+def lookup_public_price(key: tuple[str, str]) -> _Price | None:
     overlay = active()
     row = overlay.prices.get(key) if overlay else None
     if row is not None:
@@ -102,9 +102,7 @@ def _public_price(key: tuple[str, str]) -> _Price | None:
     )
 
 
-def _rates_in_effect(
-    public: _Price, today: date
-) -> tuple[float, float, dict[str, Any]]:
+def rates_in_effect(public: _Price, today: date) -> tuple[float, float, dict[str, Any]]:
     """A public row's input rate, output rate and details as of `today`."""
     input_price, output_price, details = public.input, public.output, public.details
     if public.change and today >= public.change[0]:
@@ -117,23 +115,23 @@ def _rates_in_effect(
 
 def has_public_price(key: tuple[str, str]) -> bool:
     """Whether the bundle or the active overlay prices this provider and model."""
-    return _public_price(key) is not None
+    return lookup_public_price(key) is not None
 
 
-def _metadata(model: Mapping[str, Any]) -> Any:
+def price_metadata(model: Mapping[str, Any]) -> Any:
     return model.get("pricing_metadata") or {}
 
 
-def _price_source(model: Mapping[str, Any], default: str | None = None) -> Any:
+def price_source(model: Mapping[str, Any], default: str | None = None) -> Any:
     """Where the model's price came from, as `pricing_metadata` records it."""
-    return _metadata(model).get("source", default)
+    return price_metadata(model).get("source", default)
 
 
-def _without_prices(model: dict[str, Any]) -> dict[str, Any]:
+def without_prices(model: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in model.items() if key not in PRICE_FIELDS}
 
 
-def _indexed_tier_rows(model: Mapping[str, Any]) -> list[tuple[int, dict[str, Any]]]:
+def indexed_tier_rows(model: Mapping[str, Any]) -> list[tuple[int, dict[str, Any]]]:
     """Each pricing tier that is a row, with its position in `pricing_tiers`."""
     tiers = model.get("pricing_tiers")
     return [
@@ -143,42 +141,42 @@ def _indexed_tier_rows(model: Mapping[str, Any]) -> list[tuple[int, dict[str, An
     ]
 
 
-def _tier_rows(model: Mapping[str, Any]) -> list[dict[str, Any]]:
-    return [tier for _index, tier in _indexed_tier_rows(model)]
+def tier_rows(model: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [tier for _index, tier in indexed_tier_rows(model)]
 
 
-_BASE_RATE_KEYS = ("input_cost_per_million", "output_cost_per_million")
+BASE_RATE_KEYS = ("input_cost_per_million", "output_cost_per_million")
 
 
-def _has_both_rates(row: Mapping[str, Any]) -> bool:
-    return all(is_rate(row.get(key)) for key in _BASE_RATE_KEYS)
+def has_both_rates(row: Mapping[str, Any]) -> bool:
+    return all(is_rate(row.get(key)) for key in BASE_RATE_KEYS)
 
 
-def _unpriced_above_last_tier(model: Mapping[str, Any]) -> bool:
+def unpriced_above_last_tier(model: Mapping[str, Any]) -> bool:
     """Whether the last tier has a limit and no own rates price larger calls."""
-    tiers = _tier_rows(model)
+    tiers = tier_rows(model)
     return (
         bool(tiers)
         and tiers[-1].get("up_to_input_tokens") is not None
-        and not _has_both_rates(model)
+        and not has_both_rates(model)
     )
 
 
-def _has_usable_pricing(model: Mapping[str, Any]) -> bool:
+def has_usable_pricing(model: Mapping[str, Any]) -> bool:
     """Return whether every input size a call can have has a price."""
-    rows: list[Mapping[str, Any]] = [{**model, **tier} for tier in _tier_rows(model)]
-    return not _unpriced_above_last_tier(model) and all(
-        _has_both_rates(row) for row in rows or [model]
+    rows: list[Mapping[str, Any]] = [{**model, **tier} for tier in tier_rows(model)]
+    return not unpriced_above_last_tier(model) and all(
+        has_both_rates(row) for row in rows or [model]
     )
 
 
-def _price_key(provider: str, model: str) -> tuple[str, str]:
+def public_price_key(provider: str, model: str) -> tuple[str, str]:
     """The key a public price row is looked up by."""
     # Foundry catalog IDs are written in mixed case; bundled rows are lower case.
     return provider, model.lower() if provider == "foundry" else model
 
 
-def _has_explicit_rates(model: Mapping[str, Any]) -> bool:
+def has_explicit_rates(model: Mapping[str, Any]) -> bool:
     return (
         model.get("input_cost_per_million") is not None
         and model.get("output_cost_per_million") is not None
@@ -186,4 +184,4 @@ def _has_explicit_rates(model: Mapping[str, Any]) -> bool:
 
 
 # Price sources a catalog wrote, so a later catalog may take the price back.
-_CATALOG_SOURCES = ("live catalog", "openrouter routed")
+CATALOG_SOURCES = ("live catalog", "openrouter routed")

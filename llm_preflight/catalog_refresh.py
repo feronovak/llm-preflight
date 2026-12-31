@@ -7,13 +7,13 @@ from typing import Any, NamedTuple
 
 from .model_data import is_rate
 from .price_sources import (
-    _CATALOG_SOURCES,
-    _SNAPSHOT_SOURCES,
-    _has_explicit_rates,
-    _has_usable_pricing,
-    _metadata,
-    _price_source,
-    _without_prices,
+    CATALOG_SOURCES,
+    SNAPSHOT_SOURCES,
+    has_explicit_rates,
+    has_usable_pricing,
+    price_metadata,
+    price_source,
+    without_prices,
 )
 
 
@@ -68,7 +68,7 @@ def _apply_listed_price(
     if is_rate(new_write):
         new_write = max(new_write, rates[0])
         item["cache_write_input_cost_per_million"] = new_write
-    sizes = _metadata(live).get("prompt_sizes")
+    sizes = price_metadata(live).get("prompt_sizes")
     item["pricing_metadata"] = {**stamp, **({"prompt_sizes": sizes} if sizes else {})}
     return (
         item,
@@ -79,14 +79,14 @@ def _apply_listed_price(
 
 def _is_owner_price(model: Mapping[str, Any]) -> bool:
     """Whether the price is the owner's, which a catalog refresh keeps."""
-    source = _price_source(model)
+    source = price_source(model)
     if source == "user override":
         return True
-    priced = _has_explicit_rates(model) or _has_usable_pricing(model)
-    return priced and source not in (*_CATALOG_SOURCES, *_SNAPSHOT_SOURCES)
+    priced = has_explicit_rates(model) or has_usable_pricing(model)
+    return priced and source not in (*CATALOG_SOURCES, *SNAPSHOT_SOURCES)
 
 
-def _refresh_from_catalog(
+def refresh_from_catalog(
     model: dict[str, Any],
     live: dict[str, Any] | None,
     listed: bool,
@@ -94,7 +94,7 @@ def _refresh_from_catalog(
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """`model` as the catalog leaves it, and the change to report, if any."""
     key = (model.get("provider", "openai_compatible"), model.get("model"))
-    source = _price_source(model)
+    source = price_source(model)
     if live is not None and not _is_owner_price(model):
         item, old, new = _apply_listed_price(model, live, stamp)
         changed = (
@@ -104,8 +104,8 @@ def _refresh_from_catalog(
             or source != "live catalog"
         )
         return item, _price_change(key, old, new) if changed else None
-    if live is None and listed and source in _CATALOG_SOURCES:
-        item = {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
+    if live is None and listed and source in CATALOG_SOURCES:
+        item = {**without_prices(model), "pricing_metadata": {"source": "unknown"}}
         old = _Quote(_quoted_rates(model), model.get("pricing_tiers") or None)
         return item, _price_change(key, old, _Quote((None, None), None))
     return dict(model), None

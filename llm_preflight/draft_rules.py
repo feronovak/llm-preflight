@@ -12,22 +12,22 @@ MAX_WRITTEN = 10_000  # fields and enum values, each times its depth, and notes
 MAX_SAMPLE = 100_000  # characters of a sample reply
 
 
-_TOO_DEEP = f"it is nested more than {MAX_NESTED} models deep, so it is left out"
-_TOO_WRAPPED = (
+TOO_DEEP = f"it is nested more than {MAX_NESTED} models deep, so it is left out"
+TOO_WRAPPED = (
     f"it is inside more than {MAX_NESTED} lists or annotations, so it is left out"
 )
-_TOO_LONG = (
+DRAFT_TOO_LONG = (
     "the draft is too long to write out one more model, enum or long name, "
     "so it is left out"
 )
-_LONG_SAMPLE = "a sample reply of that length is too long to write"
+LONG_SAMPLE = "a sample reply of that length is too long to write"
 
 
-def _source(file: str, node: ast.AST) -> str:
+def source_location(file: str, node: ast.AST) -> str:
     return f"{file}:{getattr(node, 'lineno', 1)}"
 
 
-def _rule(path: str, value: Any, source: str, note: str) -> dict[str, Any]:
+def draft_rule(path: str, value: Any, source: str, note: str) -> dict[str, Any]:
     """A rule of the report; a note is what makes it partial."""
     status = "partial" if note else "inferred"
     return {
@@ -39,19 +39,19 @@ def _rule(path: str, value: Any, source: str, note: str) -> dict[str, Any]:
     }
 
 
-def _not_inferred(source: str, construct: str, reason: str) -> dict[str, str]:
+def inference_gap(source: str, construct: str, reason: str) -> dict[str, str]:
     return {"source": source, "construct": construct, "reason": reason}
 
 
-def _skipped(path: str, reason: str) -> dict[str, str]:
+def skipped_file(path: str, reason: str) -> dict[str, str]:
     return {"path": path, "reason": reason}
 
 
-def _names(node: ast.AST) -> set[str]:
+def referenced_names(node: ast.AST) -> set[str]:
     return {item.id for item in ast.walk(node) if isinstance(item, ast.Name)}
 
 
-def _enum_type(values: Any) -> str | None:
+def enum_type(values: Any) -> str | None:
     if not isinstance(values, list) or not values:
         return None
     if all(isinstance(item, str) for item in values):

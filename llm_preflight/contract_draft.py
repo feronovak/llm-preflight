@@ -21,7 +21,7 @@ from .contracts import (
     validate_output_schema,
     validation_evaluator,
 )
-from .draft_annotations import _class_schema, _Context
+from .draft_annotations import AnnotationContext, class_schema
 from .draft_classes import (
     At,
     Call,
@@ -38,25 +38,23 @@ from .draft_classes import (
 from .draft_fixtures import (
     MAX_CONFLICTS,
     MAX_REPO_FIXTURES,
-    _accepts,
-    _drop_long_lists,
-    _fail_fixtures,
-    _repo_fixtures,
-    _sample_size,
-    _synth,
-    _text,
+    accepts_response,
+    drop_long_lists,
+    failure_fixtures,
+    fixture_text,
+    repository_fixtures,
+    synthesize,
 )
 from .draft_presentation import format_report, next_commands
 from .draft_rules import (
-    _TOO_LONG,
     MAX_NESTED,
     MAX_SAMPLE,
     MAX_WRITTEN,
-    _names,
-    _rule,
-    _skipped,
+    draft_rule,
+    referenced_names,
+    skipped_file,
 )
-from .draft_schema import _informative, _key_lines, _SchemaMapper
+from .draft_schema import SchemaMapper, has_constraints, schema_key_lines
 from .redaction import redact_secrets
 from .scan.files import project_files
 from .scan.python import dotted_name
@@ -73,10 +71,6 @@ __all__ = [
     "MAX_TOTAL_BYTES",
     "MAX_WRITTEN",
     "SCHEMA_VERSION",
-    "_TOO_LONG",
-    "_accepts",
-    "_sample_size",
-    "_synth",
     "build_report",
     "exit_code",
     "format_report",
@@ -157,7 +151,7 @@ class _Reader:
         return path.as_posix().removeprefix(self.top).lstrip("/")
 
     def _skip(self, name: str, reason: str) -> None:
-        self.skipped.append(_skipped(name, reason))
+        self.skipped.append(skipped_file(name, reason))
 
     def _load(self, selected: list[Path]) -> None:
         total = 0
@@ -397,11 +391,11 @@ def _reply_names(
 
 def _assignments(node: ast.AST) -> list[tuple[set[str], ast.expr]]:
     if isinstance(node, ast.Assign):
-        return [({n for t in node.targets for n in _names(t)}, node.value)]
+        return [({n for t in node.targets for n in referenced_names(t)}, node.value)]
     if isinstance(node, (ast.AnnAssign, ast.AugAssign)) and node.value is not None:
-        return [(_names(node.target), node.value)]
+        return [(referenced_names(node.target), node.value)]
     if isinstance(node, ast.NamedExpr):
-        return [(_names(node.target), node.value)]
+        return [(referenced_names(node.target), node.value)]
     return []
 
 
@@ -470,16 +464,16 @@ def _response_files(root: Path, skipped: list[dict[str, str]]) -> list[Path]:
         for name in dirs:
             if (Path(current) / name).is_symlink():
                 relative = (Path(current) / name).relative_to(root).as_posix()
-                skipped.append(_skipped(relative, "is a symlink"))
+                skipped.append(skipped_file(relative, "is a symlink"))
         for name in [*dirs, *files]:
             if name.startswith("."):
                 relative = (Path(current) / name).relative_to(root).as_posix()
-                skipped.append(_skipped(relative, "hidden"))
+                skipped.append(skipped_file(relative, "hidden"))
         dirs[:] = sorted(name for name in dirs if not name.startswith("."))
         found += [Path(current) / name for name in files if not name.startswith(".")]
         if len(found) > MAX_FILES:
             reason = f"more than {MAX_FILES} files; the rest were not read"
-            skipped.append(_skipped(".", reason))
+            skipped.append(skipped_file(".", reason))
             return sorted(found)[:MAX_FILES]
     return sorted(found)
 
@@ -509,30 +503,32 @@ def read_responses(path: Path) -> _Responses:
     for file in _response_files(path, recorded.skipped) if is_folder else [path]:
         name = file.relative_to(path).as_posix() if is_folder else file.name
         if is_folder and file.is_symlink():
-            recorded.skipped.append(_skipped(name, "is a symlink"))
+            recorded.skipped.append(skipped_file(name, "is a symlink"))
             continue
         if not file.is_file():
             continue
         if file.stat().st_size > MAX_FILE_BYTES:
-            recorded.skipped.append(_skipped(name, "larger than the 1 MiB file cap"))
+            recorded.skipped.append(
+                skipped_file(name, "larger than the 1 MiB file cap")
+            )
             continue
         try:
             text = file.read_bytes().decode("utf-8")
         except UnicodeDecodeError:
-            recorded.skipped.append(_skipped(name, "not valid UTF-8"))
+            recorded.skipped.append(skipped_file(name, "not valid UTF-8"))
             continue
         pieces = _response_pieces(file, text)
         if not pieces:
-            recorded.skipped.append(_skipped(name, "empty"))
+            recorded.skipped.append(skipped_file(name, "empty"))
         for number, piece in pieces:
             source = f"{name}:{number}"
             if redact_secrets(piece) != piece:
                 recorded.skipped.append(
-                    _skipped(source, "looks like it holds a secret")
+                    skipped_file(source, "looks like it holds a secret")
                 )
             elif len(recorded.items) >= MAX_RESPONSES:
                 reason = f"more than {MAX_RESPONSES} responses; the rest were not read"
-                recorded.skipped.append(_skipped(name, reason))
+                recorded.skipped.append(skipped_file(name, reason))
                 return recorded
             else:
                 label = source if file.suffix.casefold() == ".jsonl" else name
@@ -548,7 +544,7 @@ def _response_fixtures(
     passes: list[dict[str, str]] = []
     conflicts: list[dict[str, str]] = []
     for item in recorded.items:
-        if _accepts(item["response"], evaluator):
+        if accepts_response(item["response"], evaluator):
             passes.append({**item, "origin": "responses"})
         else:
             conflicts.append(
@@ -723,8 +719,8 @@ def _draft(
     candidate: tuple[Class, str, list[_Site]],
 ) -> dict[str, Any]:
     cls, shape, found = candidate
-    ctx = _Context(index)
-    mapped = _class_schema(cls, ctx, "$")
+    ctx = AnnotationContext(index)
+    mapped = class_schema(cls, ctx, "$")
     report["target"] = {
         "file": cls.file,
         "line": cls.node.lineno,
@@ -740,7 +736,7 @@ def _draft(
     ):
         report["todo"] = ["No field of the model could be inferred; see not_inferred."]
         return report
-    _drop_long_lists(schema, ctx.rules)
+    drop_long_lists(schema, ctx.rules)
     if shape == "list":
         schema = {"type": "array", "items": schema}
     consumer, source = _parser(found)
@@ -759,7 +755,9 @@ def _draft(
         if consumer
         else "no response parser was found at the call site, so none is declared"
     )
-    ctx.rules.append(_rule("validation.consumer", consumer, source or fallback, note))
+    ctx.rules.append(
+        draft_rule("validation.consumer", consumer, source or fallback, note)
+    )
     _finish(report, inputs.reader, validation, inputs.recorded)
     return report
 
@@ -777,7 +775,7 @@ def _draft_schema_file(
     modern = isinstance(dialect, str) and any(
         year in dialect for year in ("2019-09", "2020-12")
     )
-    mapper = _SchemaMapper(file, _key_lines(text), modern)
+    mapper = SchemaMapper(file, schema_key_lines(text), modern)
     schema = mapper.node(value, (), "$")
     title = value.get("title") if isinstance(value, dict) else None
     name = (
@@ -808,14 +806,14 @@ def _draft_schema_file(
     }
     report["not_inferred"] = mapper.not_inferred
     report["rules"] = mapper.rules
-    if schema is None or not _informative(schema):
+    if schema is None or not has_constraints(schema):
         report["todo"] = [
             "No constraint of the schema could be inferred; see not_inferred."
         ]
         return report
-    _drop_long_lists(schema, mapper.rules)
+    drop_long_lists(schema, mapper.rules)
     note = "a schema file has no call site, so no response parser is declared"
-    mapper.rules.append(_rule("validation.consumer", None, f"{file}:1", note))
+    mapper.rules.append(draft_rule("validation.consumer", None, f"{file}:1", note))
     _finish(report, reader, {"json_schema": schema}, recorded, exclude=file)
     return report
 
@@ -832,13 +830,13 @@ def _draft_fixtures(
     schema = validation["json_schema"]
     evaluator = validation_evaluator(validation)
     passes, conflicts = _response_fixtures(recorded, evaluator)
-    repo_passes, repo_conflicts, skipped = _repo_fixtures(
+    repo_passes, repo_conflicts, skipped = repository_fixtures(
         reader.json_files, schema, evaluator, exclude
     )
     passes += repo_passes
     conflicts = (conflicts + repo_conflicts)[:MAX_CONFLICTS]
     if not passes:
-        text = _text(_synth(schema))
+        text = fixture_text(synthesize(schema))
         passes = [
             {
                 "name": "synthesized pass",
@@ -850,7 +848,9 @@ def _draft_fixtures(
     base = next(
         (item["response"] for item in passes if _is_json(item["response"])), None
     )
-    fails = _fail_fixtures(schema, base or _text(_synth(schema)), evaluator)
+    fails = failure_fixtures(
+        schema, base or fixture_text(synthesize(schema)), evaluator
+    )
     fixtures = [(item, "pass") for item in passes]
     fixtures += [(item, "fail") for item in fails]
     return fixtures, conflicts, skipped

@@ -45,8 +45,8 @@ from .retirements import (
     selected_snapshot,
 )
 from .saved_reports import (
-    _format_cost,
-    _format_number,
+    format_cost,
+    format_number,
     render_job_summary,
     render_report_html,
 )
@@ -587,8 +587,8 @@ def _timing_cells(
     return [
         *(format_seconds(summary["latency_seconds"][p]) for p in percentiles),
         format_seconds(summary["ttft_seconds"]["p50"]),
-        _format_number(summary["output_tokens_per_second"]["p50"], 1),
-        _format_cost(cost),
+        format_number(summary["output_tokens_per_second"]["p50"], 1),
+        format_cost(cost),
     ]
 
 

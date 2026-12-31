@@ -12,7 +12,7 @@ from .decision import (
     legacy_cost_evidence,
     summary_entries,
 )
-from .result_validation import _number, _rate, _validate_result
+from .result_validation import bounded_rate, finite_number, validate_result
 
 if TYPE_CHECKING:
     from .shapes import Result
@@ -65,7 +65,7 @@ def _latency(summary: Mapping[str, Any], percentile: str) -> float | None:
     latency = summary.get("latency_seconds", {})
     if not isinstance(latency, dict):
         return None
-    return _number(latency.get(percentile))
+    return finite_number(latency.get(percentile))
 
 
 def _model_rows(result: Result) -> list[dict[str, Any]]:
@@ -78,16 +78,18 @@ def _model_rows(result: Result) -> list[dict[str, Any]]:
                 {
                     "model": _model_id(model, result["models"]),
                     "profile": "" if profile is None else f"profile {index}",
-                    "requests": _number(summary.get("requests")),
-                    "failed": _number(summary.get("failed")),
-                    "contract_failures": _number(summary.get("contract_only_failures")),
-                    "valid_rate": _rate(summary.get("valid_output_rate")),
-                    "success_rate": _rate(summary.get("success_rate")),
+                    "requests": finite_number(summary.get("requests")),
+                    "failed": finite_number(summary.get("failed")),
+                    "contract_failures": finite_number(
+                        summary.get("contract_only_failures")
+                    ),
+                    "valid_rate": bounded_rate(summary.get("valid_output_rate")),
+                    "success_rate": bounded_rate(summary.get("success_rate")),
                     "latency_p50": _latency(summary, "p50"),
                     "latency_p95": _latency(summary, "p95"),
                     "input_tokens": _usage_value(summary, "input_tokens"),
                     "output_tokens": _usage_value(summary, "output_tokens"),
-                    "cost": _number(summary.get("estimated_cost_usd")),
+                    "cost": finite_number(summary.get("estimated_cost_usd")),
                 }
             )
     return rows
@@ -101,7 +103,7 @@ def _usage_value(summary: Mapping[str, Any], field: str) -> float | None:
         "requests", 0
     ):
         return None
-    return _number(summary.get(field))
+    return finite_number(summary.get(field))
 
 
 def _decision(result: Result) -> tuple[str, str]:
@@ -175,7 +177,7 @@ def _pricing_rows(result: Result) -> list[dict[str, str]]:
     return rows
 
 
-def _format_number(value: float | None, digits: int = 3) -> str:
+def format_number(value: float | None, digits: int = 3) -> str:
     if value is None:
         return "n/a"
     return f"{value:.{digits}f}"
@@ -185,7 +187,7 @@ def _format_percent(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0%}"
 
 
-def _format_cost(value: float | None) -> str:
+def format_cost(value: float | None) -> str:
     return "n/a" if value is None else f"${value:.6f}"
 
 
@@ -194,9 +196,9 @@ def _row_label(row: dict[str, Any], model: str) -> str:
 
 
 def _total_cost_text(data: dict[str, Any], separator: str) -> str:
-    text = _format_cost(data["cost"])
+    text = format_cost(data["cost"])
     if data["priced_cost"] is not None:
-        subtotal = _format_cost(data["priced_cost"])
+        subtotal = format_cost(data["priced_cost"])
         text += f"{separator}Known cost subtotal: {subtotal} (incomplete)"
     return text
 
@@ -224,7 +226,7 @@ def _markdown_text(value: str) -> str:
 
 
 def _report_data(payload: Any) -> dict[str, Any]:
-    result = _validate_result(payload)
+    result = validate_result(payload)
     state, reason = _decision(result)
     comparability, regressions, baseline_state = _comparability(result)
     rows = _model_rows(result)
@@ -248,7 +250,7 @@ def _report_data(payload: Any) -> dict[str, Any]:
     cost = None if not costs or any(value is None for value in costs) else sum(costs)
     if "cost_coverage" in result:
         # Modern results account for warmups and partial evidence at sample level.
-        cost = _number(result.get("total_estimated_cost_usd"))
+        cost = finite_number(result.get("total_estimated_cost_usd"))
         requests = sum(
             model.get(phase, {}).get("requests", 0)
             for model in result["models"]
@@ -268,7 +270,9 @@ def _report_data(payload: Any) -> dict[str, Any]:
             "output_tokens",
         )
     subtotal = (
-        _number(result.get("priced_cost_usd")) if cost is None and not legacy else None
+        finite_number(result.get("priced_cost_usd"))
+        if cost is None and not legacy
+        else None
     )
     contract_failures = (
         None
@@ -327,21 +331,21 @@ def render_job_summary(payload: Any) -> str:
     )
     for row in data["models"]:
         label = _row_label(row, _markdown_text(row["model"]))
-        tokens = f"{_format_number(row['input_tokens'], 0)}/{_format_number(row['output_tokens'], 0)}"
+        tokens = f"{format_number(row['input_tokens'], 0)}/{format_number(row['output_tokens'], 0)}"
         lines.append(
             f"| `{label}` | {_format_percent(row['valid_rate'])} | "
-            f"{_format_number(row['requests'], 0)} | "
-            f"{_format_number(row['latency_p95'])}s | {tokens} | "
-            f"{_format_cost(row['cost'])} |"
+            f"{format_number(row['requests'], 0)} | "
+            f"{format_number(row['latency_p95'])}s | {tokens} | "
+            f"{format_cost(row['cost'])} |"
         )
     lines.extend(
         [
             "",
             (
-                f"Requests: {_format_number(data['requests'], 0)} · "
-                f"Contract-only failures: {_format_number(data['contract_failures'], 0)} · "
-                f"Usage: {_format_number(data['input_tokens'], 0)} input / "
-                f"{_format_number(data['output_tokens'], 0)} output tokens · "
+                f"Requests: {format_number(data['requests'], 0)} · "
+                f"Contract-only failures: {format_number(data['contract_failures'], 0)} · "
+                f"Usage: {format_number(data['input_tokens'], 0)} input / "
+                f"{format_number(data['output_tokens'], 0)} output tokens · "
                 f"Estimated cost: {_total_cost_text(data, ' · ')}"
             ),
             "",
@@ -387,10 +391,10 @@ def _html_row(row: dict[str, Any]) -> str:
         "<tr>"
         f'<th scope="row">{cell(_row_label(row, row["model"]))}</th>'
         f"<td>{cell(_format_percent(row['valid_rate']))}</td>"
-        f"<td>{cell(_format_number(row['requests'], 0))}</td>"
-        f"<td>{cell(_format_number(row['latency_p50']))} / {cell(_format_number(row['latency_p95']))} s</td>"
-        f"<td>{cell(_format_number(row['input_tokens'], 0))} / {cell(_format_number(row['output_tokens'], 0))}</td>"
-        f"<td>{cell(_format_cost(row['cost']))}</td>"
+        f"<td>{cell(format_number(row['requests'], 0))}</td>"
+        f"<td>{cell(format_number(row['latency_p50']))} / {cell(format_number(row['latency_p95']))} s</td>"
+        f"<td>{cell(format_number(row['input_tokens'], 0))} / {cell(format_number(row['output_tokens'], 0))}</td>"
+        f"<td>{cell(format_cost(row['cost']))}</td>"
         "</tr>"
     )
 
@@ -417,7 +421,7 @@ def _html_results(data: dict[str, Any]) -> str:
         '<tr><td colspan="6">No model measurements recorded.</td></tr>'
     )
     return f"""<h2>Results</h2>
-<p>Contract validity: {escaped(_format_percent(data["valid_rate"]))}; contract-only failures: {escaped(_format_number(data["contract_failures"], 0))}</p>
+<p>Contract validity: {escaped(_format_percent(data["valid_rate"]))}; contract-only failures: {escaped(format_number(data["contract_failures"], 0))}</p>
 <table>
 <thead><tr><th>Provider/model</th><th>Contract validity</th><th>Requests</th><th>Latency p50 / p95</th><th>Input / output tokens</th><th>Estimated cost</th></tr></thead>
 <tbody>{rows}</tbody>
@@ -433,7 +437,7 @@ def _html_totals(data: dict[str, Any]) -> str:
     )
     return f"""<h2>Totals</h2>
 {legacy_note}
-<p>Requests: {escaped(_format_number(data["requests"], 0))}; usage: {escaped(_format_number(data["input_tokens"], 0))} input / {escaped(_format_number(data["output_tokens"], 0))} output tokens; estimated cost: {escaped(_total_cost_text(data, "; "))}</p>"""
+<p>Requests: {escaped(format_number(data["requests"], 0))}; usage: {escaped(format_number(data["input_tokens"], 0))} input / {escaped(format_number(data["output_tokens"], 0))} output tokens; estimated cost: {escaped(_total_cost_text(data, "; "))}</p>"""
 
 
 def _html_provenance(data: dict[str, Any]) -> str:

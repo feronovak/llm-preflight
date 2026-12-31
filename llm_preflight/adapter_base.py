@@ -13,9 +13,9 @@ from typing import Any
 
 from .pricing import valid_token_count
 from .request_options import (
-    _adds_default_tier,
-    _cache_write_settings,
-    _dearer_write_family,
+    adds_default_tier,
+    cache_write_settings,
+    dearer_write_family,
     longer_cache_settings,
     may_bill_hosted_fee,
     unpriced_tier_settings,
@@ -162,15 +162,15 @@ class ProviderClient(HTTPTransport):
             **(
                 {"unreported_cache_write": True}
                 if usage.get("cache_write_input_tokens") is None
-                and _dearer_write_family(self.model) == "qwen"
-                and _cache_write_settings(self.model, request_options, "qwen")
+                and dearer_write_family(self.model) == "qwen"
+                and cache_write_settings(self.model, request_options, "qwen")
                 else {}
             ),
             **(
                 {"possible_cache_write": True}
                 if usage.get("cache_write_input_tokens") is None
-                and _dearer_write_family(self.model) == "openai"
-                and _cache_write_settings(self.model, request_options, "openai")
+                and dearer_write_family(self.model) == "openai"
+                and cache_write_settings(self.model, request_options, "openai")
                 else {}
             ),
             "output_tokens": usage.get("output_tokens"),
@@ -182,7 +182,7 @@ class ProviderClient(HTTPTransport):
         endpoint = self.endpoint()
         require_http_url(endpoint)
         body = self.body(prompt, request_options)
-        if _adds_default_tier(self.model, request_options):
+        if adds_default_tier(self.model, request_options):
             body["service_tier"] = "default"
         return urllib.request.Request(
             endpoint,
@@ -292,7 +292,7 @@ TOOL_CALL_ERROR = (
 )
 
 
-def _stream_object(value: Any) -> dict[str, Any]:
+def stream_object(value: Any) -> dict[str, Any]:
     if value is None:
         return {}
     if not isinstance(value, dict):

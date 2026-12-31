@@ -8,12 +8,12 @@ from datetime import date
 from typing import Any
 
 from . import clock
-from .catalog_refresh import _refresh_from_catalog
+from .catalog_refresh import refresh_from_catalog
 from .costing import (
-    _UNREAD_PROMPT_SIZES_ABOVE,
     ANTHROPIC_US_INFERENCE_MULTIPLIER,
     DEARER_WRITE_AUTHORS,
     GEMINI_4_WRITES_BILLED_FROM,
+    UNREAD_PROMPT_SIZES_ABOVE,
     bills_gemini_writes,
     cache_writes_unread,
     default_lifetime_write_rate,
@@ -43,30 +43,30 @@ from .model_data import (
     require_tier_limits,
 )
 from .price_sources import (
-    _BASE_RATE_KEYS,
-    _CATALOG_SOURCES,
-    _FOUNDRY_HOSTS,
-    _OWNER_PRICE_FIELDS,
-    _SNAPSHOT_SOURCES,
+    BASE_RATE_KEYS,
+    CATALOG_SOURCES,
+    FOUNDRY_HOSTS,
     FOUNDRY_PRICED_DEPLOYMENT_TYPES,
+    OWNER_PRICE_FIELDS,
     PRICE_FIELDS,
     PUBLIC_PRICING,
     PUBLIC_PRICING_CHANGES,
     PUBLIC_PRICING_DETAILS,
     PUBLIC_PRICING_SOURCES,
-    _has_both_rates,
-    _has_explicit_rates,
-    _has_usable_pricing,
-    _indexed_tier_rows,
-    _metadata,
-    _price_key,
-    _price_source,
-    _public_price,
-    _rates_in_effect,
-    _tier_rows,
-    _unpriced_above_last_tier,
-    _without_prices,
+    SNAPSHOT_SOURCES,
+    has_both_rates,
+    has_explicit_rates,
     has_public_price,
+    has_usable_pricing,
+    indexed_tier_rows,
+    lookup_public_price,
+    price_metadata,
+    price_source,
+    public_price_key,
+    rates_in_effect,
+    tier_rows,
+    unpriced_above_last_tier,
+    without_prices,
 )
 from .providers import PROVIDER_DEFAULTS, bedrock_region
 from .retirements import DEFAULT_MAX_AGE_DAYS, GEMINI_MODEL_REDIRECTS
@@ -133,7 +133,7 @@ def _foundry_price_applies(model: dict[str, Any]) -> bool:
             host.endswith(suffix)
             and host.count(".") == suffix.count(".")
             and (exact is None or path == exact)
-            for suffix, exact in _FOUNDRY_HOSTS
+            for suffix, exact in FOUNDRY_HOSTS
         )
     )
     return on_azure and model.get("deployment_type") in (
@@ -157,37 +157,37 @@ def _route_voids_public_price(provider: str, model: dict[str, Any]) -> bool:
 def apply_public_pricing(
     model: dict[str, Any], today: date | None = None
 ) -> dict[str, Any]:
-    if _has_explicit_rates(model):
-        if _metadata(model) and _price_source(model) not in _SNAPSHOT_SOURCES:
+    if has_explicit_rates(model):
+        if price_metadata(model) and price_source(model) not in SNAPSHOT_SOURCES:
             return model
         # A prior pricing-refresh --write may have persisted an older bundled
         # snapshot.  Reapply the package snapshot so upgrading the package is
         # sufficient to refresh direct-provider prices.
-        if _price_source(model) not in _SNAPSHOT_SOURCES:
+        if price_source(model) not in SNAPSHOT_SOURCES:
             return {**model, "pricing_metadata": {"source": "user override"}}
     provider = model.get("provider", "openai_compatible")
     if provider == "foundry" and not isinstance(model["model"], str):
         raise ValueError(f"'model' must be a string, got {model['model']!r}")
-    key = _price_key(provider, model["model"])
-    public = _public_price(key)
+    key = public_price_key(provider, model["model"])
+    public = lookup_public_price(key)
     if public is not None and _route_voids_public_price(key[0], model):
-        return {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
+        return {**without_prices(model), "pricing_metadata": {"source": "unknown"}}
     if public is None:
         if key[0] == "gemini" and key[1] in GEMINI_MODEL_REDIRECTS:
             # Clear persisted package rates, while the override guard above
             # preserves an owner's explicitly reviewed effective-route price.
-            return {**_without_prices(model), "pricing_metadata": {"source": "unknown"}}
+            return {**without_prices(model), "pricing_metadata": {"source": "unknown"}}
         return model
-    input_price, output_price, details = _rates_in_effect(
+    input_price, output_price, details = rates_in_effect(
         public, today or clock.today_utc()
     )
     # An overlay row and a bundled row replace each other whole, so no rate
     # persisted from one may fill a gap in the other. A row priced again by the
     # same layer keeps its rates, so pricing twice equals pricing once.
-    persisted = _price_source(model)
-    crosses_layers = persisted in _SNAPSHOT_SOURCES and persisted != public.source
+    persisted = price_source(model)
+    crosses_layers = persisted in SNAPSHOT_SOURCES and persisted != public.source
     base = (
-        _without_prices(model)
+        without_prices(model)
         if crosses_layers
         else {key: value for key, value in model.items() if key != "pricing_tiers"}
     )
@@ -218,7 +218,7 @@ def _ignored_price_fields(
     """The price fields `model` sets that `applied` drops or changes."""
     return [
         field
-        for field in _OWNER_PRICE_FIELDS
+        for field in OWNER_PRICE_FIELDS
         if model.get(field) is not None and model[field] != applied.get(field)
     ]
 
@@ -230,13 +230,13 @@ def drops_owner_price(model: Mapping[str, Any], priced: Mapping[str, Any]) -> bo
     a later snapshot takes it for its own. A catalog replacement does not
     count: it is listed as a price change.
     """
-    source = _price_source(priced)
-    if _price_source(model) in (*_CATALOG_SOURCES, *_SNAPSHOT_SOURCES):
+    source = price_source(priced)
+    if price_source(model) in (*CATALOG_SOURCES, *SNAPSHOT_SOURCES):
         return False
-    if source in _CATALOG_SOURCES:
+    if source in CATALOG_SOURCES:
         return False
-    if source in _SNAPSHOT_SOURCES:
-        return any(model.get(field) is not None for field in _OWNER_PRICE_FIELDS)
+    if source in SNAPSHOT_SOURCES:
+        return any(model.get(field) is not None for field in OWNER_PRICE_FIELDS)
     return bool(_ignored_price_fields(model, priced))
 
 
@@ -269,11 +269,11 @@ def owner_price_warnings(
         if key in seen:
             continue
         seen.add(key)
-        if _has_explicit_rates(model):
+        if has_explicit_rates(model):
             continue
         applied = resolved.get(key) or {}
-        source = _price_source(applied)
-        if source not in _SNAPSHOT_SOURCES:
+        source = price_source(applied)
+        if source not in SNAPSHOT_SOURCES:
             continue
         ignored = [
             _ignored_owner_field(field, model[field], applied.get(field))
@@ -293,7 +293,7 @@ def owner_price_warnings(
                         "output_cost_per_million together"
                     ),
                     "source": source,
-                    "as_of": _metadata(applied).get("as_of"),
+                    "as_of": price_metadata(applied).get("as_of"),
                 }
             )
     return warnings
@@ -341,12 +341,12 @@ def price_layer(entry: Mapping[str, Any]) -> str | None:
 
     Never the row's own `source` text, which an owner's config may write.
     """
-    if not _has_usable_pricing(entry):
+    if not has_usable_pricing(entry):
         return None
     source = entry.get("source")
     if source == "official snapshot":
         # A config can write this label on a model the bundle does not price.
-        key = _price_key(entry["provider"], entry["model"])
+        key = public_price_key(entry["provider"], entry["model"])
         return "bundled" if key in PUBLIC_PRICING else None
     if source == OVERLAY_SOURCE:
         return "overlay"
@@ -355,7 +355,7 @@ def price_layer(entry: Mapping[str, Any]) -> str | None:
     # pay the catalog rate.
     metadata = entry.get("pricing_metadata")
     read = isinstance(metadata, dict) and metadata.get("prompt_sizes") == "all"
-    if source in _CATALOG_SOURCES and (read or not entry.get("pricing_tiers")):
+    if source in CATALOG_SOURCES and (read or not entry.get("pricing_tiers")):
         return "catalog"
     return "owner"
 
@@ -411,7 +411,7 @@ def pricing_check_passes(report: dict[str, Any], strict: bool) -> bool:
         return bool(report["enforcement_ok"])
     return not any(
         entry["status"] == "unknown"
-        or (entry["status"] == "stale" and entry["source"] not in _SNAPSHOT_SOURCES)
+        or (entry["status"] == "stale" and entry["source"] not in SNAPSHOT_SOURCES)
         for entry in report["models"]
         if not entry.get("pricing_exempt")
     )
@@ -419,13 +419,13 @@ def pricing_check_passes(report: dict[str, Any], strict: bool) -> bool:
 
 def _coverage_entry(model: dict[str, Any]) -> dict[str, Any]:
     name = model["model"]
-    metadata = _metadata(model)
+    metadata = price_metadata(model)
     return {
         "provider": model.get("provider", "openai_compatible"),
         "model": name,
         "name": model.get("name", name),
         "status": "priced",
-        "source": _price_source(model, "unknown"),
+        "source": price_source(model, "unknown"),
         "source_url": metadata.get("source_url"),
         "as_of": metadata.get("as_of"),
         "remediation": None,
@@ -470,7 +470,7 @@ def _stale_remediation(source: Any, provider: str) -> str:
     overlay = active()
     if source == OVERLAY_SOURCE and overlay:
         return f"review the price in {overlay.label} and set a newer as_of"
-    refreshable = source in _CATALOG_SOURCES or source in _SNAPSHOT_SOURCES
+    refreshable = source in CATALOG_SOURCES or source in SNAPSHOT_SOURCES
     if source == "user override" or (provider == "openrouter" and not refreshable):
         return "refresh the reviewed user override or set a newer as-of date"
     if provider == "openrouter":
@@ -487,8 +487,8 @@ def _stale_problem(
     """The problem with a dated price that is too old to use."""
     source = entry["source"]
     should_expire = enforce_override_freshness or source in {
-        *_SNAPSHOT_SOURCES,
-        *_CATALOG_SOURCES,
+        *SNAPSHOT_SOURCES,
+        *CATALOG_SOURCES,
     }
     age_days = (current - date.fromisoformat(entry["as_of"])).days
     if not should_expire or age_days <= max_age_days:
@@ -530,7 +530,7 @@ _UNREAD_PRICES = (
         "prompt_sizes_unread",
         (
             "the saved price does not say what long prompts cost, so the cost "
-            f"above {_UNREAD_PROMPT_SIZES_ABOVE:,} input tokens is unknown"
+            f"above {UNREAD_PROMPT_SIZES_ABOVE:,} input tokens is unknown"
         ),
     ),
 )
@@ -559,7 +559,7 @@ def _classify_pricing(
         entry["source"] = "mock fixture"
         entry["pricing_exempt"] = True
         return {"entry": entry, "warning": None}
-    if not _has_usable_pricing(model):
+    if not has_usable_pricing(model):
         return _pricing_problem(
             entry,
             "unknown",
@@ -590,30 +590,30 @@ def _null_tier_remediation(
             for tier, keys in zip(tiers, nulls, strict=True)
         ],
     }
-    if _has_usable_pricing(filled):
+    if has_usable_pricing(filled):
         return advice
     return f"{advice}; then {_unknown_price_remediation(filled)}"
 
 
 def _unknown_price_remediation(model: Mapping[str, Any]) -> str:
     """Say what to change so that every input size has a price."""
-    tiers = _tier_rows(model)
+    tiers = tier_rows(model)
     # A null tier rate overrides the model's own rate, so it needs its own value.
     nulls = [
-        {key for key in _BASE_RATE_KEYS if key in tier and tier[key] is None}
+        {key for key in BASE_RATE_KEYS if key in tier and tier[key] is None}
         for tier in tiers
     ]
     if any(nulls):
         return _null_tier_remediation(model, tiers, nulls)
     # An open range comes first: a catalog refresh never prices a `user override` row.
-    if _unpriced_above_last_tier(model):
+    if unpriced_above_last_tier(model):
         advice = "set input_cost_per_million and output_cost_per_million"
         # Without its limit the model stays unknown if a tier still lacks a rate.
-        if all(_has_both_rates({**model, **tier}) for tier in tiers):
+        if all(has_both_rates({**model, **tier}) for tier in tiers):
             return f"{advice}, or remove the last limit"
         return advice
     if model.get("provider") == "openrouter":
-        if _price_source(model) == "user override":
+        if price_source(model) == "user override":
             return "set input_cost_per_million and output_cost_per_million"
         return "refresh the OpenRouter catalog price"
     return (
@@ -626,7 +626,7 @@ def require_valid_prices(models: list[dict[str, Any]]) -> None:
     for model in models:
         rows = [("", model)] + [
             (f"pricing_tiers[{index}].", tier)
-            for index, tier in _indexed_tier_rows(model)
+            for index, tier in indexed_tier_rows(model)
         ]
         for where, row in rows:
             for key in RATE_KEYS:
@@ -669,13 +669,13 @@ def apply_live_catalog_pricing(
 
 
 def _ledger_entry(model: dict[str, Any]) -> dict[str, Any]:
-    metadata = _metadata(model)
+    metadata = price_metadata(model)
     return {
         "provider": model.get("provider", "openai_compatible"),
         "model": model["model"],
         "input_cost_per_million": model.get("input_cost_per_million"),
         "output_cost_per_million": model.get("output_cost_per_million"),
-        "source": _price_source(model, "unknown"),
+        "source": price_source(model, "unknown"),
         "as_of": metadata.get("as_of"),
         "refreshed_at": metadata.get("refreshed_at"),
         "source_url": metadata.get("source_url"),
@@ -715,13 +715,13 @@ def resolve_pricing(
     prices = {
         (item.get("provider"), item.get("model")): item
         for item in catalog
-        if _has_explicit_rates(item)
+        if has_explicit_rates(item)
     }
     updated: list[dict[str, Any]] = []
     changes: list[dict[str, Any]] = []
     for model in models:
         key = (model.get("provider", "openai_compatible"), model.get("model"))
-        item, change = _refresh_from_catalog(
+        item, change = refresh_from_catalog(
             model, prices.get(key), key in listed, stamp
         )
         if change is not None:

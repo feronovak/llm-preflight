@@ -234,10 +234,15 @@ def test_mock_run_writes_nothing(tmp_path):
 
 
 @pytest.mark.usefixtures("discovery")
-def test_paid_result_that_cannot_be_saved_is_returned(tmp_path, monkeypatch):
+@pytest.mark.parametrize("partial_saved", [True, False], ids=["partial", "both-failed"])
+def test_paid_result_that_cannot_be_saved_is_returned(
+    tmp_path, monkeypatch, partial_saved
+):
     def full_disk(result, output_dir):
         raise OSError("disk full")
 
+    if not partial_saved:
+        monkeypatch.setattr(runner.PrivateLines, "add", full_disk)
     monkeypatch.setattr(runner, "save_result", full_disk)
     _paid_config(tmp_path)
 
@@ -246,7 +251,11 @@ def test_paid_result_that_cannot_be_saved_is_returned(tmp_path, monkeypatch):
     content = reply["structuredContent"]
     assert reply["isError"] is True
     assert "disk full" in content["error"]
-    assert ".partial.jsonl" in content["error"]
+    if partial_saved:
+        assert ".partial.jsonl" in content["error"]
+    else:
+        assert ".partial.jsonl" not in content["error"]
+        assert "kept in" not in content["error"]
     assert content["models"]
     assert str(tmp_path) not in content["error"]
     # A 2026-07-28 client's only text must say the paid result is not lost.

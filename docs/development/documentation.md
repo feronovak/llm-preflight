@@ -72,7 +72,7 @@ recordings when a prose change does not affect their behavior.
   `python3 -m scripts.project_standard.cli generate`.
 - Update affected review stamps only after reading the page against the source.
   Distinguish main-branch documentation from the last published package.
-- Follow the [build evidence rubric](build-rating.md) for a reviewable build.
+- Follow the [build evidence rubric](build-rating.md) for each release candidate.
   At release time, verify the PyPI-rendered description; a repository push
   does not update it.
 

@@ -86,7 +86,13 @@ Without `--config`, `attest` reads the config at the path the result records.
 A `--replay` or `--quick` result records none, so it cannot be attested that
 way: run the config itself and attest that result.
 The result also holds a digest of that file and of the prompt files and images
-it names. While they match, nothing else is compared, so an unchanged config
+it names. For a symbolic link to a config in another folder, the digest
+checks relative prompt and image paths beside the link target. A run can
+read a different copy beside the link. An edit to that copy can go undetected
+even when both folders have a file with the same name. To avoid this gap,
+run the target config directly and attest the new result.
+
+When the digest matches, `attest` skips the comparison, so an unchanged config
 attests even when another llm-preflight version would fingerprint it
 differently. Once one of them changed, the config gets the same check as with
 `--config`. A result without the digest, such as one made by an earlier

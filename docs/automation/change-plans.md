@@ -25,11 +25,14 @@ Before 2.24.0, a changed file the command may not read stopped the plan with an 
 
 A changed file the command cannot read does not stop the plan. That covers no
 read permission, a directory it may not enter, a symlink loop, a symlink that resolves outside the repository (its target is never read), a removed submodule, and a file that
-is not UTF-8 text where `--audit-source` would read it (its source suffixes,
-for example a UTF-16 `.py` prompt). A non-UTF-8 file with any other suffix, an
-image or a UTF-16 `prompt.txt` for example, is not counted. A prompt in such a
-file is not flagged, so `plan_incomplete: false` does not mean every changed
-file was read.
+is not UTF-8 text where `--audit-source` would read it (for example a UTF-16
+`.py` prompt outside skipped directories).
+
+Other non-UTF-8 files, including files in skipped directories, do not count as
+unreadable. The plan skips their current contents but still scans the old text
+of a deleted file from Git. For example, deleting a Latin-1 `notes.txt` can
+trigger a model ID check. A plan with `plan_incomplete: false` can still miss a
+prompt in a modified non-UTF-8 file.
 The JSON `change_plan` object reports `files_unreadable` (a count, named as in
 `--audit-source`), `unreadable_files` (the paths), and `plan_incomplete`
 (`true` when any file was unreadable). A path Git lists as deleted but the

@@ -107,8 +107,9 @@ llm-preflight init --agent-instructions AGENTS.md --refresh
 
 `--refresh` writes only the managed block: it adds a missing one, keeps the text
 outside the markers byte for byte, and creates, reads and changes no config file.
-The block takes the file's first line ending, CRLF or LF (LF in a new file). A
-block whose text is already current is left as it is, whatever its line endings.
+The block uses the file's first line ending (CRLF or LF). New files and existing
+files without a line ending use LF. A block whose text is already current
+keeps its line endings.
 It takes no config path, `--check`, `--force` or option that creates a config,
 and refuses a `.json` file as its target.
 
@@ -299,12 +300,15 @@ llm-preflight benchmark.json --tests agent-smoke --smoke --json --no-save > curr
 llm-preflight --diff baseline.json current.json --json --ci > comparison.json
 ```
 
-The comparison gate uses fixed default thresholds. Missing validation evidence, a model removed from the current run,
-no model in both results or a current result whose own decision is `fail` fails
-the comparison. An `inconclusive` current result is not a pass either: with
-nothing else wrong, the command exits 3. Keep catalog discovery and new-model approval separate
-from a benchmark gate; discovery is not compatibility evidence, and a passing
-run is not approval unless a user explicitly records it.
+The comparison gate uses fixed default thresholds. If either the baseline or
+the current run was stopped (`cancelled`), the command above exits 1. Rerun
+the incomplete check before comparing. Missing validation evidence, a removed
+model, no shared models or a current decision of `fail` also fail the gate.
+If the only issue is an `inconclusive` current decision, the command exits 3.
+
+Keep catalog discovery and new-model approval separate from the benchmark
+gate. Discovery lists available models. Record user approval separately even
+when the comparison passes.
 
 ## Prompt an agent can follow
 

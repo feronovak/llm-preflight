@@ -1152,25 +1152,51 @@ def test_failed_fixture_does_not_show_the_rejected_response(response):
 
 
 @pytest.mark.parametrize(
-    ("schema", "response"),
+    ("schema", "response", "where"),
     [
-        ({"type": "object"}, {"correct-horse-battery": 1}),
         (
-            {"type": "object", "properties": {"user": {"type": "object"}}},
-            {"user": {"correct-horse-battery": 1}},
+            {"type": "object", "additionalProperties": False},
+            {"correct-horse.battery": 1},
+            "value",
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "billing": {"type": "object", "additionalProperties": False}
+                },
+            },
+            {"billing": {"correct-horse-battery": 1}},
+            "billing",
+        ),
+        (
+            {
+                "type": "array",
+                "items": {"type": "object", "additionalProperties": False},
+            },
+            [{}, {"correct-horse-battery": 1}],
+            "value[1]",
         ),
     ],
-    ids=["root", "nested"],
+    ids=["root", "nested", "array"],
 )
-def test_failed_fixture_does_not_name_a_forbidden_response_property(schema, response):
-    node = schema.get("properties", {}).get("user", schema)
-    node["additionalProperties"] = False
-
+def test_failed_fixture_places_but_does_not_name_a_forbidden_property(
+    schema, response, where
+):
     result = _failed({"json_schema": schema}, json.dumps(response))
 
     assert result["reason"] == (
-        "json_schema: a property is forbidden by additionalProperties"
+        f"json_schema: {where} has a property forbidden by additionalProperties"
     )
+
+
+def test_failed_fixture_reason_masks_a_key_quoted_from_the_rule():
+    key = "sk-synthetic-secret-0123456789"
+
+    reason = _failed({"contains": key}, "nope")["reason"]
+
+    assert reason.startswith("contains: response did not contain ")
+    assert key not in reason
 
 
 def test_contract_check_labels_each_prompt_fixture():

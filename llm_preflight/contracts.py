@@ -14,6 +14,7 @@ from .client import needs_mistral_top_p, supports_temperature
 from .presets import PresetLimit, expand_presets
 from .profiles import (
     OUTPUT_VALIDATOR_VERSION,
+    ForbiddenPropertyError,
     evaluate_consumer_response,
     evaluate_response,
 )
@@ -41,8 +42,6 @@ OUTPUT_SCHEMA_KEYWORDS = {
     "minimum",
     "maximum",
 }
-# How the validator's one error that quotes the response ends.
-_FORBIDDEN_PROPERTY = "is forbidden by additionalProperties"
 
 
 # The rules after `numeric_answer`, in the order they run: the validation key,
@@ -453,9 +452,9 @@ def _failure_reason(
     else:
         rule = _rejecting_rule(response, evaluator)
         error = evaluation["error"]
-    # A property name comes from the response, so the error cannot keep it.
-    if error and error.endswith(_FORBIDDEN_PROPERTY):
-        error = f"a property {_FORBIDDEN_PROPERTY}"
+    # A property name comes from the response, so the reason cannot keep it.
+    if isinstance(error, ForbiddenPropertyError):
+        error = error.without_property()
     return redaction.printable(redact_secrets(f"{rule}: {error}"))
 
 

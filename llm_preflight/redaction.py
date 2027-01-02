@@ -118,9 +118,7 @@ _QUOTED_VALUE = (
 # A quoted value as far as it goes without a header name: to its closing quote,
 # to the next name and the quote in front of it, or to the end of the line.
 _PLAIN_OPENING = rf"(?P<opening>{_BYTES_PREFIX}?(?P<escape>\\*)(?P<quote>[\"']))"
-_PLAIN_UNIT = (
-    rf"(?:(?!{_CLOSING_QUOTE}|\\*[\"']x-api-key)\\*(?!x-api-key)[^\\\r\n])"
-)
+_PLAIN_UNIT = rf"(?:(?!{_CLOSING_QUOTE}|\\*[\"']x-api-key)\\*(?!x-api-key)[^\\\r\n])"
 _PLAIN_VALUE = rf"{_PLAIN_OPENING}{_PLAIN_UNIT}+"
 
 

@@ -39,8 +39,7 @@ from llm_preflight.model_data import (
 from llm_preflight.pricing import (
     PUBLIC_PRICING,
     PUBLIC_PRICING_SOURCES,
-    _public_price,
-    _rates_in_effect,
+    apply_public_pricing,
 )
 from llm_preflight.retirements import (
     ANTHROPIC_DEPRECATIONS_URL,
@@ -582,9 +581,11 @@ def openrouter_findings(
                  "source": OPENROUTER_SOURCE, "openrouter_only": provider in (listed or {})}
             )  # fmt: skip
             continue
-        price = _public_price((provider, model))
-        assert price is not None  # `model` is a key of the bundle
-        bundled_in, bundled_out, _ = _rates_in_effect(price, today)
+        in_force = apply_public_pricing({"provider": provider, "model": model}, today)
+        bundled_in, bundled_out = (
+            in_force.get("input_cost_per_million"),
+            in_force.get("output_cost_per_million"),
+        )
         pricing = item.get("pricing") if isinstance(item.get("pricing"), dict) else {}
         seen_in, seen_out = (
             _per_million(pricing.get("prompt")),

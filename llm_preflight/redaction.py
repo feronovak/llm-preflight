@@ -255,7 +255,7 @@ _KEYS = (
     rf"xai-[A-Za-z0-9_-]{{16,}}{_KEY_END}",
     rf"LLM_\d+_[A-Za-z0-9_-]{{16,}}{_KEY_END}",
 )
-_BEARER_TOKEN = r"([A-Za-z0-9._~+/=-]{16,})"
+_BEARER_VALUE = r"([A-Za-z0-9._~+/=-]{16,})"
 
 
 _SECRET_TEXT_PATTERNS: list[
@@ -266,14 +266,14 @@ _SECRET_TEXT_PATTERNS: list[
         rf"\g<1>{REDACTED}",
     ),
     (_X_API_KEY, _mask_x_api_key),
-    (re.compile(rf"(?i)(\bbearer\s+){_BEARER_TOKEN}"), rf"\g<1>{REDACTED}"),
+    (re.compile(rf"(?i)(\bbearer\s+){_BEARER_VALUE}"), rf"\g<1>{REDACTED}"),
     *((re.compile(rf"\b{key}"), REDACTED) for key in _KEYS),
 ]
 # Masked last, and kept as text, which only non-ASCII text has `re` compile:
 # a key can hold a header name, and masked earlier it would take the name from
 # the patterns that mask the value behind it.
 _BEHIND_LETTER_PATTERNS = (
-    (rf"{_BEHIND_LETTER}((?i:bearer)\s+){_BEARER_TOKEN}", rf"\g<1>{REDACTED}"),
+    (rf"{_BEHIND_LETTER}((?i:bearer)\s+){_BEARER_VALUE}", rf"\g<1>{REDACTED}"),
     *((rf"{_BEHIND_LETTER}{key}", REDACTED) for key in _KEYS),
 )
 # The patterns above, between those for quoted values: what runs after them only

@@ -51,6 +51,13 @@ _CLOSING_QUOTE = rf"(?P=escape)(?P=quote)(?![A-Za-z0-9]|{re.escape(REDACTED)})"
 _BYTES_PREFIX = r"(?:br?|rb)"
 
 
+# A quoted header name with its value already masked.
+_MASKED_HEADER = (
+    r"x-api-key[A-Za-z0-9_-]*\\*[\"'](?:\s*\])?\s*(?:[:=]{1,3}|,)\s*"
+    rf"{_BYTES_PREFIX}?\\*[\"']{re.escape(REDACTED)}"
+)
+
+
 def _plain_literal(group: str) -> str:
     """A quoted text that holds something and no header name, looked for ahead.
 
@@ -58,7 +65,8 @@ def _plain_literal(group: str) -> str:
     opens the value of a header named in the text, and `b` is masked as a value,
     which leaves that header to be matched.
     """
-    closing = rf"(?P={group}_escape)(?P={group})(?![A-Za-z0-9]|{re.escape(REDACTED)})"
+    quote = rf"(?P={group}_escape)(?P={group})"
+    closing = rf"{quote}(?:(?![A-Za-z0-9]|{re.escape(REDACTED)})|(?={_MASKED_HEADER}))"
     return (
         rf"(?P<{group}_escape>\\*)(?P<{group}>[\"'])"
         rf"(?:(?!{closing})\\*(?!x-api-key)[^\\\r\n])+"
@@ -109,9 +117,13 @@ _QUOTED_VALUE = (
 )
 
 
-def _quoted_x_api_key(between: str) -> str:
-    """A name, `between` it and its value, and the quoted value."""
-    return rf"(?i)(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL}){between}{_QUOTED_VALUE}"
+def _quoted_x_api_key(between: str, before: str = "") -> str:
+    """A name, `between` it and its value, and the quoted value.
+
+    `before` narrows what stands in front of the name.
+    """
+    name = rf"{before}(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL})"
+    return rf"(?i){name}{between}{_QUOTED_VALUE}"
 
 
 # Only a quoted value: `"x-api-key": api_key` is code.
@@ -152,6 +164,19 @@ _NEXT_LINE_PAIR = _paired_x_api_key(
     r"\((?P<broken>[^\S\r\n]*[\r\n])?",
     r"(?(broken)|(?=[^\S\r\n]*(?:,[^\S\r\n]*)?[\r\n]))",
     rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})",
+)
+# A name right behind a quote. The value of a header further up can be cut off,
+# or end in a backslash, and then takes that quote for its closing one and this
+# name with it. So a value that holds no header name is masked first, here and in
+# a pair.
+_QUOTED_NAME_X_API_KEY = _quoted_x_api_key(
+    r"(?:\\*[\"'](?:\s*\])?(?=\s*[:=]))?"
+    rf"(?P<separator>{_SEPARATOR})"
+    rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})",
+    before=r"(?<=[\"'])",
+)
+_PLAIN_PAIR = _paired_x_api_key(
+    r"\(", "", rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})"
 )
 
 
@@ -213,6 +238,24 @@ def _mask_quoted_x_api_key(match: re.Match[str]) -> str:
 # Where a key ends. A non-ASCII letter behind it is no part of it, which `\b`
 # alone does not see; `\b` stays for a `-` in front of such a letter.
 _KEY_END = r"(?:(?a:\b)|\b)"
+# In front of a key or `bearer`, `\b` does not see where a non-ASCII letter ends.
+_BEHIND_LETTER = r"(?<=[^\W\x00-\x7f])"
+# Two capitals and then non-ASCII text are a locale name, not a key, and so are
+# two capitals behind it, as in `言語はsk-SK.UTF-8`.
+_LOCALE_BEHIND_LETTER = (
+    r"(?<=[^\W\x00-\x7f]sk-)[A-Z]{2}(?:\.[A-Za-z0-9-]{1,5})?"
+    r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])"
+)
+_KEYS = (
+    (
+        rf"sk-(?![A-Z]{{2}}[^\W\x00-\x7f])(?!{_LOCALE_BEHIND_LETTER})"
+        rf"[A-Za-z0-9._-]+{_KEY_END}"
+    ),
+    rf"AIza[A-Za-z0-9_-]{{20,}}{_KEY_END}",
+    rf"xai-[A-Za-z0-9_-]{{16,}}{_KEY_END}",
+    rf"LLM_\d+_[A-Za-z0-9_-]{{16,}}{_KEY_END}",
+)
+_BEARER_TOKEN = r"([A-Za-z0-9._~+/=-]{16,})"
 
 
 _SECRET_TEXT_PATTERNS: list[
@@ -223,16 +266,16 @@ _SECRET_TEXT_PATTERNS: list[
         rf"\g<1>{REDACTED}",
     ),
     (_X_API_KEY, _mask_x_api_key),
-    (re.compile(r"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})"), rf"\g<1>{REDACTED}"),
-    # Two capitals and then non-ASCII text are a locale name, not a key.
-    (
-        re.compile(rf"\bsk-(?![A-Z]{{2}}[^\W\x00-\x7f])[A-Za-z0-9._-]+{_KEY_END}"),
-        REDACTED,
-    ),
-    (re.compile(rf"\bAIza[A-Za-z0-9_-]{{20,}}{_KEY_END}"), REDACTED),
-    (re.compile(rf"\bxai-[A-Za-z0-9_-]{{16,}}{_KEY_END}"), REDACTED),
-    (re.compile(rf"\bLLM_\d+_[A-Za-z0-9_-]{{16,}}{_KEY_END}"), REDACTED),
+    (re.compile(rf"(?i)(\bbearer\s+){_BEARER_TOKEN}"), rf"\g<1>{REDACTED}"),
+    *((re.compile(rf"\b{key}"), REDACTED) for key in _KEYS),
 ]
+# Masked last, and kept as text, which only non-ASCII text has `re` compile:
+# a key can hold a header name, and masked earlier it would take the name from
+# the patterns that mask the value behind it.
+_BEHIND_LETTER_PATTERNS = (
+    (rf"{_BEHIND_LETTER}((?i:bearer)\s+){_BEARER_TOKEN}", rf"\g<1>{REDACTED}"),
+    *((rf"{_BEHIND_LETTER}{key}", REDACTED) for key in _KEYS),
+)
 # The patterns above, between those for quoted values: what runs after them only
 # masks more.
 _ALL_TEXT_PATTERNS: list[
@@ -240,6 +283,8 @@ _ALL_TEXT_PATTERNS: list[
 ] = [
     (_NEXT_LINE_X_API_KEY, _mask_later_value),
     (_NEXT_LINE_PAIR, _mask_later_value),
+    (_QUOTED_NAME_X_API_KEY, _mask_later_value),
+    (_PLAIN_PAIR, _mask_later_value),
     *_SECRET_TEXT_PATTERNS,
     (_QUOTED_X_API_KEY, _mask_quoted_x_api_key),
     # Again: a `b` kept above lets the quoted pattern mask the name behind it,
@@ -252,7 +297,7 @@ _ALL_TEXT_PATTERNS: list[
 
 
 # `sk-SK` names the Slovak locale but reads like a key.
-_LOCALE = re.compile(r"\bsk-[A-Z]{2}(?=(?:\.[a-z0-9]{1,5})?(?:[/:`]|$))")
+_LOCALE = re.compile(r"(?a:\b)sk-[A-Z]{2}(?=(?:\.[a-z0-9]{1,5})?(?:[/:`]|$))")
 
 _MIN_CREDENTIAL_LENGTH = 8
 _REGISTERED_CREDENTIALS: set[str] = set()
@@ -368,6 +413,9 @@ def _redact_text(
     for pattern, replacement in patterns:
         if named or not isinstance(pattern, str):
             redacted = re.sub(pattern, replacement, redacted)
+    if not redacted.isascii():
+        for behind, replacement in _BEHIND_LETTER_PATTERNS:
+            redacted = re.sub(behind, replacement, redacted)
     return redacted
 
 

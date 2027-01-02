@@ -7,6 +7,7 @@ from llm_preflight.providers import PROVIDER_DEFAULTS
 from llm_preflight.redaction import (
     credential_from_env,
     mask_base_url,
+    redact_except_locales,
     redact_secrets,
     without_credentials,
 )
@@ -801,3 +802,109 @@ def test_a_backslash_before_a_closing_quote_leaves_the_next_value_masked(text):
 
     assert "ef123" not in printed
     assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "sk-proj-Zq9vVALUE",
+        "sk-ant-Zq9vVALUE",
+        "AIza" + "Zq9v" * 6,
+        "xai-" + "Zq9v" * 5,
+        "LLM_1_" + "Zq9v" * 5,
+    ],
+)
+@pytest.mark.parametrize("before", ["é", "キー"])
+def test_key_after_a_non_ascii_letter_is_masked_whole(key, before):
+    printed = redact_secrets(f"bad key {before}{key}")
+
+    assert printed == f"bad key {before}[REDACTED]"
+    assert redact_secrets(printed) == printed
+
+
+def test_token_behind_a_bearer_after_a_non_ascii_letter_is_masked():
+    token = "Zq9v" * 5
+
+    assert redact_secrets(f"ébearer {token}") == "ébearer [REDACTED]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ésk-SK",
+        "言語はsk-SK",
+        "ésk-SK.",
+        "ésk-SK, then",
+        "ésk-SK/app.py",
+        "ésk-SK.UTF-8",
+        "ésk-SKの設定",
+    ],
+)
+def test_locale_name_after_a_non_ascii_letter_prints_as_before(text):
+    assert redact_secrets(text) == text
+    assert redact_except_locales(text) == text
+
+
+@pytest.mark.parametrize(
+    "key", ["sk-SK-Zq9vZq9vZq9v", "sk-AB.Zq9vZq9vZq9v", "sk-SKZq9vZq9vZq9v"]
+)
+def test_key_shaped_like_a_locale_after_a_non_ascii_letter_is_masked(key):
+    assert redact_secrets(f"é{key}") == "é[REDACTED]"
+    assert redact_except_locales(f"é{key}") == "é[REDACTED]"
+
+
+def test_a_key_beside_a_locale_after_a_non_ascii_letter_is_masked():
+    printed = redact_except_locales("ésk-SK/sk-Zq9vZq9vZq9v")
+
+    assert "Zq9v" not in printed
+
+
+@pytest.mark.parametrize("glued", ["a", "7", "_"])
+def test_key_after_an_ascii_word_character_prints_as_before(glued):
+    text = f"{glued}sk-Zq9vZq9vZq9v"
+
+    assert redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A value cut off before the next header name.
+        'x-api-key: "ab "x-api-key": "ef123"',
+        'x-api-key: "ab "x-api-key_zz999": "ef123"',
+        '{"x-api-key": "ab "x-api-key": "ef123"}',
+        '{\\"x-api-key\\": \\"ab \\"x-api-key\\": \\"ef123\\"}',
+        'x-api-key: "ab "x-api-key": b"ef123"',
+        # A backslash before the closing quote.
+        r"""{'x-api-key': 'ab\\'} {'x-api-key': 'ef123'}""",
+        r"""{'x-api-key': b'ab\\'} {'x-api-key': 'ef123'}""",
+        r"""{'x-api-key': 'ab\'} {'x-api-key': 'ef123'}""",
+        r"""("x-api-key", "ab\\") ("x-api-key", "ef123")""",
+        r"""h["x-api-key"] = "ab\\"; h["x-api-key"] = "ef123" """,
+    ],
+)
+def test_a_value_running_into_the_next_name_leaves_no_value_readable(text):
+    printed = redact_secrets(text)
+
+    for secret in ("ab", "zz999", "ef123"):
+        assert secret not in printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "prefix, run",
+    [
+        ('x-api-key: "ab ', '"x-api-key'),
+        ("", 'x-api-key: "ab "'),
+        ('x-api-key: "', 'a"'),
+        ('("x-api-key", "', 'a"'),
+        ("é", "sk-SK."),
+        ("", "ésk-SK"),
+        ("", "ébearer "),
+    ],
+)
+def test_long_run_of_cut_off_values_is_masked_in_linear_time(prefix, run):
+    text = prefix + run * 50_000 + "z"
+    started = time.perf_counter()
+    redact_secrets(text)
+    assert time.perf_counter() - started < 20

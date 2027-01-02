@@ -268,19 +268,24 @@ _BEHIND_CUT_OFF_X_API_KEY = _quoted_x_api_key(
     r"(?:\\*[\"'](?:\s*\])?(?=\s*[:=,]))?" rf"(?P<separator>\s*,\s*|{_SEPARATOR})",
     value=(
         # The value can be cut off right behind its opening quote.
-        rf"{_PLAIN_OPENING}{_PLAIN_UNIT}*\\*[\"']x-api-key{_QUOTED_TAIL}\\*[\"'](?:\s*\])?"
-        rf"\s*[:=]{{1,3}}\s*(?P<value>{_BARE_VALUE})"
+        # The quote that cuts it off stands before the later name, with `:`, `=`
+        # or `,` behind that name, or only behind the name, with `:` or `=`.
+        rf"{_PLAIN_OPENING}{_PLAIN_UNIT}*"
+        rf"(?:\\*[\"']x-api-key{_QUOTED_TAIL}\\*[\"'](?:\s*\])?\s*(?:[:=]{{1,3}}|,)"
+        rf"|x-api-key{_QUOTED_TAIL}\\*[\"'](?:\s*\])?\s*[:=]{{1,3}})"
+        rf"\s*(?P<value>{_BARE_VALUE})"
     ),
 )
 
 
 # A short token is told from prose by the header name and the quote around it,
-# as in `"Authorization": "Bearer abc123"`. A pair needs its `(`, and its name
-# can be `Proxy-Authorization` or a bytes literal.
-_QUOTED_AUTHORIZATION = (
+# as in `"Authorization": "Bearer abc123"`, or by the name and `=`. A pair needs
+# its `(`, and its name can be `Proxy-Authorization` or a bytes literal.
+_SHORT_AUTHORIZATION = (
     r"(?i)(?P<head>(?:authorization(?:\\*[\"'](?:\s*\])?)?\s*[:=]{1,3}\s*(?:\[\s*)?"
     rf"|\(\s*{_BYTES_PREFIX}?\\*[\"'](?:proxy-)?authorization\\*[\"']\s*,\s*)"
-    rf"{_BYTES_PREFIX}?\\*[\"']\s*bearer\s+)(?P<value>{_CHAIN_CHAR}+)"
+    rf"{_BYTES_PREFIX}?\\*[\"']\s*bearer\s+"
+    rf"|authorization\s*[:=]{{1,3}}\s*bearer\s+)(?P<value>{_CHAIN_CHAR}+)"
 )
 
 
@@ -550,9 +555,9 @@ def _redact_once(
     # Last, so that it only adds to what is masked: run earlier, it would change
     # which characters `_hide_values` leaves in front of a value.
     if patterns is _ALL_TEXT_PATTERNS and "authorization" in text.casefold():
-        redacted = re.sub(_QUOTED_AUTHORIZATION, rf"\g<head>{REDACTED}", redacted)
+        redacted = re.sub(_SHORT_AUTHORIZATION, rf"\g<head>{REDACTED}", redacted)
         # Another mask can take the header name, so the value is found in `text` too.
-        redacted = _hide_values(text, redacted, [_QUOTED_AUTHORIZATION])
+        redacted = _hide_values(text, redacted, [_SHORT_AUTHORIZATION])
     more = redacted != masked or (
         hides and _hide_values(redacted, redacted) != redacted
     )

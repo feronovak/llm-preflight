@@ -25,7 +25,7 @@ mitigation. Do not include active API keys.
 - Provider error text, saved results, reports and MCP output mask the exact value
   of each `api_key_env` variable read for a request or catalog discovery (eight
   characters or more), and a bare `Bearer` token of 16 or more characters, or a
-  shorter one in a quoted `Authorization` header, so a key without a known prefix
+  shorter one in a quoted `Authorization` header or behind `Authorization=`, so a key without a known prefix
   is not echoed back.
 - Result files can contain prompts, provider errors, model metadata, and
   optionally full responses. Treat `results/` as potentially sensitive.

@@ -1163,6 +1163,48 @@ def test_prose_after_bearer_without_a_header_name_prints_as_before(text):
 
 
 @pytest.mark.parametrize(
+    "text, printed",
+    [
+        ("Authorization=Bearer abc123", "Authorization=Bearer [REDACTED]"),
+        ("authorization = bearer abc123", "authorization = bearer [REDACTED]"),
+        ("Proxy-Authorization:=Bearer ab~12", "Proxy-Authorization:=Bearer [REDACTED]"),
+        ("Authorization==Bearer\nabc123", "Authorization==Bearer\n[REDACTED]"),
+        # The value can hold a header name, whose own value stays masked.
+        (
+            "Authorization=Bearer x-api-key: ef123",
+            "Authorization=Bearer [REDACTED] [REDACTED]",
+        ),
+    ],
+)
+def test_short_bearer_value_behind_authorization_equals_is_masked(text, printed):
+    assert redact_secrets(text) == printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'x-api-key: "ab x-api-key": ef123',
+        "x-api-key: 'ab x-api-key'= ef123",
+        'x-api-key: "ab x-api-key_v2": ef123',
+        'x-api-key: "ab "x-api-key", ef123',
+        "x-api-key: 'ab 'x-api-key', ef123",
+        '{\\"x-api-key\\": \\"ab \\"x-api-key\\", ef123',
+    ],
+)
+def test_bare_value_behind_a_cut_off_x_api_key_value_is_masked(text):
+    printed = redact_secrets(text)
+    assert "ef123" not in printed
+    assert redact_secrets(printed) == printed
+
+
+def test_prose_behind_a_value_that_holds_a_header_name_is_printed():
+    printed = redact_secrets('x-api-key: "ab x-api-key" header is missing')
+
+    assert printed == 'x-api-key: "[REDACTED]" header is missing'
+
+
+@pytest.mark.parametrize(
     "run",
     [
         " ",

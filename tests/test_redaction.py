@@ -731,7 +731,7 @@ def test_a_quote_that_opens_the_next_value_ends_no_bytes_literal(text):
 def test_a_token_behind_a_cut_off_bearer_on_a_later_line_stays_masked():
     text = 'x-api-key:\n"authorizationbearer\r\nabcdef123'
 
-    assert "abcdef123" not in redact_secrets(text)
+    assert "abcdef123" not in redact_secrets(text)  # pragma: allowlist secret
 
 
 def test_two_bytes_values_on_one_line_are_both_masked():

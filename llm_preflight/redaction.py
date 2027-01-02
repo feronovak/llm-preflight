@@ -188,18 +188,21 @@ _NON_ASCII_BEARER = re.compile(r"[^\x00-\x7f](?i:bearer)")
 _CLOSER = re.compile(r"\\*(?:[\"'][^A-Za-z0-9]?|[^A-Za-z0-9\\\"'])?")
 
 
-def _hide_values(text: str, masked: str) -> str:
+def _hide_values(text: str, masked: str, patterns: Sequence[str] = ()) -> str:
     """`masked`, with what it still shows of the values found in `text` hidden.
+
+    The values are those of `patterns`, else of the ones that `text` calls for.
 
     `masked` is `text` with parts replaced by `REDACTED`, so each stretch between
     those is found in `text` again, in order. It is placed both as early and as
     late as it fits, and a character is hidden if either place is in a value.
     """
-    patterns = []
-    if _NAMES_X_API_KEY.search(text):
-        patterns += [_QUOTED_NAME_X_API_KEY, _PLAIN_PAIR, _BEHIND_CUT_OFF_X_API_KEY]
-    if _NON_ASCII_BEARER.search(text):
-        patterns.append(_VALUE_BEHIND_BEARER)
+    if not patterns:
+        patterns = []
+        if _NAMES_X_API_KEY.search(text):
+            patterns += [_QUOTED_NAME_X_API_KEY, _PLAIN_PAIR, _BEHIND_CUT_OFF_X_API_KEY]
+        if _NON_ASCII_BEARER.search(text):
+            patterns.append(_VALUE_BEHIND_BEARER)
     hidden = bytearray(len(text))
     for pattern in patterns:
         for match in re.finditer(pattern, text):
@@ -277,7 +280,7 @@ _BEHIND_CUT_OFF_X_API_KEY = _quoted_x_api_key(
 _QUOTED_AUTHORIZATION = (
     r"(?i)(?P<head>(?:authorization(?:\\*[\"'](?:\s*\])?)?\s*[:=]{1,3}\s*(?:\[\s*)?"
     rf"|\(\s*{_BYTES_PREFIX}?\\*[\"'](?:proxy-)?authorization\\*[\"']\s*,\s*)"
-    rf"{_BYTES_PREFIX}?\\*[\"']\s*bearer\s+){_CHAIN_CHAR}+"
+    rf"{_BYTES_PREFIX}?\\*[\"']\s*bearer\s+)(?P<value>{_CHAIN_CHAR}+)"
 )
 
 
@@ -546,8 +549,10 @@ def _redact_once(
             redacted = re.sub(behind, replacement, redacted)
     # Last, so that it only adds to what is masked: run earlier, it would change
     # which characters `_hide_values` leaves in front of a value.
-    if patterns is _ALL_TEXT_PATTERNS and "authorization" in redacted.casefold():
+    if patterns is _ALL_TEXT_PATTERNS and "authorization" in text.casefold():
         redacted = re.sub(_QUOTED_AUTHORIZATION, rf"\g<head>{REDACTED}", redacted)
+        # Another mask can take the header name, so the value is found in `text` too.
+        redacted = _hide_values(text, redacted, [_QUOTED_AUTHORIZATION])
     more = redacted != masked or (
         hides and _hide_values(redacted, redacted) != redacted
     )

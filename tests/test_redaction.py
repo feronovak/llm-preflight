@@ -1075,6 +1075,10 @@ def test_a_word_with_digits_after_a_non_ascii_letter_is_masked():
         'x-api-key: ""x-api-key": ef123',
         r"x-api-key: \"\"x-api-key\": ef123",
         'x-api-key: "ab "x-api-key": ""x-api-key": ef123',
+        # Another mask takes the `Authorization` name in front of the token.
+        'x-api-key: "ab "x-api-key": Authorization: "Bearer ef123"',
+        'x-api-key: "ab "x-api-key": "cd "Authorization": "Bearer ef123"',
+        'x-api-key "x-api-key ""Authorization":"Bearer ef123',
     ],
 )
 def test_bare_value_behind_a_cut_off_quoted_one_is_masked(text):
@@ -1159,7 +1163,18 @@ def test_prose_after_bearer_without_a_header_name_prints_as_before(text):
 
 
 @pytest.mark.parametrize(
-    "run", [" ", "\\", '"', "[", ":", "a", 'authorization":', 'x-api-key: "a ']
+    "run",
+    [
+        " ",
+        "\\",
+        '"',
+        "[",
+        ":",
+        "a",
+        'authorization":',
+        'x-api-key: "a ',
+        'authorization: "bearer a" ',
+    ],
 )
 @pytest.mark.parametrize("prefix", ["authorization", 'x-api-key: "a "x-api-key"'])
 def test_long_run_behind_a_header_name_is_masked_in_linear_time(prefix, run):

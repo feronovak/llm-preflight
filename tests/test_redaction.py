@@ -7,6 +7,8 @@ from llm_preflight.providers import PROVIDER_DEFAULTS
 from llm_preflight.redaction import (
     credential_from_env,
     mask_base_url,
+    redact_as_json_writes,
+    redact_except_locales,
     redact_secrets,
     without_credentials,
 )
@@ -801,3 +803,256 @@ def test_a_backslash_before_a_closing_quote_leaves_the_next_value_masked(text):
 
     assert "ef123" not in printed
     assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "sk-proj-Zq9vVALUE",
+        "sk-ant-Zq9vVALUE",
+        "AIza" + "Zq9v" * 6,
+        "xai-" + "Zq9v" * 5,
+        "LLM_1_" + "Zq9v" * 5,
+    ],
+)
+@pytest.mark.parametrize("before", ["é", "キー"])
+def test_key_after_a_non_ascii_letter_is_masked_whole(key, before):
+    printed = redact_secrets(f"bad key {before}{key}")
+
+    assert printed == f"bad key {before}[REDACTED]"
+    assert redact_secrets(printed) == printed
+
+
+def test_token_behind_a_bearer_after_a_non_ascii_letter_is_masked():
+    token = "Zq9v" * 5
+
+    assert redact_secrets(f"ébearer {token}") == "ébearer [REDACTED]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ésk-SK",
+        "言語はsk-SK",
+        "ésk-SK.",
+        "ésk-SK, then",
+        "ésk-SK/app.py",
+        "ésk-SK.UTF-8",
+        "ésk-SKの設定",
+    ],
+)
+def test_locale_name_after_a_non_ascii_letter_prints_as_before(text):
+    assert redact_secrets(text) == text
+    assert redact_except_locales(text) == text
+
+
+@pytest.mark.parametrize(
+    "key", ["sk-SK-Zq9vZq9vZq9v", "sk-AB.Zq9vZq9vZq9v", "sk-SKZq9vZq9vZq9v"]
+)
+def test_key_shaped_like_a_locale_after_a_non_ascii_letter_is_masked(key):
+    assert redact_secrets(f"é{key}") == "é[REDACTED]"
+    assert redact_except_locales(f"é{key}") == "é[REDACTED]"
+
+
+def test_a_key_beside_a_locale_after_a_non_ascii_letter_is_masked():
+    printed = redact_except_locales("ésk-SK/sk-Zq9vZq9vZq9v")
+
+    assert "Zq9v" not in printed
+
+
+@pytest.mark.parametrize("glued", ["a", "7", "_"])
+def test_key_after_an_ascii_word_character_prints_as_before(glued):
+    text = f"{glued}sk-Zq9vZq9vZq9v"
+
+    assert redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A value cut off before the next header name.
+        'x-api-key: "ab "x-api-key": "ef123"',
+        'x-api-key: "ab "x-api-key_zz999": "ef123"',
+        '{"x-api-key": "ab "x-api-key": "ef123"}',
+        '{\\"x-api-key\\": \\"ab \\"x-api-key\\": \\"ef123\\"}',
+        'x-api-key: "ab "x-api-key": b"ef123"',
+        # A backslash before the closing quote.
+        r"""{'x-api-key': 'ab\\'} {'x-api-key': 'ef123'}""",
+        r"""{'x-api-key': b'ab\\'} {'x-api-key': 'ef123'}""",
+        r"""{'x-api-key': 'ab\'} {'x-api-key': 'ef123'}""",
+        r"""("x-api-key", "ab\\") ("x-api-key", "ef123")""",
+        r"""h["x-api-key"] = "ab\\"; h["x-api-key"] = "ef123" """,
+    ],
+)
+def test_a_value_running_into_the_next_name_leaves_no_value_readable(text):
+    printed = redact_secrets(text)
+
+    for secret in ("ab", "zz999", "ef123"):
+        assert secret not in printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "prefix, run",
+    [
+        ('x-api-key: "ab ', '"x-api-key'),
+        ("", 'x-api-key: "ab "'),
+        ('x-api-key: "', 'a"'),
+        ('("x-api-key", "', 'a"'),
+        ("é", "sk-SK."),
+        ("", "ésk-SK"),
+        ("", "ébearer "),
+    ],
+)
+def test_long_run_of_cut_off_values_is_masked_in_linear_time(prefix, run):
+    text = prefix + run * 50_000 + "z"
+    started = time.perf_counter()
+    redact_secrets(text)
+    assert time.perf_counter() - started < 20
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'x-api-key: "ab "x-api-key": "cd123 "x-api-key": "ef456"',
+        r"""{'x-api-key': 'ab\\'} {'x-api-key': 'cd123\\'} {'x-api-key': 'ef456'}""",
+        r"""{'x-api-key': b'ab\\'} {'x-api-key': b'cd123\\'} {'x-api-key': 'ef456'}""",
+        r"""{'x-api-key': 'ab\\'} {'x-api-key': 'cd123\\'} {"x-api-key": "ef456"}""",
+        r"""h["x-api-key"]="ab\\"; h["x-api-key"]="cd123\\"; h["x-api-key"]="ef456" """,
+        r"""("x-api-key", "ab\\") ("x-api-key", "cd123\\") ("x-api-key", "ef456")""",
+        'x-api-key: "ab "x-api-key": "cd123 Bearer "x-api-key": "ef456"',
+    ],
+)
+def test_every_value_in_a_chain_of_cut_off_values_is_masked(text):
+    printed = redact_secrets(text)
+
+    for secret in ("ab", "cd123", "ef456"):
+        assert secret not in printed
+    assert redact_secrets(printed) == printed
+
+
+def test_a_cut_off_bearer_behind_a_bytes_value_is_masked_in_one_pass():
+    printed = redact_secrets('"x-api-key": b"ab07"h["x-api-key"] = "cd17 Bearer')
+
+    assert "ab07" not in printed
+    assert "cd17" not in printed
+    assert redact_secrets(printed) == printed
+
+
+def test_a_token_below_a_bearer_after_a_non_ascii_letter_is_masked():
+    token = "Zq9v" * 5
+
+    printed = redact_secrets(f'x-api-key:\n"abc ébearer\n{token}')
+
+    assert token not in printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "prefix, run",
+    [
+        ("", '"x-api-key": "ab '),
+        ("", '("x-api-key", "ab '),
+        ('"x-api-key": "', '"x-api-keyx'),
+        ('"x-api-key": "a', " " * 3 + '"x-api-key" '),
+        ("x-api-key ", "ébearer\n"),
+    ],
+)
+def test_long_chain_of_cut_off_values_is_masked_in_linear_time(prefix, run):
+    text = prefix + run * 20_000 + "z"
+    started = time.perf_counter()
+    redact_secrets(text)
+    assert time.perf_counter() - started < 20
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A pair behind a cut-off bytes value.
+        '"x-api-key"=b\'ab07("x-api-key", b\'cd17\\\'é',
+        # A value ending in `Bearer` does not leave the one behind it readable.
+        "'x-api-key'='ab07'x-api-key'='cd17 Bearer ",
+        # Quotes of both kinds and escaped ones.
+        (
+            '"X-Api-Key": \'ab07"), "X-Api-Key"=b"cd17\'; x-api-key:\n'
+            '"ef27 ébearer, \\"x-api-key\\": b\'gh37\',  Bearer'
+        ),
+        (
+            'x-api-key_v2\n\'ab07") ("X-Api-Key" = \\"cd17\'éx-api-key_v2\n'
+            "b'ef27 ébearer Bearer"
+        ),
+    ],
+)
+def test_values_behind_a_quoted_name_are_hidden_in_mixed_text(text):
+    printed = redact_secrets(text)
+
+    for secret in ("ab07", "cd17", "ef27", "gh37"):
+        assert secret not in printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize("run", [".", "é", "a.", "\\", "bearer", "[REDACTED]"])
+def test_long_value_behind_a_quoted_name_is_masked_in_linear_time(run):
+    text = '"x-api-key": "a' + run * 200_000
+    started = time.perf_counter()
+    redact_secrets(text)
+    assert time.perf_counter() - started < 20
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '"x-api-key":b"$;|<>Bearer zzzzzzzx-api-key',
+        '"x-api-key"=b"éüñ Bearer zzzzzzzx-api-key',
+    ],
+)
+def test_symbols_before_a_cut_off_bearer_stay_masked(text):
+    printed = redact_secrets(text)
+
+    for marker in ("$;|<>", "éüñ", "zzzzzzz"):
+        assert marker not in printed
+    assert redact_secrets(printed) == printed
+
+
+def test_the_json_form_hides_no_value_behind_a_quoted_name():
+    text = '"x-api-key": "[REDACTED]"\n"x-api-key": "[REDACTED]\\"\nnext'
+
+    assert redact_as_json_writes(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Zaplanuj trasę Gdańsk-Sopot-Gdynia.",
+        "påsk-helgen",
+        "使用sk-learn",
+        "Gdańsk-Gdynia-S6, autostrada Gdańsk-A1",
+        "Gdańsk-2024-2025",
+        "ésk-SK.ISO8859-2",
+        "ésk-SK.ISO88592",
+        "ésk-SK.windows1250",
+        "ésk-SK.properties",
+        "設定sk-SK.strings",
+    ],
+)
+def test_words_and_locale_names_after_a_non_ascii_letter_print_as_before(text):
+    assert redact_secrets(text) == text
+    assert redact_except_locales(text) == text
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "sk-Zq9vZq9v",
+        "sk-" + "AbCdEfGh" * 6,
+        "sk-proj-Ab_Zq9vZq9vZq-9v",
+        "sk-ant-api03-Zq9vZq9vZq9v",
+        "sk-SK.Zq9vZq9vZq9v",
+    ],
+)
+def test_text_shaped_like_a_key_after_a_non_ascii_letter_is_masked(key):
+    assert redact_secrets(f"é{key}") == "é[REDACTED]"
+
+
+def test_a_word_with_digits_after_a_non_ascii_letter_is_masked():
+    assert redact_secrets("Gdańsk-Terminal2024") == "Gdań[REDACTED]"

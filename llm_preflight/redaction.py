@@ -4,6 +4,8 @@ import json
 import os
 import re
 from collections.abc import Callable, Sequence
+from itertools import groupby
+from operator import itemgetter
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -109,9 +111,23 @@ _QUOTED_VALUE = (
 )
 
 
-def _quoted_x_api_key(between: str) -> str:
-    """A name, `between` it and its value, and the quoted value."""
-    return rf"(?i)(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL}){between}{_QUOTED_VALUE}"
+# A quoted value as far as it goes without a header name: to its closing quote,
+# to the next name and the quote in front of it, or to the end of the line.
+_PLAIN_VALUE = (
+    rf"(?P<opening>{_BYTES_PREFIX}?(?P<escape>\\*)(?P<quote>[\"']))"
+    rf"(?:(?!{_CLOSING_QUOTE}|\\*[\"']x-api-key)\\*(?!x-api-key)[^\\\r\n])+"
+)
+
+
+def _quoted_x_api_key(
+    between: str, before: str = "", value: str = _QUOTED_VALUE
+) -> str:
+    """A name, `between` it and its value, and the quoted value.
+
+    `before` narrows what stands in front of the name.
+    """
+    name = rf"{before}(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL})"
+    return rf"(?i){name}{between}{value}"
 
 
 # Only a quoted value: `"x-api-key": api_key` is code.
@@ -132,7 +148,9 @@ _SUBSCRIPT_X_API_KEY = _quoted_x_api_key(
 
 
 # `("x-api-key", "...")`. The `(` tells a pair from a list of header names.
-def _paired_x_api_key(opened: str, comma_ahead: str, value_ahead: str) -> str:
+def _paired_x_api_key(
+    opened: str, comma_ahead: str, value_ahead: str, value: str = _QUOTED_VALUE
+) -> str:
     """A `(` as `opened`, the name, a comma and the quoted value.
 
     `comma_ahead` and `value_ahead` narrow what stands there.
@@ -140,7 +158,7 @@ def _paired_x_api_key(opened: str, comma_ahead: str, value_ahead: str) -> str:
     return (
         rf"(?i)(?P<pair>{opened}\s*{_BYTES_PREFIX}?\\*[\"'])"
         rf"(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL})(?P<name_quote>\\*[\"'])"
-        rf"{comma_ahead}(?P<separator>\s*,\s*){value_ahead}{_QUOTED_VALUE}"
+        rf"{comma_ahead}(?P<separator>\s*,\s*){value_ahead}{value}"
     )
 
 
@@ -153,6 +171,88 @@ _NEXT_LINE_PAIR = _paired_x_api_key(
     r"(?(broken)|(?=[^\S\r\n]*(?:,[^\S\r\n]*)?[\r\n]))",
     rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})",
 )
+
+
+# The token below a cut-off value that ends in `bearer` behind a non-ASCII letter.
+_VALUE_BEHIND_BEARER = (
+    r"(?<=[^\W\x00-\x7f])(?i:bearer)\s+(?P<value>[A-Za-z0-9._~+/=-]{16,})"
+)
+_NON_ASCII_BEARER = re.compile(r"[^\x00-\x7f](?i:bearer)")
+
+
+# What follows a mask and keeps a value closed there: a quote and what comes after
+# it, or one punctuation mark. Hidden, it would let the value run on next time.
+_CLOSER = re.compile(r"\\*(?:[\"'][^A-Za-z0-9]?|[^A-Za-z0-9\\\"'])?")
+
+
+def _hide_values(text: str, masked: str) -> str:
+    """`masked`, with what it still shows of the values found in `text` hidden.
+
+    `masked` is `text` with parts replaced by `REDACTED`, so each stretch between
+    those is found in `text` again, in order. It is placed both as early and as
+    late as it fits, and a character is hidden if either place is in a value.
+    """
+    patterns = []
+    if _NAMES_X_API_KEY.search(text):
+        patterns += [_QUOTED_NAME_X_API_KEY, _PLAIN_PAIR]
+    if _NON_ASCII_BEARER.search(text):
+        patterns.append(_VALUE_BEHIND_BEARER)
+    hidden = bytearray(len(text))
+    for pattern in patterns:
+        for match in re.finditer(pattern, text):
+            value = match.groupdict().get("value")
+            start = match.start("value") if value else match.end("opening")
+            end = match.end()
+            hidden[start:end] = b"\1" * (end - start)
+    if 1 not in hidden:
+        return masked
+    stretches = masked.split(REDACTED)
+    early, late = [], []
+    at = 0
+    for stretch in stretches:
+        early.append(text.find(stretch, at))
+        at = early[-1] + len(stretch)
+    at = len(text)
+    for stretch in reversed(stretches):
+        late.append(text.rfind(stretch, 0, at))
+        at = late[-1]
+    shown: list[str] = []
+    for stretch, first, last in zip(stretches, early, reversed(late), strict=True):
+        marks = bytearray(
+            (a | b) and not char.isspace() and char not in "()[]{}"
+            for char, a, b in zip(
+                stretch,
+                hidden[first : first + len(stretch)],
+                hidden[last : last + len(stretch)],
+                strict=True,
+            )
+        )
+        closer = _CLOSER.match(stretch) if shown else None
+        if closer:
+            marks[: closer.end()] = bytes(closer.end())
+        shown.append(
+            "".join(
+                REDACTED if mark else "".join(char for char, _ in run)
+                for mark, run in groupby(
+                    zip(stretch, marks, strict=True), key=itemgetter(1)
+                )
+            )
+        )
+    return REDACTED.join(shown)
+
+
+# The value of a header further up can be cut off, or end in a backslash. It then
+# takes the quote in front of a later name for its closing one, and that name with
+# it, which leaves the later value in clear. So the values behind such a name, and
+# in a pair, are also found in the text as it came and hidden in what the patterns
+# leave of them. Nothing the patterns do changes.
+_QUOTED_NAME_X_API_KEY = _quoted_x_api_key(
+    r"(?:\\*[\"'](?:\s*\])?(?=\s*[:=]))?" rf"(?P<separator>{_SEPARATOR})",
+    before=r"(?<=[\"'])",
+    value=_PLAIN_VALUE,
+)
+# The `(` is looked behind for: the value in front can end in it.
+_PLAIN_PAIR = _paired_x_api_key(r"(?<=\()", "", "", _PLAIN_VALUE)
 
 
 def _name_and_separator(match: re.Match[str]) -> str:
@@ -213,6 +313,25 @@ def _mask_quoted_x_api_key(match: re.Match[str]) -> str:
 # Where a key ends. A non-ASCII letter behind it is no part of it, which `\b`
 # alone does not see; `\b` stays for a `-` in front of such a letter.
 _KEY_END = r"(?:(?a:\b)|\b)"
+# In front of a key or `bearer`, `\b` does not see where a non-ASCII letter ends.
+_BEHIND_LETTER = r"(?<=[^\W\x00-\x7f])"
+# Behind a non-ASCII letter `sk-` also ends words, as in `Gdańsk-Sopot` or
+# `使用sk-learn`. There it starts a key only if a run of letters and digits in it
+# is 8 long and holds both, or is 32 long. `sk-SK.ISO88592` is still a locale.
+_LOOKS_LIKE_A_KEY = (
+    r"(?=sk-(?![A-Z]{2}\.(?i:iso|windows)[0-9]{4,6}(?![A-Za-z0-9_-]))"
+    r"(?:[A-Za-z0-9]*[._-])*?"
+    r"(?:(?=[A-Za-z0-9]{8})(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])|[A-Za-z0-9]{32}))"
+)
+# Two capitals and then non-ASCII text are a locale name, not a key.
+_SK_KEY = rf"sk-(?![A-Z]{{2}}[^\W\x00-\x7f])[A-Za-z0-9._-]+{_KEY_END}"
+_KEYS = (
+    _SK_KEY,
+    rf"AIza[A-Za-z0-9_-]{{20,}}{_KEY_END}",
+    rf"xai-[A-Za-z0-9_-]{{16,}}{_KEY_END}",
+    rf"LLM_\d+_[A-Za-z0-9_-]{{16,}}{_KEY_END}",
+)
+_BEARER_VALUE = r"([A-Za-z0-9._~+/=-]{16,})"
 
 
 _SECRET_TEXT_PATTERNS: list[
@@ -223,16 +342,19 @@ _SECRET_TEXT_PATTERNS: list[
         rf"\g<1>{REDACTED}",
     ),
     (_X_API_KEY, _mask_x_api_key),
-    (re.compile(r"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})"), rf"\g<1>{REDACTED}"),
-    # Two capitals and then non-ASCII text are a locale name, not a key.
-    (
-        re.compile(rf"\bsk-(?![A-Z]{{2}}[^\W\x00-\x7f])[A-Za-z0-9._-]+{_KEY_END}"),
-        REDACTED,
-    ),
-    (re.compile(rf"\bAIza[A-Za-z0-9_-]{{20,}}{_KEY_END}"), REDACTED),
-    (re.compile(rf"\bxai-[A-Za-z0-9_-]{{16,}}{_KEY_END}"), REDACTED),
-    (re.compile(rf"\bLLM_\d+_[A-Za-z0-9_-]{{16,}}{_KEY_END}"), REDACTED),
+    (re.compile(rf"(?i)(\bbearer\s+){_BEARER_VALUE}"), rf"\g<1>{REDACTED}"),
+    *((re.compile(rf"\b{key}"), REDACTED) for key in _KEYS),
 ]
+# Masked last, and kept as text, which only non-ASCII text has `re` compile:
+# a key can hold a header name, and masked earlier it would take the name from
+# the patterns that mask the value behind it.
+_BEHIND_LETTER_PATTERNS = (
+    (rf"{_BEHIND_LETTER}((?i:bearer)\s+){_BEARER_VALUE}", rf"\g<1>{REDACTED}"),
+    *(
+        (rf"{_BEHIND_LETTER}{shape}{key}", REDACTED)
+        for shape, key in zip((_LOOKS_LIKE_A_KEY, "", "", ""), _KEYS, strict=True)
+    ),
+)
 # The patterns above, between those for quoted values: what runs after them only
 # masks more.
 _ALL_TEXT_PATTERNS: list[
@@ -252,7 +374,7 @@ _ALL_TEXT_PATTERNS: list[
 
 
 # `sk-SK` names the Slovak locale but reads like a key.
-_LOCALE = re.compile(r"\bsk-[A-Z]{2}(?=(?:\.[a-z0-9]{1,5})?(?:[/:`]|$))")
+_LOCALE = re.compile(r"(?a:\b)sk-[A-Z]{2}(?=(?:\.[a-z0-9]{1,5})?(?:[/:`]|$))")
 
 _MIN_CREDENTIAL_LENGTH = 8
 _REGISTERED_CREDENTIALS: set[str] = set()
@@ -364,11 +486,42 @@ def _redact_text(
     redacted = value
     for credential in sorted(_REGISTERED_CREDENTIALS, key=len, reverse=True):
         redacted = redacted.replace(credential, REDACTED)
+    redacted, more = _redact_once(redacted, patterns)
+    # What the patterns and `_hide_values` masked can let them reach further, so a
+    # second pass would change the text: run again until it does not, three times at
+    # most.
+    for _ in range(3 if more else 0):
+        previous = redacted
+        redacted, _more = _redact_once(previous, patterns)
+        if redacted == previous:
+            break
+    return redacted
+
+
+def _redact_once(
+    text: str,
+    patterns: Sequence[
+        tuple[re.Pattern[str] | str, str | Callable[[re.Match[str]], str]]
+    ],
+) -> tuple[str, bool]:
+    """`text` masked once, and whether another run could mask more."""
+    redacted = text
     named = _NAMES_X_API_KEY.search(redacted)
     for pattern, replacement in patterns:
         if named or not isinstance(pattern, str):
             redacted = re.sub(pattern, replacement, redacted)
-    return redacted
+    masked = redacted
+    # Not in the JSON form, where a value would run past an escaped newline.
+    hides = patterns is _ALL_TEXT_PATTERNS and (named or not text.isascii())
+    if hides:
+        redacted = _hide_values(text, redacted)
+    if not redacted.isascii():
+        for behind, replacement in _BEHIND_LETTER_PATTERNS:
+            redacted = re.sub(behind, replacement, redacted)
+    more = redacted != masked or (
+        hides and _hide_values(redacted, redacted) != redacted
+    )
+    return redacted, more
 
 
 def redact_as_json_writes(text: str) -> str:

@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -1098,12 +1099,11 @@ def _failed(validation, response):
     return report["fixtures"][0]
 
 
-def test_failed_fixture_reports_the_rule_and_the_response():
+def test_failed_fixture_reports_the_rule_without_the_response():
     result = _failed({"allowed_values": ["billing"]}, "sales")
 
-    assert result["reason"] == (
-        'allowed_values: response was not an allowed value; response "sales"'
-    )
+    assert result["name"] == "reply"
+    assert result["reason"] == "allowed_values: response was not an allowed value"
     assert result["error"] == "fixture expectation did not match validator result"
 
 
@@ -1113,52 +1113,90 @@ def test_failed_fixture_reports_the_rule_and_the_response():
         (
             {"max_chars": 20, "contains": "ok"},
             "nope",
-            "contains: response did not contain 'ok'; response \"nope\"",
+            "contains: response did not contain 'ok'",
         ),
         (
             {"allowed_values": ["a"], "consumer": "raw_json"},
             "b",
-            'allowed_values: response was not an allowed value; response "b"',
+            "allowed_values: response was not an allowed value",
         ),
-        ({"exact": "a"}, "", 'exact: empty response; response ""'),
-        ({"exact": "a"}, "žltá", 'exact: exact match failed; response "žltá"'),
+        ({"exact": "a"}, "", "exact: empty response"),
+        ({"exact": "a"}, "žltá", "exact: exact match failed"),
+        ({"exact": "a"}, "b\n\x1b[31m\u202e", "exact: exact match failed"),
         (
-            {"exact": "a"},
-            "b\n\x1b[31m\u202e",
-            'exact: exact match failed; response "b\\n\\u001b[31m\\u202e"',
-        ),
-        (
-            {"exact": "a"},
-            "b" * 81,
-            f'exact: exact match failed; response "{"b" * 80}"…',
+            {"json_object": True, "allow_fenced_json": True, "consumer": "raw_json"},
+            "```json\n{}\n```",
+            "consumer raw_json: invalid JSON",
         ),
     ],
-    ids=["combined", "consumer-config", "empty", "unicode", "control", "long"],
+    ids=["combined", "consumer-config", "empty", "unicode", "control", "consumer"],
 )
 def test_failed_fixture_reason_covers_boundaries(validation, response, reason):
     assert _failed(validation, response)["reason"] == reason
 
 
-def test_failed_fixture_reason_names_the_consumer_parser():
-    validation = {
-        "json_object": True,
-        "allow_fenced_json": True,
-        "consumer": "raw_json",
-    }
+@pytest.mark.parametrize(
+    "response",
+    [
+        "Jane Roe owes 1200 EUR",
+        "sk-synthetic-secret-0123456789",
+        "the password is correct-horse-battery",
+    ],
+    ids=["ordinary", "key-shaped", "credential-like"],
+)
+def test_failed_fixture_does_not_show_the_rejected_response(response):
+    result = _failed({"exact": "a"}, response)
 
-    result = _failed(validation, "```json\n{}\n```")
-
-    assert result["actual"] == "fail"
-    assert result["reason"].startswith("consumer raw_json: invalid JSON; response ")
+    assert result["reason"] == "exact: exact match failed"
+    assert response not in json.dumps(result)
 
 
-@pytest.mark.parametrize("padding", [0, 70, 76])
-def test_failed_fixture_reason_redacts_key_shaped_text(padding):
+@pytest.mark.parametrize(
+    ("schema", "response", "where"),
+    [
+        (
+            {"type": "object", "additionalProperties": False},
+            {"correct-horse.battery": 1},
+            "value",
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "billing": {"type": "object", "additionalProperties": False}
+                },
+            },
+            {"billing": {"correct-horse-battery": 1}},
+            "billing",
+        ),
+        (
+            {
+                "type": "array",
+                "items": {"type": "object", "additionalProperties": False},
+            },
+            [{}, {"correct-horse-battery": 1}],
+            "value[1]",
+        ),
+    ],
+    ids=["root", "nested", "array"],
+)
+def test_failed_fixture_places_but_does_not_name_a_forbidden_property(
+    schema, response, where
+):
+    result = _failed({"json_schema": schema}, json.dumps(response))
+
+    assert result["reason"] == (
+        f"json_schema: {where} has a property forbidden by additionalProperties"
+    )
+
+
+def test_failed_fixture_reason_masks_a_key_quoted_from_the_rule():
     key = "sk-synthetic-secret-0123456789"
 
-    reason = _failed({"exact": "a"}, "x" * padding + " " + key)["reason"]
+    reason = _failed({"contains": key}, "nope")["reason"]
 
-    assert "sk-" not in reason
+    assert reason.startswith("contains: response did not contain ")
+    assert key not in reason
 
 
 def test_contract_check_labels_each_prompt_fixture():

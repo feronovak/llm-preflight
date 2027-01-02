@@ -6494,12 +6494,46 @@ def test_contract_check_text_prints_why_a_fixture_failed(monkeypatch, tmp_path, 
     out = capsys.readouterr().out
     assert (
         "- fail: fixture model-reply expected pass, got fail: allowed_values: "
-        'response was not an allowed value; response "sales"\n'
+        "response was not an allowed value\n"
     ) in out
+    assert "sales" not in out
     assert (
         "- fail: fixture control expected fail, got pass: "
         "the validator accepted the response\n"
     ) in out
+
+
+@pytest.mark.parametrize("output", [[], ["--json"]], ids=["text", "json"])
+@pytest.mark.parametrize(
+    "response",
+    ["Jane Roe owes 1200 EUR", "the password is correct-horse-battery"],
+    ids=["ordinary", "credential-like"],
+)
+def test_contract_check_output_never_shows_a_rejected_response(
+    monkeypatch, tmp_path, capsys, output, response
+):
+    config = tmp_path / "routing.json"
+    config.write_text(
+        json.dumps(
+            {
+                "prompt": "Label it.",
+                "models": [{"provider": "mock", "model": "local"}],
+                "validation": {"exact": "billing"},
+                "validation_fixtures": [
+                    {"name": "model-reply", "response": response, "expect": "pass"},
+                    {"name": "control", "response": "billing", "expect": "fail"},
+                ],
+            }
+        )
+    )
+
+    argv = [str(config), "--contract-check", "--no-env-file", *output]
+    assert _cli(monkeypatch, *argv) == 1
+
+    captured = capsys.readouterr()
+    assert "model-reply" in captured.out
+    assert "exact: exact match failed" in captured.out
+    assert response not in captured.out + captured.err
 
 
 def test_audit_source_counts_agree_in_summary_footer_coverage_and_exit_line(

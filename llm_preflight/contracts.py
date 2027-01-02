@@ -14,6 +14,7 @@ from .client import needs_mistral_top_p, supports_temperature
 from .presets import PresetLimit, expand_presets
 from .profiles import (
     OUTPUT_VALIDATOR_VERSION,
+    ForbiddenPropertyError,
     evaluate_consumer_response,
     evaluate_response,
 )
@@ -41,7 +42,6 @@ OUTPUT_SCHEMA_KEYWORDS = {
     "minimum",
     "maximum",
 }
-_REASON_RESPONSE_CHARS = 80
 
 
 # The rules after `numeric_answer`, in the order they run: the validation key,
@@ -445,20 +445,17 @@ def _failure_reason(
     evaluation: dict[str, Any],
     consumer_evaluation: dict[str, Any] | None,
 ) -> str:
-    """The rule that rejected a fixture, its error and the start of the response."""
+    """The rule that rejected a fixture and its error, without the response."""
     if evaluation["valid"] and consumer_evaluation is not None:
         rule = f"consumer {evaluator['consumer_parser']}"
         error = consumer_evaluation["error"]
     else:
         rule = _rejecting_rule(response, evaluator)
         error = evaluation["error"]
-    # Redact before cutting: half a key no longer looks like one.
-    text = redact_secrets(response)
-    quoted = json.dumps(text[:_REASON_RESPONSE_CHARS], ensure_ascii=False)
-    cut = "…" if len(text) > _REASON_RESPONSE_CHARS else ""
-    return redaction.printable(
-        redact_secrets(f"{rule}: {error}; response {quoted}{cut}")
-    )
+    # A property name comes from the response, so the reason cannot keep it.
+    if isinstance(error, ForbiddenPropertyError):
+        error = error.without_property()
+    return redaction.printable(redact_secrets(f"{rule}: {error}"))
 
 
 def _rejecting_rule(response: str, evaluator: dict[str, Any]) -> str:

@@ -296,9 +296,13 @@ needs. The command does not load credentials or contact a provider.
 llm-preflight benchmark.json --contract-check
 ```
 
-When a fixture expected to pass fails, the output names the rule that rejected
-it, the validator's error and the start of the response, for example
-`allowed_values: response was not an allowed value; response "sales"`.
+When a fixture expected to pass fails, the output names the fixture, the rule
+that rejected it and the validator's error, for example
+`allowed_values: response was not an allowed value`. It does not show the
+fixture's response, nor the name of a property that `additionalProperties`
+rejects; for that error it names the object in your schema that holds the
+property. Open the fixture in your config to read them. The error can quote your
+own rule, such as the text `contains` requires.
 
 If the integration declares callable tools, add canonical `tools` entries with
 `name`, `description`, and object-shaped `parameters`. `--contract-check`

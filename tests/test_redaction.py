@@ -1056,3 +1056,98 @@ def test_text_shaped_like_a_key_after_a_non_ascii_letter_is_masked(key):
 
 def test_a_word_with_digits_after_a_non_ascii_letter_is_masked():
     assert redact_secrets("Gdańsk-Terminal2024") == "Gdań[REDACTED]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'x-api-key: "ab "x-api-key": ef123',
+        "x-api-key: 'ab 'x-api-key': ef123",
+        r"x-api-key: \"ab \"x-api-key\": ef123",
+        'x-api-key: "ab "x-api-key_2": ef123',
+        'x-api-key: "ab "x-api-key":\nef123',
+        'x-api-key: "ab "x-api-key": "cd "x-api-key": ef123',
+        'x-api-key: b"ab "x-api-key": ef123',
+        'x-api-key: "ab "x-api-key"] = ef123',
+        '("x-api-key", "ab "x-api-key": ef123',
+        'x-api-key: "ab "x-api-key": Bearer ef123',
+    ],
+)
+def test_bare_value_behind_a_cut_off_quoted_one_is_masked(text):
+    printed = redact_secrets(text)
+
+    assert "ef123" not in printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"x-api-key": api_key}',
+        '"x-api-key": "[REDACTED]", "x-api-key": api_key',
+    ],
+)
+def test_a_name_behind_a_closed_value_keeps_the_code_after_it(text):
+    assert redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "printed"),
+    [
+        (
+            '{"Authorization": "Bearer abcdef123"}',
+            '{"Authorization": "Bearer [REDACTED]"}',
+        ),
+        (
+            r"{\"authorization\":\"bearer ab~12\"}",
+            r"{\"authorization\":\"bearer [REDACTED]\"}",
+        ),
+        ("Authorization: 'Bearer abc123'", "Authorization: 'Bearer [REDACTED]'"),
+        ('Authorization="Bearer abc123"', 'Authorization="Bearer [REDACTED]"'),
+        (
+            'headers["Authorization"] = "Bearer abc123"',
+            'headers["Authorization"] = "Bearer [REDACTED]"',
+        ),
+        (
+            '("Authorization", "Bearer abc123")',
+            '("Authorization", "Bearer [REDACTED]")',
+        ),
+        (
+            '{"Authorization": ["Bearer abc123"]}',
+            '{"Authorization": ["Bearer [REDACTED]"]}',
+        ),
+        (
+            '"Proxy-Authorization": b"Bearer abc123"',
+            '"Proxy-Authorization": b"Bearer [REDACTED]"',
+        ),
+    ],
+)
+def test_short_bearer_value_in_a_quoted_authorization_header_is_masked(text, printed):
+    assert redact_secrets(text) == printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "bearer token",
+        'the "bearer token" scheme',
+        '{"note": "Bearer token"}',
+        '"authorization" "bearer token"',
+        '["authorization", "bearer token"]',
+        "Authorization uses a bearer token",
+    ],
+)
+def test_prose_after_bearer_without_a_header_name_prints_as_before(text):
+    assert redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    "run", [" ", "\\", '"', "[", ":", "a", 'authorization":', 'x-api-key: "a ']
+)
+@pytest.mark.parametrize("prefix", ["authorization", 'x-api-key: "a "x-api-key"'])
+def test_long_run_behind_a_header_name_is_masked_in_linear_time(prefix, run):
+    text = prefix + run * 100_000
+    started = time.perf_counter()
+    redact_secrets(text)
+    assert time.perf_counter() - started < 20

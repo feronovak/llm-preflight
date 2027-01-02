@@ -7,6 +7,7 @@ from llm_preflight.providers import PROVIDER_DEFAULTS
 from llm_preflight.redaction import (
     credential_from_env,
     mask_base_url,
+    redact_as_json_writes,
     redact_except_locales,
     redact_secrets,
     without_credentials,
@@ -967,11 +968,11 @@ def test_long_chain_of_cut_off_values_is_masked_in_linear_time(prefix, run):
 @pytest.mark.parametrize(
     "text",
     [
-        # The `(` of a pair stays for the pattern that needs it.
+        # A pair behind a cut-off bytes value.
         '"x-api-key"=b\'ab07("x-api-key", b\'cd17\\\'é',
         # A value ending in `Bearer` does not leave the one behind it readable.
         "'x-api-key'='ab07'x-api-key'='cd17 Bearer ",
-        # A quote that closes an outer value still does.
+        # Quotes of both kinds and escaped ones.
         (
             '"X-Api-Key": \'ab07"), "X-Api-Key"=b"cd17\'; x-api-key:\n'
             '"ef27 ébearer, \\"x-api-key\\": b\'gh37\',  Bearer'
@@ -982,7 +983,7 @@ def test_long_chain_of_cut_off_values_is_masked_in_linear_time(prefix, run):
         ),
     ],
 )
-def test_masking_a_value_first_hides_nothing_less(text):
+def test_values_behind_a_quoted_name_are_hidden_in_mixed_text(text):
     printed = redact_secrets(text)
 
     for secret in ("ab07", "cd17", "ef27", "gh37"):
@@ -996,3 +997,24 @@ def test_long_value_behind_a_quoted_name_is_masked_in_linear_time(run):
     started = time.perf_counter()
     redact_secrets(text)
     assert time.perf_counter() - started < 20
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '"x-api-key":b"$;|<>Bearer zzzzzzzx-api-key',
+        '"x-api-key"=b"éüñ Bearer zzzzzzzx-api-key',
+    ],
+)
+def test_symbols_before_a_cut_off_bearer_stay_masked(text):
+    printed = redact_secrets(text)
+
+    for marker in ("$;|<>", "éüñ", "zzzzzzz"):
+        assert marker not in printed
+    assert redact_secrets(printed) == printed
+
+
+def test_the_json_form_hides_no_value_behind_a_quoted_name():
+    text = '"x-api-key": "[REDACTED]"\n"x-api-key": "[REDACTED]\\"\nnext'
+
+    assert redact_as_json_writes(text) == text

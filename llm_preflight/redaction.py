@@ -4,6 +4,8 @@ import json
 import os
 import re
 from collections.abc import Callable, Sequence
+from itertools import groupby
+from operator import itemgetter
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -169,9 +171,81 @@ _NEXT_LINE_PAIR = _paired_x_api_key(
     r"(?(broken)|(?=[^\S\r\n]*(?:,[^\S\r\n]*)?[\r\n]))",
     rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})",
 )
-# A name right behind a quote. The value of a header further up can be cut off,
-# or end in a backslash, and then takes that quote for its closing one and this
-# name with it. So what such a name holds is masked first, here and in a pair.
+
+
+# The token below a cut-off value that ends in `bearer` behind a non-ASCII letter.
+_VALUE_BEHIND_BEARER = (
+    r"(?<=[^\W\x00-\x7f])(?i:bearer)\s+(?P<value>[A-Za-z0-9._~+/=-]{16,})"
+)
+_NON_ASCII_BEARER = re.compile(r"[^\x00-\x7f](?i:bearer)")
+
+
+# What follows a mask and keeps a value closed there: a quote and what comes after
+# it, or one punctuation mark. Hidden, it would let the value run on next time.
+_CLOSER = re.compile(r"\\*(?:[\"'][^A-Za-z0-9]?|[^A-Za-z0-9\\\"'])?")
+
+
+def _hide_values(text: str, masked: str) -> str:
+    """`masked`, with what it still shows of the values found in `text` hidden.
+
+    `masked` is `text` with parts replaced by `REDACTED`, so each stretch between
+    those is found in `text` again, in order. It is placed both as early and as
+    late as it fits, and a character is hidden if either place is in a value.
+    """
+    patterns = []
+    if _NAMES_X_API_KEY.search(text):
+        patterns += [_QUOTED_NAME_X_API_KEY, _PLAIN_PAIR]
+    if _NON_ASCII_BEARER.search(text):
+        patterns.append(_VALUE_BEHIND_BEARER)
+    hidden = bytearray(len(text))
+    for pattern in patterns:
+        for match in re.finditer(pattern, text):
+            value = match.groupdict().get("value")
+            start = match.start("value") if value else match.end("opening")
+            end = match.end()
+            hidden[start:end] = b"\1" * (end - start)
+    if 1 not in hidden:
+        return masked
+    stretches = masked.split(REDACTED)
+    early, late = [], []
+    at = 0
+    for stretch in stretches:
+        early.append(text.find(stretch, at))
+        at = early[-1] + len(stretch)
+    at = len(text)
+    for stretch in reversed(stretches):
+        late.append(text.rfind(stretch, 0, at))
+        at = late[-1]
+    shown: list[str] = []
+    for stretch, first, last in zip(stretches, early, reversed(late), strict=True):
+        marks = bytearray(
+            (a | b) and not char.isspace() and char not in "()[]{}"
+            for char, a, b in zip(
+                stretch,
+                hidden[first : first + len(stretch)],
+                hidden[last : last + len(stretch)],
+                strict=True,
+            )
+        )
+        closer = _CLOSER.match(stretch) if shown else None
+        if closer:
+            marks[: closer.end()] = bytes(closer.end())
+        shown.append(
+            "".join(
+                REDACTED if mark else "".join(char for char, _ in run)
+                for mark, run in groupby(
+                    zip(stretch, marks, strict=True), key=itemgetter(1)
+                )
+            )
+        )
+    return REDACTED.join(shown)
+
+
+# The value of a header further up can be cut off, or end in a backslash. It then
+# takes the quote in front of a later name for its closing one, and that name with
+# it, which leaves the later value in clear. So the values behind such a name, and
+# in a pair, are also found in the text as it came and hidden in what the patterns
+# leave of them. Nothing the patterns do changes.
 _QUOTED_NAME_X_API_KEY = _quoted_x_api_key(
     r"(?:\\*[\"'](?:\s*\])?(?=\s*[:=]))?" rf"(?P<separator>{_SEPARATOR})",
     before=r"(?<=[\"'])",
@@ -179,32 +253,6 @@ _QUOTED_NAME_X_API_KEY = _quoted_x_api_key(
 )
 # The `(` is looked behind for: the value in front can end in it.
 _PLAIN_PAIR = _paired_x_api_key(r"(?<=\()", "", "", _PLAIN_VALUE)
-# What that first mask takes from a value: runs from one ASCII letter or digit to
-# another. It leaves what a later pattern may go by to find a name or the end of a
-# value, a quote with no letter or digit behind it included, and the words that
-# announce a token.
-_VALUE_PART = (
-    r"(?i)(?P<kept>\[REDACTED\]"
-    r"|(?:bearer|authorization)(?![A-Za-z0-9])"
-    rf"|{_BYTES_PREFIX}(?=\\*[\"']))"
-    r"|[A-Za-z0-9](?:(?:(?!bearer(?![A-Za-z0-9]))[^\\\"'()\[\]{}\s:=,])*"
-    r"(?<=[A-Za-z0-9]))?"
-)
-
-
-def _mask_value_parts(match: re.Match[str]) -> str:
-    """Mask the text a value holds and keep what stands between.
-
-    Replacing the value whole could take a quote, a `(` or a `Bearer` that the
-    patterns after this one go by, and so print what they hid.
-    """
-    start = match.end("opening")
-    value = re.sub(
-        _VALUE_PART,
-        lambda part: part["kept"] or REDACTED,
-        match.string[start : match.end()],
-    )
-    return match.string[match.start() : start] + value
 
 
 def _name_and_separator(match: re.Match[str]) -> str:
@@ -303,13 +351,6 @@ _BEHIND_LETTER_PATTERNS = (
     (rf"{_BEHIND_LETTER}((?i:bearer)\s+){_BEARER_VALUE}", rf"\g<1>{REDACTED}"),
     *((rf"{_BEHIND_LETTER}{key}", REDACTED) for key in _KEYS),
 )
-# A `bearer` behind a non-ASCII letter also has to be masked before a quoted
-# value takes the word, as its token can be on the next line. Only a token that
-# holds no header name: the rest is left to the patterns above.
-_BEHIND_LETTER_BEARER = (
-    rf"{_BEHIND_LETTER}((?i:bearer)\s+)"
-    r"((?:(?!(?i:x-api-key))[A-Za-z0-9._~+/=-]){16,})(?![A-Za-z0-9._~+/=-])"
-)
 # The patterns above, between those for quoted values: what runs after them only
 # masks more.
 _ALL_TEXT_PATTERNS: list[
@@ -317,10 +358,7 @@ _ALL_TEXT_PATTERNS: list[
 ] = [
     (_NEXT_LINE_X_API_KEY, _mask_later_value),
     (_NEXT_LINE_PAIR, _mask_later_value),
-    (_QUOTED_NAME_X_API_KEY, _mask_value_parts),
-    (_PLAIN_PAIR, _mask_value_parts),
     *_SECRET_TEXT_PATTERNS,
-    (_BEHIND_LETTER_BEARER, rf"\g<1>{REDACTED}"),
     (_QUOTED_X_API_KEY, _mask_quoted_x_api_key),
     # Again: a `b` kept above lets the quoted pattern mask the name behind it,
     # and only then is the tail holding that name seen to be no part of a name.
@@ -444,14 +482,42 @@ def _redact_text(
     redacted = value
     for credential in sorted(_REGISTERED_CREDENTIALS, key=len, reverse=True):
         redacted = redacted.replace(credential, REDACTED)
+    redacted, more = _redact_once(redacted, patterns)
+    # What the patterns and `_hide_values` masked can let them reach further, so a
+    # second pass would change the text: run again until it does not, three times at
+    # most.
+    for _ in range(3 if more else 0):
+        previous = redacted
+        redacted, _more = _redact_once(previous, patterns)
+        if redacted == previous:
+            break
+    return redacted
+
+
+def _redact_once(
+    text: str,
+    patterns: Sequence[
+        tuple[re.Pattern[str] | str, str | Callable[[re.Match[str]], str]]
+    ],
+) -> tuple[str, bool]:
+    """`text` masked once, and whether another run could mask more."""
+    redacted = text
     named = _NAMES_X_API_KEY.search(redacted)
     for pattern, replacement in patterns:
         if named or not isinstance(pattern, str):
             redacted = re.sub(pattern, replacement, redacted)
+    masked = redacted
+    # Not in the JSON form, where a value would run past an escaped newline.
+    hides = patterns is _ALL_TEXT_PATTERNS and (named or not text.isascii())
+    if hides:
+        redacted = _hide_values(text, redacted)
     if not redacted.isascii():
         for behind, replacement in _BEHIND_LETTER_PATTERNS:
             redacted = re.sub(behind, replacement, redacted)
-    return redacted
+    more = redacted != masked or (
+        hides and _hide_values(redacted, redacted) != redacted
+    )
+    return redacted, more
 
 
 def redact_as_json_writes(text: str) -> str:

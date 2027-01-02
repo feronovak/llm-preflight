@@ -116,8 +116,10 @@ A permanent exception is an inline `noqa` with its reason in a comment.
   bundled provider or model page covers and that has at least one text model; it
   carries the author's `models` list and is a signal only, since rows come from
   official pages. A model page that lists no model ID counts as unreadable. It
-  needs no API keys and never edits bundled data: a bundle change still comes
-  from the official page through a normal pull request.
+  needs no API keys. A price signal compares OpenRouter with the bundled input
+  and output rate in force on the run date (UTC), so a published future change
+  counts from its own date. The watch never edits bundled data: a bundle change
+  still comes from the official page through a normal pull request.
 
 ## Documentation and visual changes
 

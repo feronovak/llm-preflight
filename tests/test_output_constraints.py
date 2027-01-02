@@ -1,7 +1,9 @@
 import json
+import sys
 
 import pytest
 
+from llm_preflight import cli, mcp
 from llm_preflight.compare import compare_results
 from llm_preflight.config import validate_config_validations
 from llm_preflight.contracts import check_contract, provenance, validation_evaluator
@@ -368,3 +370,135 @@ def test_baselines_require_matching_known_validator_semantics(
     assert comparison["comparability"] == state
     if state != "compatible":
         assert any("validator" in warning for warning in comparison["warnings"])
+
+
+# Longer than the 240-character response preview.
+FORBIDDEN_NAME = "customer-" + "x" * 300
+FORBIDDEN_ERROR = "value has a property forbidden by additionalProperties"
+
+
+def closed_object_config(tmp_path, name=FORBIDDEN_NAME):
+    config = {
+        "prompt": "ok",
+        "save_responses": False,
+        "validation": {
+            "json_schema": {"type": "object", "additionalProperties": False}
+        },
+        "models": [
+            {
+                "provider": "mock",
+                "model": "local",
+                "response": json.dumps({name: 1}),
+            }
+        ],
+    }
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(config))
+    return path
+
+
+def sample_errors(result):
+    return [
+        sample["evaluation_error"]
+        for model in result["models"]
+        for group in [model, *model.get("profiles", [])]
+        for sample in group["samples"]
+    ]
+
+
+def run_json(config, output, selection, monkeypatch, capsys):
+    argv = ["llm-preflight", str(config), "--json", "--output", str(output)]
+    monkeypatch.setattr(sys, "argv", [*argv, *selection])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 1
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(
+    "selection", [[], ["--tests", "closed"]], ids=["prompt", "tests"]
+)
+def test_run_json_and_saved_result_do_not_name_a_forbidden_property(
+    selection, monkeypatch, tmp_path, capsys
+):
+    config = closed_object_config(tmp_path)
+    if selection:
+        value = json.loads(config.read_text())
+        value["prompts"] = [{"name": "closed", "prompt": value.pop("prompt")}]
+        config.write_text(json.dumps(value))
+    output = tmp_path / "results"
+
+    printed = run_json(config, output, selection, monkeypatch, capsys)
+
+    (saved,) = output.glob("*.json")
+    for result in (printed, json.loads(saved.read_text())):
+        errors = sample_errors(result)
+        assert errors
+        assert set(errors) == {FORBIDDEN_ERROR}
+
+
+def test_mcp_run_preflight_does_not_name_a_forbidden_property(tmp_path):
+    closed_object_config(tmp_path)
+
+    response = mcp._response(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "run_preflight",
+                "arguments": {"config": "benchmark.json"},
+            },
+        },
+        tmp_path,
+    )
+
+    errors = sample_errors(response["result"]["structuredContent"])
+    assert errors
+    assert set(errors) == {FORBIDDEN_ERROR}
+
+
+@pytest.mark.parametrize(
+    ("schema", "response", "where"),
+    [
+        ({"type": "object", "additionalProperties": False}, {"secret": 1}, "value"),
+        (
+            {
+                "type": "object",
+                "properties": {
+                    "billing": {"type": "object", "additionalProperties": False}
+                },
+            },
+            {"billing": {"secret": 1}},
+            "billing",
+        ),
+        (
+            {
+                "type": "array",
+                "items": {"type": "object", "additionalProperties": False},
+            },
+            [{}, {"secret": 1}],
+            "value[1]",
+        ),
+    ],
+    ids=["root", "nested", "array"],
+)
+def test_forbidden_property_error_names_the_schema_location(schema, response, where):
+    result = evaluate_response(
+        json.dumps(response), {"type": "json_schema", "schema": schema}
+    )
+
+    assert result["error"] == (
+        f"{where} has a property forbidden by additionalProperties"
+    )
+
+
+def test_forbidden_property_name_gives_no_provider_hint(monkeypatch, tmp_path, capsys):
+    config = closed_object_config(tmp_path, name="rate limit")
+
+    result = run_json(config, tmp_path / "results", [], monkeypatch, capsys)
+
+    (model,) = result["models"]
+    assert model["summary"]["failure_hints"] == []

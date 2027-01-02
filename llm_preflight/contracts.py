@@ -14,7 +14,6 @@ from .client import needs_mistral_top_p, supports_temperature
 from .presets import PresetLimit, expand_presets
 from .profiles import (
     OUTPUT_VALIDATOR_VERSION,
-    ForbiddenPropertyError,
     evaluate_consumer_response,
     evaluate_response,
 )
@@ -452,9 +451,6 @@ def _failure_reason(
     else:
         rule = _rejecting_rule(response, evaluator)
         error = evaluation["error"]
-    # A property name comes from the response, so the reason cannot keep it.
-    if isinstance(error, ForbiddenPropertyError):
-        error = error.without_property()
     return redaction.printable(redact_secrets(f"{rule}: {error}"))
 
 

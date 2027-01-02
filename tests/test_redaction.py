@@ -1018,3 +1018,41 @@ def test_the_json_form_hides_no_value_behind_a_quoted_name():
     text = '"x-api-key": "[REDACTED]"\n"x-api-key": "[REDACTED]\\"\nnext'
 
     assert redact_as_json_writes(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Zaplanuj trasę Gdańsk-Sopot-Gdynia.",
+        "påsk-helgen",
+        "使用sk-learn",
+        "Gdańsk-Gdynia-S6, autostrada Gdańsk-A1",
+        "Gdańsk-2024-2025",
+        "ésk-SK.ISO8859-2",
+        "ésk-SK.ISO88592",
+        "ésk-SK.windows1250",
+        "ésk-SK.properties",
+        "設定sk-SK.strings",
+    ],
+)
+def test_words_and_locale_names_after_a_non_ascii_letter_print_as_before(text):
+    assert redact_secrets(text) == text
+    assert redact_except_locales(text) == text
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "sk-Zq9vZq9v",
+        "sk-" + "AbCdEfGh" * 6,
+        "sk-proj-Ab_Zq9vZq9vZq-9v",
+        "sk-ant-api03-Zq9vZq9vZq9v",
+        "sk-SK.Zq9vZq9vZq9v",
+    ],
+)
+def test_text_shaped_like_a_key_after_a_non_ascii_letter_is_masked(key):
+    assert redact_secrets(f"é{key}") == "é[REDACTED]"
+
+
+def test_a_word_with_digits_after_a_non_ascii_letter_is_masked():
+    assert redact_secrets("Gdańsk-Terminal2024") == "Gdań[REDACTED]"

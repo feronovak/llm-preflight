@@ -315,17 +315,18 @@ def _mask_quoted_x_api_key(match: re.Match[str]) -> str:
 _KEY_END = r"(?:(?a:\b)|\b)"
 # In front of a key or `bearer`, `\b` does not see where a non-ASCII letter ends.
 _BEHIND_LETTER = r"(?<=[^\W\x00-\x7f])"
-# Two capitals and then non-ASCII text are a locale name, not a key, and so are
-# two capitals behind it, as in `言語はsk-SK.UTF-8`.
-_LOCALE_BEHIND_LETTER = (
-    r"(?<=[^\W\x00-\x7f]sk-)[A-Z]{2}(?:\.[A-Za-z0-9-]{1,5})?"
-    r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])"
+# Behind a non-ASCII letter `sk-` also ends words, as in `Gdańsk-Sopot` or
+# `使用sk-learn`. There it starts a key only if a run of letters and digits in it
+# is 8 long and holds both, or is 32 long. `sk-SK.ISO88592` is still a locale.
+_LOOKS_LIKE_A_KEY = (
+    r"(?=sk-(?![A-Z]{2}\.(?i:iso|windows)[0-9]{4,6}(?![A-Za-z0-9_-]))"
+    r"(?:[A-Za-z0-9]*[._-])*?"
+    r"(?:(?=[A-Za-z0-9]{8})(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])|[A-Za-z0-9]{32}))"
 )
+# Two capitals and then non-ASCII text are a locale name, not a key.
+_SK_KEY = rf"sk-(?![A-Z]{{2}}[^\W\x00-\x7f])[A-Za-z0-9._-]+{_KEY_END}"
 _KEYS = (
-    (
-        rf"sk-(?![A-Z]{{2}}[^\W\x00-\x7f])(?!{_LOCALE_BEHIND_LETTER})"
-        rf"[A-Za-z0-9._-]+{_KEY_END}"
-    ),
+    _SK_KEY,
     rf"AIza[A-Za-z0-9_-]{{20,}}{_KEY_END}",
     rf"xai-[A-Za-z0-9_-]{{16,}}{_KEY_END}",
     rf"LLM_\d+_[A-Za-z0-9_-]{{16,}}{_KEY_END}",
@@ -349,7 +350,10 @@ _SECRET_TEXT_PATTERNS: list[
 # the patterns that mask the value behind it.
 _BEHIND_LETTER_PATTERNS = (
     (rf"{_BEHIND_LETTER}((?i:bearer)\s+){_BEARER_VALUE}", rf"\g<1>{REDACTED}"),
-    *((rf"{_BEHIND_LETTER}{key}", REDACTED) for key in _KEYS),
+    *(
+        (rf"{_BEHIND_LETTER}{shape}{key}", REDACTED)
+        for shape, key in zip((_LOOKS_LIKE_A_KEY, "", "", ""), _KEYS, strict=True)
+    ),
 )
 # The patterns above, between those for quoted values: what runs after them only
 # masks more.

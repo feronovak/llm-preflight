@@ -290,10 +290,15 @@ _QUOTED_AUTHORIZATION = (
 # looked for ahead, so one that takes a header name for its value takes nothing
 # from the mask or the match that finds what stands behind that name.
 #
-# `Authorization=Bearer abc123`: the `=` tells a header from prose.
-_ASSIGNED_AUTHORIZATION = (
-    r"(?i)(?=authorization\s*(?=[:=]{0,2}=)[:=]{1,3}\s*bearer\s+"
-    rf"(?P<value>{_CHAIN_CHAR}+))"
+# `Authorization=Bearer abc123`: the `=` tells a header from prose, as a quoted
+# name or token and a space written as `%20` do behind `:`, where the token holds
+# `%` escapes too. The first lookahead leaves `Authorization: Bearer abc123`,
+# with none of these, to the first pattern.
+_LATE_AUTHORIZATION = (
+    rf"(?i)(?=(?!authorization\s*(?::\s*)?bearer\s+{_CHAIN_CHAR})"
+    r"authorization(?:\\*[\"'](?:\s*\])?)?\s*[:=]{1,3}\s*(?:\[\s*)?"
+    rf"(?:{_BYTES_PREFIX}?\\*[\"']\s*)?bearer(?:\s|%20)+(?:\\*[\"'])?"
+    rf"(?P<value>(?:{_CHAIN_CHAR}|%(?!20)[0-9a-f]{{2}})+))"
 )
 # Behind a cut-off value: a later name with `,` behind its quote, or one with the
 # cutting quote only behind it and then `:` or `=`.
@@ -307,6 +312,15 @@ _LATER_NAME_X_API_KEY = _quoted_x_api_key(
     ),
 )
 _LATER_NAME_X_API_KEY = f"(?i)(?={_LATER_NAME_X_API_KEY.removeprefix('(?i)')})"
+
+
+# The pattern for `Authorization:` takes no `~`, so it leaves the token from there
+# on. Removed once the other patterns have run, so the header names in what is
+# removed have had their values masked.
+_BEARER_TAIL = (
+    rf"(?i)(?P<head>authorization\s*(?::\s*)?bearer\s+)(?:{re.escape(REDACTED)})?"
+    rf"(?:~(?:{_VALUE_CHAR}|{re.escape(REDACTED)})*)+"
+)
 
 
 def _name_and_separator(match: re.Match[str]) -> str:
@@ -547,12 +561,14 @@ def _redact_text(
     if _NAMES_X_API_KEY.search(redacted):
         later.append(_LATER_NAME_X_API_KEY)
     if "authorization" in redacted.casefold():
-        later.append(_ASSIGNED_AUTHORIZATION)
+        later.append(_LATE_AUTHORIZATION)
     # A mask, theirs or one from above, can let these and the patterns above
     # reach further, so each round reads what the last one printed, until a round
     # finds nothing new, three times at most. With no pattern `_hide_values`
     # would pick its own.
     text = redacted
+    # Also before the late patterns: one can mask the header name a tail is found by.
+    masked = _without_bearer_tails(text, masked)
     for _ in range(3 if later else 0):
         wider = _hide_values(text, masked, later)
         if wider == text:
@@ -560,7 +576,14 @@ def _redact_text(
         if wider != masked:
             wider = _redact_until_stable(wider, patterns)
         text = masked = wider
-    return masked
+    return _without_bearer_tails(text, masked)
+
+
+def _without_bearer_tails(text: str, masked: str) -> str:
+    """`masked` without what `_BEARER_TAIL` finds in it, if `text` has a header."""
+    if "authorization" not in text.casefold():
+        return masked
+    return re.sub(_BEARER_TAIL, rf"\g<head>{REDACTED}", masked)
 
 
 def _redact_until_stable(

@@ -1182,6 +1182,89 @@ def test_short_bearer_value_behind_authorization_equals_is_masked(text, printed)
 
 
 @pytest.mark.parametrize(
+    "text, printed",
+    [
+        ('"Authorization"=Bearer abc123', '"Authorization"=Bearer [REDACTED]'),
+        (
+            'headers["Authorization"]=Bearer abc123',
+            'headers["Authorization"]=Bearer [REDACTED]',
+        ),
+        (
+            r"{\"Authorization\"=Bearer abc123",
+            r"{\"Authorization\"=Bearer [REDACTED]",
+        ),
+        ('Authorization=Bearer "abc123"', 'Authorization=Bearer "[REDACTED]"'),
+        ("Authorization=Bearer 'ab~12'", "Authorization=Bearer '[REDACTED]'"),
+        ("Authorization=Bearer%20abc123", "Authorization=Bearer%20[REDACTED]"),
+        ("Authorization=Bearer%20abc%2F123%3D", "Authorization=Bearer%20[REDACTED]"),
+        (
+            "Authorization=Bearer%20abc123%20next",
+            "Authorization=Bearer%20[REDACTED]%20next",
+        ),
+    ],
+)
+def test_quoted_and_encoded_bearer_forms_behind_authorization_equals_are_masked(
+    text, printed
+):
+    assert redact_secrets(text) == printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text, printed",
+    [
+        ('Authorization="Bearer%20abc123"', 'Authorization="Bearer%20[REDACTED]"'),
+        ("Authorization='Bearer%20abc123'", "Authorization='Bearer%20[REDACTED]'"),
+        (
+            '{"Authorization": "Bearer%20abc123"}',
+            '{"Authorization": "Bearer%20[REDACTED]"}',
+        ),
+        (
+            '{"Authorization": ["Bearer%20abc123"]}',
+            '{"Authorization": ["Bearer%20[REDACTED]"]}',
+        ),
+        ('"Authorization": Bearer abc123', '"Authorization": Bearer [REDACTED]'),
+        (
+            'headers["Authorization"]: Bearer abc123',
+            'headers["Authorization"]: Bearer [REDACTED]',
+        ),
+        ('Authorization: Bearer "abc123"', 'Authorization: Bearer "[REDACTED]"'),
+        ("Authorization: Bearer%20abc123", "Authorization: Bearer%20[REDACTED]"),
+        ("Authorization:Bearer%20ab~12%3D", "Authorization:Bearer%20[REDACTED]"),
+    ],
+)
+def test_quoted_and_encoded_bearer_forms_behind_authorization_are_masked(text, printed):
+    assert redact_secrets(text) == printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text, printed",
+    [
+        ("Authorization: Bearer ab~12", "Authorization: Bearer [REDACTED]"),
+        ("authorization bearer ab~12~", "authorization bearer [REDACTED]"),
+        ("Authorization: Bearer ~abc123", "Authorization: Bearer [REDACTED]"),
+        (
+            "Proxy-Authorization:Bearer abcdefghijklmnop~zz, next",
+            "Proxy-Authorization:Bearer [REDACTED], next",
+        ),
+        # What stands behind a header name in the token stays masked.
+        (
+            "Authorization: Bearer ab~x-api-key: ef123",
+            "Authorization: Bearer [REDACTED] [REDACTED]",
+        ),
+        (
+            "Authorization: Bearer ab~Authorization=Bearer abc123",
+            "Authorization: Bearer [REDACTED] [REDACTED]",
+        ),
+    ],
+)
+def test_bearer_token_behind_authorization_is_masked_past_a_tilde(text, printed):
+    assert redact_secrets(text) == printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
     "text",
     [
         'x-api-key: "ab x-api-key": ef123',
@@ -1250,11 +1333,34 @@ def test_prose_behind_a_value_that_holds_a_header_name_is_printed():
         'authorization":',
         'x-api-key: "a ',
         'authorization: "bearer a" ',
+        "%20",
+        "~",
+        "~a",
+        "%2F",
     ],
 )
-@pytest.mark.parametrize("prefix", ["authorization", 'x-api-key: "a "x-api-key"'])
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "authorization",
+        'x-api-key: "a "x-api-key"',
+        "authorization=bearer",
+        "authorization: bearer ",
+        'authorization: "bearer%20',
+        '"authorization": bearer',
+    ],
+)
 def test_long_run_behind_a_header_name_is_masked_in_linear_time(prefix, run):
     text = prefix + run * 100_000
     started = time.perf_counter()
     redact_secrets(text)
     assert time.perf_counter() - started < 20
+
+
+def test_a_tail_stays_masked_when_the_header_name_in_front_of_it_is_masked():
+    text = 'Authorization:"Bearer%20ab.Authorization:Bearer cd~34"'
+    printed = redact_secrets(text)
+
+    assert "cd" not in printed
+    assert "34" not in printed
+    assert redact_secrets(printed) == printed

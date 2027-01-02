@@ -577,3 +577,164 @@ def test_value_behind_an_unclosed_quoted_x_api_key_value_stays_masked(text):
     assert "ef123" not in printed
     assert "abcdefghij0123456789" not in printed
     assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text, printed",
+    [
+        ('headers["x-api-key"] = "v"', 'headers["x-api-key"] = "[REDACTED]"'),
+        ("headers['x-api-key'] = 'v'", "headers['x-api-key'] = '[REDACTED]'"),
+        ('headers[ "x-api-key" ]="v"', 'headers[ "x-api-key" ]="[REDACTED]"'),
+        ('h[\\"x-api-key\\"] = \\"v\\"', 'h[\\"x-api-key\\"] = \\"[REDACTED]\\"'),
+        ('h["x-api-key_v2"] = "v"', 'h["x-api-key[REDACTED]"] = "[REDACTED]"'),
+        ('("x-api-key", "v")', '("x-api-key", "[REDACTED]")'),
+        ("('x-api-key', 'v')", "('x-api-key', '[REDACTED]')"),
+        ('add_header("X-API-Key","v", 1)', 'add_header("X-API-Key","[REDACTED]", 1)'),
+        ('(b"x-api-key", b"v")', '(b"x-api-key", b"[REDACTED]")'),
+        ('(\n "x-api-key",\n "v",\n)', '(\n "x-api-key",\n "[REDACTED]",\n)'),
+        ('(\\"x-api-key\\", \\"v\\")', '(\\"x-api-key\\", \\"[REDACTED]\\")'),
+        ('("x-api-keyabc", "v")', '("x-api-key[REDACTED]", "[REDACTED]")'),
+        ('x-api-key: b"v"', 'x-api-key: b"[REDACTED]"'),
+        ("x-api-key: b'v'", "x-api-key: b'[REDACTED]'"),
+        ('x-api-key=b"v"', 'x-api-key=b"[REDACTED]"'),
+        ('x-api-key:b"v"', 'x-api-key:b"[REDACTED]"'),
+        ("x-api-key b'v'", "x-api-key b'[REDACTED]'"),
+        ('x-api-key: rb"v"', 'x-api-key: rb"[REDACTED]"'),
+        ('x-api-key_v2: b"v"', 'x-api-key_v2: b"[REDACTED]"'),
+        ('{"x-api-key": b"v"}', '{"x-api-key": b"[REDACTED]"}'),
+        ('headers[b"x-api-key"] = b"v"', 'headers[b"x-api-key"] = b"[REDACTED]"'),
+        # A bare `b` is a value.
+        ("x-api-key: b", "x-api-key: [REDACTED]"),
+        ('x-api-key: b""', 'x-api-key: [REDACTED]""'),
+    ],
+)
+def test_x_api_key_value_in_code_forms_is_masked(text, printed):
+    assert redact_secrets(text) == printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'headers["x-api-key"] = api_key',
+        '("x-api-key", api_key)',
+        'headers["x-api-key"]',
+        '("x-api-key", "")',
+        'Missing "x-api-key" header',
+        'allow = ["x-api-key", "content-type"]',
+    ],
+)
+def test_x_api_key_code_without_a_quoted_value_is_printed_whole(text):
+    assert redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'x-api-key: "ab "x-api-key":\n"ef123"',
+        "x-api-key: 'ab 'x-api-key':\n'ef123'",
+        'x-api-key: "ab "x-api-key"\n: "ef123"',
+        'x-api-key: "ab x-api-key\n"ef123"',
+        'x-api-key: "ab "x-api-key":\r\n  b"ef123"',
+        'x-api-key: "ab "x-api-key"] =\n"ef123"',
+        'x-api-key: "ab "x-api-key_zz999":\n"ef123"',
+        '("x-api-key", "ab "x-api-key":\n"ef123"',
+        'x-api-key: "ab x-api-key: "ab x-api-key:\n"ef123"',
+        'x-api-key: "ab "x-api-key":\n"Bearer ef123"',
+    ],
+)
+def test_cut_off_quoted_value_leaves_no_next_line_value_readable(text):
+    printed = redact_secrets(text)
+    for secret in ("ab", "zz999", "ef123"):
+        assert secret not in printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "sk-proj-Zq9vVALUE",
+        "AIza" + "Zq9v" * 6,
+        "xai-" + "Zq9v" * 5,
+        "LLM_1_" + "Zq9v" * 5,
+    ],
+)
+@pytest.mark.parametrize("behind", ["é", "です"])
+def test_key_before_a_non_ascii_letter_is_masked_whole(key, behind):
+    printed = redact_secrets(f"bad key {key}{behind}")
+
+    assert printed == f"bad key [REDACTED]{behind}"
+    assert redact_secrets(printed) == printed
+
+
+def test_a_hyphen_before_a_non_ascii_letter_stays_masked():
+    key = "AIza" + "a" * 19 + "-"
+
+    assert redact_secrets(f"{key}é") == "[REDACTED]é"
+
+
+@pytest.mark.parametrize("text", ["sk-SKé", "ロケール sk-SKの設定", "sk-CZčina"])
+def test_locale_name_before_a_non_ascii_letter_prints_as_before(text):
+    assert redact_secrets(text) == text
+
+
+@pytest.mark.parametrize(
+    "prefix, run",
+    [
+        ('headers["x-api-key"', " "),
+        ('headers["x-api-key"', "]"),
+        ('("x-api-key"', " "),
+        ('("x-api-key",', " "),
+        ('("x-api-key", "', "a"),
+        ("", '("x-api-key",'),
+        ("x-api-key: b", '"'),
+        ("x-api-key: ", "b"),
+        ('x-api-key: "', "x"),
+        ('x-api-key: "ab x-api-key', " "),
+        ('x-api-key: "ab ', "x-api-key:"),
+        ('x-api-key: "ab ', "x-api-key\n"),
+        ("sk-", "a-"),
+        ("sk-", "é"),
+        ('x-api-key=b"', "\\"),
+        ('x-api-key=b"', '\\"'),
+        ("x-api-key=", 'b"'),
+        ("", 'x-api-key=b"a'),
+        ('x-api-key:\n"', "bearer "),
+        ('x-api-key:\n"bearer', ":"),
+        ('x-api-key:\n"', "\\"),
+        ("", 'x-api-key:\n"'),
+        ('x-api-key"]', " "),
+    ],
+)
+def test_long_run_in_code_forms_is_masked_in_linear_time(prefix, run):
+    text = prefix + run * 200_000 + "z"
+    started = time.perf_counter()
+    redact_secrets(text)
+    assert time.perf_counter() - started < 20
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'x-api-key=b"x-api-key: "ef123',
+        'x-api-key: b"ab x-api-key: ":ef123',
+        "x-api-key: b'x-api-key_v2 'ef123'",
+        'x-api-key=b",x-api-key: ", b"ef123"',
+    ],
+)
+def test_a_quote_that_opens_the_next_value_ends_no_bytes_literal(text):
+    printed = redact_secrets(text)
+    assert "ef123" not in printed
+    assert redact_secrets(printed) == printed
+
+
+def test_a_token_behind_a_cut_off_bearer_on_a_later_line_stays_masked():
+    text = 'x-api-key:\n"authorizationbearer\r\nabcdef123'
+
+    assert "abcdef123" not in redact_secrets(text)
+
+
+def test_two_bytes_values_on_one_line_are_both_masked():
+    assert redact_secrets('x-api-key: b"ab", x-api-key: b"cd"') == (
+        'x-api-key: b"[REDACTED]", x-api-key: b"[REDACTED]"'
+    )

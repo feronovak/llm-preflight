@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -47,7 +47,37 @@ _LEAD = (
 # The quote that closes a value: escaped as the opening one was, with no letter,
 # digit or masked value behind it, which would leave a part of the value in clear.
 _CLOSING_QUOTE = rf"(?P=escape)(?P=quote)(?![A-Za-z0-9]|{re.escape(REDACTED)})"
-_OPENING_QUOTE = r"(?P<opening>(?P<escape>\\*)(?P<quote>[\"']))"
+# The prefix of a bytes literal.
+_BYTES_PREFIX = r"(?:br?|rb)"
+
+
+def _plain_literal(group: str) -> str:
+    """A quoted text that holds something and no header name, looked for ahead.
+
+    Only before one is `b` a bytes prefix. Else its quote can be the one that
+    opens the value of a header named in the text, and `b` is masked as a value,
+    which leaves that header to be matched.
+    """
+    closing = rf"(?P={group}_escape)(?P={group})(?![A-Za-z0-9]|{re.escape(REDACTED)})"
+    return (
+        rf"(?P<{group}_escape>\\*)(?P<{group}>[\"'])"
+        rf"(?:(?!{closing})\\*(?!x-api-key)[^\\\r\n])+"
+        # It ends where `_QUOTED_VALUE` does: a backslash before a quote keeps
+        # that quote from closing.
+        rf"(?:{closing}|\\*(?=[\r\n])|\\*$)"
+    )
+
+
+# The patterns for quoted values are kept as text, which `re` compiles on first
+# use and remembers: compiled here they would slow every start. Each needs an
+# `x-api-key` in the text, so other text skips them.
+_NAMES_X_API_KEY = re.compile(r"(?i)x-api-key")
+# A bytes prefix where the bare pattern took it for a value.
+_BYTES_LITERAL = rf"(?i)(?P<prefix>{_BYTES_PREFIX}){_plain_literal('literal')}"
+_OPENING_QUOTE = (
+    rf"(?P<opening>(?:{_BYTES_PREFIX}(?={_plain_literal('prefixed')}))?"
+    r"(?P<escape>\\*)(?P<quote>[\"']))"
+)
 # The start of what a quoted value holds: a run of backslashes and one more.
 _QUOTED_UNIT = rf"(?!{_CLOSING_QUOTE})\\*[^\\\r\n]"
 # A quoted name is followed by `:` or `=`: `"x-api-key" header` is prose.
@@ -68,15 +98,60 @@ _X_API_KEY = re.compile(
     rf"(?:{re.escape(REDACTED)}|[._~:/+=-]*[A-Za-z0-9]{_CHAIN_CHAR}*))"
     rf"|(?!{_QUOTED_AHEAD})(?P<attached>[._:/+=-]*[A-Za-z0-9]{_VALUE_CHAR}*))"
 )
+# A tail, already masked parts included.
+_QUOTED_TAIL = rf"(?:{_TAIL_CHAR}|{re.escape(REDACTED)})*"
 # A quoted value, up to its closing quote, else to the end of the line, that
-# quote being cut off. Only a quoted value: `"x-api-key": api_key` is code. Each
-# repeat starts a whole run of backslashes, so nothing is left to backtrack to.
-_QUOTED_X_API_KEY = re.compile(
-    r"(?i)(?P<name>x-api-key)"
-    rf"(?P<tail>(?:{_TAIL_CHAR}|{re.escape(REDACTED)})*)"
-    rf"{_NAME_QUOTE}(?P<separator>{_SEPARATOR}){_OPENING_QUOTE}"
-    rf"(?:{_QUOTED_UNIT}[^\\\r\n\"']*)+"
+# quote being cut off. Each repeat starts a whole run of backslashes, so nothing
+# is left to backtrack to.
+_QUOTED_VALUE = (
+    rf"{_OPENING_QUOTE}(?:{_QUOTED_UNIT}[^\\\r\n\"']*)+"
     rf"(?:(?P<close>{_CLOSING_QUOTE})|\\*)"
+)
+
+
+def _quoted_x_api_key(between: str) -> str:
+    """A name, `between` it and its value, and the quoted value."""
+    return rf"(?i)(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL}){between}{_QUOTED_VALUE}"
+
+
+# Only a quoted value: `"x-api-key": api_key` is code.
+_QUOTED_X_API_KEY = _quoted_x_api_key(rf"{_NAME_QUOTE}(?P<separator>{_SEPARATOR})")
+# A value on a later line than its name. The value of a header further up can be
+# cut off and take this name with it, so this one is masked first. Only a value
+# that holds no header name: masking it takes nothing from the patterns below.
+_NEXT_LINE_X_API_KEY = _quoted_x_api_key(
+    r"(?:\\*[\"'](?:\s*\])?(?=\s*[:=]))?"
+    r"(?=[^\S\r\n]*(?:[:=]{1,3}[^\S\r\n]*)?[\r\n])"
+    rf"(?P<separator>{_SEPARATOR})"
+    rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})"
+)
+# `headers["x-api-key"] = "..."`.
+_SUBSCRIPT_X_API_KEY = _quoted_x_api_key(
+    r"(?P<name_quote>\\*[\"']\s*\])(?P<separator>\s*[:=]{1,3}\s*)"
+)
+
+
+# `("x-api-key", "...")`. The `(` tells a pair from a list of header names.
+def _paired_x_api_key(opened: str, comma_ahead: str, value_ahead: str) -> str:
+    """A `(` as `opened`, the name, a comma and the quoted value.
+
+    `comma_ahead` and `value_ahead` narrow what stands there.
+    """
+    return (
+        rf"(?i)(?P<pair>{opened}\s*{_BYTES_PREFIX}?\\*[\"'])"
+        rf"(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL})(?P<name_quote>\\*[\"'])"
+        rf"{comma_ahead}(?P<separator>\s*,\s*){value_ahead}{_QUOTED_VALUE}"
+    )
+
+
+_PAIRED_X_API_KEY = _paired_x_api_key(r"\(", "", "")
+# A pair over more than one line, masked first as `_NEXT_LINE_X_API_KEY` is. The
+# pattern itself asks for the line break: a pair on one line would take the `(`
+# of the next one with it.
+_NEXT_LINE_PAIR = _paired_x_api_key(
+    r"\((?P<broken>[^\S\r\n]*[\r\n])?",
+    r"(?(broken)|(?=[^\S\r\n]*(?:,[^\S\r\n]*)?[\r\n]))",
+    rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})",
 )
 
 
@@ -103,13 +178,41 @@ def _mask_x_api_key(match: re.Match[str]) -> str:
     """
     if match["attached"] is not None:
         return match["name"] + REDACTED
+    value = match["value"]
+    is_prefix = re.compile(_BYTES_LITERAL).match(match.string, match.start("value"))
+    if is_prefix and is_prefix["prefix"] == value:
+        return _name_and_separator(match) + value
     return _name_and_separator(match) + REDACTED
+
+
+# The words the later patterns need to mask a token on the next line.
+_ENDS_IN_AUTH_WORD = re.compile(
+    r"(?i)(?:bearer[:=]*|authorization(?:[^\S\r\n]*:)?)[^\S\r\n]*\Z"
+)
+
+
+def _mask_later_value(match: re.Match[str]) -> str:
+    """Mask what the quotes hold and leave the rest to the patterns that follow.
+
+    A value cut off behind `Bearer` or `Authorization` is left to them whole:
+    they mask the token on the next line, which they can only tell by that word.
+    """
+    if not match["close"] and _ENDS_IN_AUTH_WORD.search(match[0]):
+        return match[0]
+    name_to_value = match.string[match.start() : match.start("opening")]
+    return name_to_value + match["opening"] + REDACTED + (match["close"] or "")
 
 
 def _mask_quoted_x_api_key(match: re.Match[str]) -> str:
     """Mask what the quotes hold and keep them."""
+    pair = match.groupdict().get("pair") or ""
     opening, close = match["opening"], match["close"] or ""
-    return _name_and_separator(match) + opening + REDACTED + close
+    return pair + _name_and_separator(match) + opening + REDACTED + close
+
+
+# Where a key ends. A non-ASCII letter behind it is no part of it, which `\b`
+# alone does not see; `\b` stays for a `-` in front of such a letter.
+_KEY_END = r"(?:(?a:\b)|\b)"
 
 
 _SECRET_TEXT_PATTERNS: list[
@@ -121,12 +224,30 @@ _SECRET_TEXT_PATTERNS: list[
     ),
     (_X_API_KEY, _mask_x_api_key),
     (re.compile(r"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})"), rf"\g<1>{REDACTED}"),
-    (re.compile(r"\bsk-[A-Za-z0-9._-]+\b"), REDACTED),
-    (re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b"), REDACTED),
-    (re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b"), REDACTED),
-    (re.compile(r"\bLLM_\d+_[A-Za-z0-9_-]{16,}\b"), REDACTED),
-    # Last: the patterns above see the text first, so this one only masks more.
+    # Two capitals and then non-ASCII text are a locale name, not a key.
+    (
+        re.compile(rf"\bsk-(?![A-Z]{{2}}[^\W\x00-\x7f])[A-Za-z0-9._-]+{_KEY_END}"),
+        REDACTED,
+    ),
+    (re.compile(rf"\bAIza[A-Za-z0-9_-]{{20,}}{_KEY_END}"), REDACTED),
+    (re.compile(rf"\bxai-[A-Za-z0-9_-]{{16,}}{_KEY_END}"), REDACTED),
+    (re.compile(rf"\bLLM_\d+_[A-Za-z0-9_-]{{16,}}{_KEY_END}"), REDACTED),
+]
+# The patterns above, between those for quoted values: what runs after them only
+# masks more.
+_ALL_TEXT_PATTERNS: list[
+    tuple[re.Pattern[str] | str, str | Callable[[re.Match[str]], str]]
+] = [
+    (_NEXT_LINE_X_API_KEY, _mask_later_value),
+    (_NEXT_LINE_PAIR, _mask_later_value),
+    *_SECRET_TEXT_PATTERNS,
     (_QUOTED_X_API_KEY, _mask_quoted_x_api_key),
+    # Again: a `b` kept above lets the quoted pattern mask the name behind it,
+    # and only then is the tail holding that name seen to be no part of a name.
+    (_X_API_KEY, _mask_x_api_key),
+    (_QUOTED_X_API_KEY, _mask_quoted_x_api_key),
+    (_PAIRED_X_API_KEY, _mask_quoted_x_api_key),
+    (_SUBSCRIPT_X_API_KEY, _mask_quoted_x_api_key),
 ]
 
 
@@ -236,15 +357,17 @@ def _is_sensitive_key(key: str) -> bool:
 
 def _redact_text(
     value: str,
-    patterns: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = (
-        _SECRET_TEXT_PATTERNS
-    ),
+    patterns: Sequence[
+        tuple[re.Pattern[str] | str, str | Callable[[re.Match[str]], str]]
+    ] = _ALL_TEXT_PATTERNS,
 ) -> str:
     redacted = value
     for credential in sorted(_REGISTERED_CREDENTIALS, key=len, reverse=True):
         redacted = redacted.replace(credential, REDACTED)
+    named = _NAMES_X_API_KEY.search(redacted)
     for pattern, replacement in patterns:
-        redacted = pattern.sub(replacement, redacted)
+        if named or not isinstance(pattern, str):
+            redacted = re.sub(pattern, replacement, redacted)
     return redacted
 
 
@@ -252,11 +375,11 @@ def redact_as_json_writes(text: str) -> str:
     """`text` with what only its JSON form shows to be a key masked too.
 
     JSON writes `é` as `\\u00e9`, which ends a word where `é` does not. The
-    quoted `x-api-key` pattern is left to the plain text: escaped newlines
-    would carry it past the end of its line.
+    quoted `x-api-key` patterns are left to the plain text: escaped newlines
+    would carry them past the end of their line.
     """
     written = json.dumps(text)[1:-1]
-    masked = _redact_text(written, _SECRET_TEXT_PATTERNS[:-1])
+    masked = _redact_text(written, _SECRET_TEXT_PATTERNS)
     if masked == written:
         return text
     try:

@@ -548,15 +548,18 @@ def _redact_text(
         later.append(_LATER_NAME_X_API_KEY)
     if "authorization" in redacted.casefold():
         later.append(_ASSIGNED_AUTHORIZATION)
-    # What these hide can let them, and the patterns above, reach further, so run
-    # again until nothing changes, three times at most. With no pattern
-    # `_hide_values` would pick its own.
+    # A mask, theirs or one from above, can let these and the patterns above
+    # reach further, so each round reads what the last one printed, until a round
+    # finds nothing new, three times at most. With no pattern `_hide_values`
+    # would pick its own.
     text = redacted
     for _ in range(3 if later else 0):
         wider = _hide_values(text, masked, later)
-        if wider == masked:
+        if wider == text:
             break
-        text = masked = _redact_until_stable(wider, patterns)
+        if wider != masked:
+            wider = _redact_until_stable(wider, patterns)
+        text = masked = wider
     return masked
 
 

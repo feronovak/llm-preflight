@@ -1071,6 +1071,10 @@ def test_a_word_with_digits_after_a_non_ascii_letter_is_masked():
         'x-api-key: "ab "x-api-key"] = ef123',
         '("x-api-key", "ab "x-api-key": ef123',
         'x-api-key: "ab "x-api-key": Bearer ef123',
+        # Cut off right behind its opening quote.
+        'x-api-key: ""x-api-key": ef123',
+        r"x-api-key: \"\"x-api-key\": ef123",
+        'x-api-key: "ab "x-api-key": ""x-api-key": ef123',
     ],
 )
 def test_bare_value_behind_a_cut_off_quoted_one_is_masked(text):
@@ -1119,6 +1123,18 @@ def test_a_name_behind_a_closed_value_keeps_the_code_after_it(text):
         (
             '"Proxy-Authorization": b"Bearer abc123"',
             '"Proxy-Authorization": b"Bearer [REDACTED]"',
+        ),
+        (
+            "[(b'Authorization', b'Bearer abc123')]",
+            "[(b'Authorization', b'Bearer [REDACTED]')]",
+        ),
+        (
+            '("Proxy-Authorization", "Bearer abc123")',
+            '("Proxy-Authorization", "Bearer [REDACTED]")',
+        ),
+        (
+            "(b'proxy-authorization', b'Bearer abc123')",
+            "(b'proxy-authorization', b'Bearer [REDACTED]')",
         ),
     ],
 )

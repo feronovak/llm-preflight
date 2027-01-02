@@ -117,10 +117,11 @@ _QUOTED_VALUE = (
 
 # A quoted value as far as it goes without a header name: to its closing quote,
 # to the next name and the quote in front of it, or to the end of the line.
-_PLAIN_VALUE = (
-    rf"(?P<opening>{_BYTES_PREFIX}?(?P<escape>\\*)(?P<quote>[\"']))"
-    rf"(?:(?!{_CLOSING_QUOTE}|\\*[\"']x-api-key)\\*(?!x-api-key)[^\\\r\n])+"
+_PLAIN_OPENING = rf"(?P<opening>{_BYTES_PREFIX}?(?P<escape>\\*)(?P<quote>[\"']))"
+_PLAIN_UNIT = (
+    rf"(?:(?!{_CLOSING_QUOTE}|\\*[\"']x-api-key)\\*(?!x-api-key)[^\\\r\n])"
 )
+_PLAIN_VALUE = rf"{_PLAIN_OPENING}{_PLAIN_UNIT}+"
 
 
 def _quoted_x_api_key(
@@ -265,17 +266,19 @@ _PLAIN_PAIR = _paired_x_api_key(r"(?<=\()", "", "", _PLAIN_VALUE)
 _BEHIND_CUT_OFF_X_API_KEY = _quoted_x_api_key(
     r"(?:\\*[\"'](?:\s*\])?(?=\s*[:=,]))?" rf"(?P<separator>\s*,\s*|{_SEPARATOR})",
     value=(
-        rf"{_PLAIN_VALUE}\\*[\"']x-api-key{_QUOTED_TAIL}\\*[\"'](?:\s*\])?"
+        # The value can be cut off right behind its opening quote.
+        rf"{_PLAIN_OPENING}{_PLAIN_UNIT}*\\*[\"']x-api-key{_QUOTED_TAIL}\\*[\"'](?:\s*\])?"
         rf"\s*[:=]{{1,3}}\s*(?P<value>{_BARE_VALUE})"
     ),
 )
 
 
 # A short token is told from prose by the header name and the quote around it,
-# as in `"Authorization": "Bearer abc123"`. A pair needs its `(`.
+# as in `"Authorization": "Bearer abc123"`. A pair needs its `(`, and its name
+# can be `Proxy-Authorization` or a bytes literal.
 _QUOTED_AUTHORIZATION = (
     r"(?i)(?P<head>(?:authorization(?:\\*[\"'](?:\s*\])?)?\s*[:=]{1,3}\s*(?:\[\s*)?"
-    r"|\(\s*\\*[\"']authorization\\*[\"']\s*,\s*)"
+    rf"|\(\s*{_BYTES_PREFIX}?\\*[\"'](?:proxy-)?authorization\\*[\"']\s*,\s*)"
     rf"{_BYTES_PREFIX}?\\*[\"']\s*bearer\s+){_CHAIN_CHAR}+"
 )
 
@@ -535,9 +538,6 @@ def _redact_once(
     for pattern, replacement in patterns:
         if named or not isinstance(pattern, str):
             redacted = re.sub(pattern, replacement, redacted)
-    # Last, so that it takes no name from the patterns above.
-    if patterns is _ALL_TEXT_PATTERNS and "authorization" in redacted.casefold():
-        redacted = re.sub(_QUOTED_AUTHORIZATION, rf"\g<head>{REDACTED}", redacted)
     masked = redacted
     # Not in the JSON form, where a value would run past an escaped newline.
     hides = patterns is _ALL_TEXT_PATTERNS and (named or not text.isascii())
@@ -546,6 +546,10 @@ def _redact_once(
     if not redacted.isascii():
         for behind, replacement in _BEHIND_LETTER_PATTERNS:
             redacted = re.sub(behind, replacement, redacted)
+    # Last, so that it only adds to what is masked: run earlier, it would change
+    # which characters `_hide_values` leaves in front of a value.
+    if patterns is _ALL_TEXT_PATTERNS and "authorization" in redacted.casefold():
+        redacted = re.sub(_QUOTED_AUTHORIZATION, rf"\g<head>{REDACTED}", redacted)
     more = redacted != masked or (
         hides and _hide_values(redacted, redacted) != redacted
     )

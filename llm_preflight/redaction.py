@@ -51,13 +51,6 @@ _CLOSING_QUOTE = rf"(?P=escape)(?P=quote)(?![A-Za-z0-9]|{re.escape(REDACTED)})"
 _BYTES_PREFIX = r"(?:br?|rb)"
 
 
-# A quoted header name with its value already masked.
-_MASKED_HEADER = (
-    r"x-api-key[A-Za-z0-9_-]*\\*[\"'](?:\s*\])?\s*(?:[:=]{1,3}|,)\s*"
-    rf"{_BYTES_PREFIX}?\\*[\"']{re.escape(REDACTED)}"
-)
-
-
 def _plain_literal(group: str) -> str:
     """A quoted text that holds something and no header name, looked for ahead.
 
@@ -65,8 +58,7 @@ def _plain_literal(group: str) -> str:
     opens the value of a header named in the text, and `b` is masked as a value,
     which leaves that header to be matched.
     """
-    quote = rf"(?P={group}_escape)(?P={group})"
-    closing = rf"{quote}(?:(?![A-Za-z0-9]|{re.escape(REDACTED)})|(?={_MASKED_HEADER}))"
+    closing = rf"(?P={group}_escape)(?P={group})(?![A-Za-z0-9]|{re.escape(REDACTED)})"
     return (
         rf"(?P<{group}_escape>\\*)(?P<{group}>[\"'])"
         rf"(?:(?!{closing})\\*(?!x-api-key)[^\\\r\n])+"
@@ -117,13 +109,23 @@ _QUOTED_VALUE = (
 )
 
 
-def _quoted_x_api_key(between: str, before: str = "") -> str:
+# A quoted value as far as it goes without a header name: to its closing quote,
+# to the next name and the quote in front of it, or to the end of the line.
+_PLAIN_VALUE = (
+    rf"(?P<opening>{_BYTES_PREFIX}?(?P<escape>\\*)(?P<quote>[\"']))"
+    rf"(?:(?!{_CLOSING_QUOTE}|\\*[\"']x-api-key)\\*(?!x-api-key)[^\\\r\n])+"
+)
+
+
+def _quoted_x_api_key(
+    between: str, before: str = "", value: str = _QUOTED_VALUE
+) -> str:
     """A name, `between` it and its value, and the quoted value.
 
     `before` narrows what stands in front of the name.
     """
     name = rf"{before}(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL})"
-    return rf"(?i){name}{between}{_QUOTED_VALUE}"
+    return rf"(?i){name}{between}{value}"
 
 
 # Only a quoted value: `"x-api-key": api_key` is code.
@@ -144,7 +146,9 @@ _SUBSCRIPT_X_API_KEY = _quoted_x_api_key(
 
 
 # `("x-api-key", "...")`. The `(` tells a pair from a list of header names.
-def _paired_x_api_key(opened: str, comma_ahead: str, value_ahead: str) -> str:
+def _paired_x_api_key(
+    opened: str, comma_ahead: str, value_ahead: str, value: str = _QUOTED_VALUE
+) -> str:
     """A `(` as `opened`, the name, a comma and the quoted value.
 
     `comma_ahead` and `value_ahead` narrow what stands there.
@@ -152,7 +156,7 @@ def _paired_x_api_key(opened: str, comma_ahead: str, value_ahead: str) -> str:
     return (
         rf"(?i)(?P<pair>{opened}\s*{_BYTES_PREFIX}?\\*[\"'])"
         rf"(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL})(?P<name_quote>\\*[\"'])"
-        rf"{comma_ahead}(?P<separator>\s*,\s*){value_ahead}{_QUOTED_VALUE}"
+        rf"{comma_ahead}(?P<separator>\s*,\s*){value_ahead}{value}"
     )
 
 
@@ -167,17 +171,40 @@ _NEXT_LINE_PAIR = _paired_x_api_key(
 )
 # A name right behind a quote. The value of a header further up can be cut off,
 # or end in a backslash, and then takes that quote for its closing one and this
-# name with it. So a value that holds no header name is masked first, here and in
-# a pair.
+# name with it. So what such a name holds is masked first, here and in a pair.
 _QUOTED_NAME_X_API_KEY = _quoted_x_api_key(
-    r"(?:\\*[\"'](?:\s*\])?(?=\s*[:=]))?"
-    rf"(?P<separator>{_SEPARATOR})"
-    rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})",
+    r"(?:\\*[\"'](?:\s*\])?(?=\s*[:=]))?" rf"(?P<separator>{_SEPARATOR})",
     before=r"(?<=[\"'])",
+    value=_PLAIN_VALUE,
 )
-_PLAIN_PAIR = _paired_x_api_key(
-    r"\(", "", rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})"
+# The `(` is looked behind for: the value in front can end in it.
+_PLAIN_PAIR = _paired_x_api_key(r"(?<=\()", "", "", _PLAIN_VALUE)
+# What that first mask takes from a value: runs from one ASCII letter or digit to
+# another. It leaves what a later pattern may go by to find a name or the end of a
+# value, a quote with no letter or digit behind it included, and the words that
+# announce a token.
+_VALUE_PART = (
+    r"(?i)(?P<kept>\[REDACTED\]"
+    r"|(?:bearer|authorization)(?![A-Za-z0-9])"
+    rf"|{_BYTES_PREFIX}(?=\\*[\"']))"
+    r"|[A-Za-z0-9](?:(?:(?!bearer(?![A-Za-z0-9]))[^\\\"'()\[\]{}\s:=,])*"
+    r"(?<=[A-Za-z0-9]))?"
 )
+
+
+def _mask_value_parts(match: re.Match[str]) -> str:
+    """Mask the text a value holds and keep what stands between.
+
+    Replacing the value whole could take a quote, a `(` or a `Bearer` that the
+    patterns after this one go by, and so print what they hid.
+    """
+    start = match.end("opening")
+    value = re.sub(
+        _VALUE_PART,
+        lambda part: part["kept"] or REDACTED,
+        match.string[start : match.end()],
+    )
+    return match.string[match.start() : start] + value
 
 
 def _name_and_separator(match: re.Match[str]) -> str:
@@ -276,6 +303,13 @@ _BEHIND_LETTER_PATTERNS = (
     (rf"{_BEHIND_LETTER}((?i:bearer)\s+){_BEARER_VALUE}", rf"\g<1>{REDACTED}"),
     *((rf"{_BEHIND_LETTER}{key}", REDACTED) for key in _KEYS),
 )
+# A `bearer` behind a non-ASCII letter also has to be masked before a quoted
+# value takes the word, as its token can be on the next line. Only a token that
+# holds no header name: the rest is left to the patterns above.
+_BEHIND_LETTER_BEARER = (
+    rf"{_BEHIND_LETTER}((?i:bearer)\s+)"
+    r"((?:(?!(?i:x-api-key))[A-Za-z0-9._~+/=-]){16,})(?![A-Za-z0-9._~+/=-])"
+)
 # The patterns above, between those for quoted values: what runs after them only
 # masks more.
 _ALL_TEXT_PATTERNS: list[
@@ -283,9 +317,10 @@ _ALL_TEXT_PATTERNS: list[
 ] = [
     (_NEXT_LINE_X_API_KEY, _mask_later_value),
     (_NEXT_LINE_PAIR, _mask_later_value),
-    (_QUOTED_NAME_X_API_KEY, _mask_later_value),
-    (_PLAIN_PAIR, _mask_later_value),
+    (_QUOTED_NAME_X_API_KEY, _mask_value_parts),
+    (_PLAIN_PAIR, _mask_value_parts),
     *_SECRET_TEXT_PATTERNS,
+    (_BEHIND_LETTER_BEARER, rf"\g<1>{REDACTED}"),
     (_QUOTED_X_API_KEY, _mask_quoted_x_api_key),
     # Again: a `b` kept above lets the quoted pattern mask the name behind it,
     # and only then is the tail holding that name seen to be no part of a name.

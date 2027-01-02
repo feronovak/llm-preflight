@@ -908,3 +908,91 @@ def test_long_run_of_cut_off_values_is_masked_in_linear_time(prefix, run):
     started = time.perf_counter()
     redact_secrets(text)
     assert time.perf_counter() - started < 20
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'x-api-key: "ab "x-api-key": "cd123 "x-api-key": "ef456"',
+        r"""{'x-api-key': 'ab\\'} {'x-api-key': 'cd123\\'} {'x-api-key': 'ef456'}""",
+        r"""{'x-api-key': b'ab\\'} {'x-api-key': b'cd123\\'} {'x-api-key': 'ef456'}""",
+        r"""{'x-api-key': 'ab\\'} {'x-api-key': 'cd123\\'} {"x-api-key": "ef456"}""",
+        r"""h["x-api-key"]="ab\\"; h["x-api-key"]="cd123\\"; h["x-api-key"]="ef456" """,
+        r"""("x-api-key", "ab\\") ("x-api-key", "cd123\\") ("x-api-key", "ef456")""",
+        'x-api-key: "ab "x-api-key": "cd123 Bearer "x-api-key": "ef456"',
+    ],
+)
+def test_every_value_in_a_chain_of_cut_off_values_is_masked(text):
+    printed = redact_secrets(text)
+
+    for secret in ("ab", "cd123", "ef456"):
+        assert secret not in printed
+    assert redact_secrets(printed) == printed
+
+
+def test_a_cut_off_bearer_behind_a_bytes_value_is_masked_in_one_pass():
+    printed = redact_secrets('"x-api-key": b"ab07"h["x-api-key"] = "cd17 Bearer')
+
+    assert "ab07" not in printed
+    assert "cd17" not in printed
+    assert redact_secrets(printed) == printed
+
+
+def test_a_token_below_a_bearer_after_a_non_ascii_letter_is_masked():
+    token = "Zq9v" * 5
+
+    printed = redact_secrets(f'x-api-key:\n"abc ébearer\n{token}')
+
+    assert token not in printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "prefix, run",
+    [
+        ("", '"x-api-key": "ab '),
+        ("", '("x-api-key", "ab '),
+        ('"x-api-key": "', '"x-api-keyx'),
+        ('"x-api-key": "a', " " * 3 + '"x-api-key" '),
+        ("x-api-key ", "ébearer\n"),
+    ],
+)
+def test_long_chain_of_cut_off_values_is_masked_in_linear_time(prefix, run):
+    text = prefix + run * 20_000 + "z"
+    started = time.perf_counter()
+    redact_secrets(text)
+    assert time.perf_counter() - started < 20
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The `(` of a pair stays for the pattern that needs it.
+        '"x-api-key"=b\'ab07("x-api-key", b\'cd17\\\'é',
+        # A value ending in `Bearer` does not leave the one behind it readable.
+        "'x-api-key'='ab07'x-api-key'='cd17 Bearer ",
+        # A quote that closes an outer value still does.
+        (
+            '"X-Api-Key": \'ab07"), "X-Api-Key"=b"cd17\'; x-api-key:\n'
+            '"ef27 ébearer, \\"x-api-key\\": b\'gh37\',  Bearer'
+        ),
+        (
+            'x-api-key_v2\n\'ab07") ("X-Api-Key" = \\"cd17\'éx-api-key_v2\n'
+            "b'ef27 ébearer Bearer"
+        ),
+    ],
+)
+def test_masking_a_value_first_hides_nothing_less(text):
+    printed = redact_secrets(text)
+
+    for secret in ("ab07", "cd17", "ef27", "gh37"):
+        assert secret not in printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize("run", [".", "é", "a.", "\\", "bearer", "[REDACTED]"])
+def test_long_value_behind_a_quoted_name_is_masked_in_linear_time(run):
+    text = '"x-api-key": "a' + run * 200_000
+    started = time.perf_counter()
+    redact_secrets(text)
+    assert time.perf_counter() - started < 20

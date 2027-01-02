@@ -627,7 +627,7 @@ provider errors. It also masks the exact value of every environment variable nam
 by an `api_key_env` (at least eight characters) once a request or catalog discovery
 reads it, so a provider error that echoes a key without a known prefix is masked in
 saved results, reports and MCP output, and it masks a bare `Bearer` token of 16 or
-more characters, or a shorter one in a quoted `Authorization` header. `--dry-run --json`, the MCP `dry_run_plan` tool, run `--json`,
+more characters, or a shorter one in a quoted `Authorization` header or behind `Authorization=`. `--dry-run --json`, the MCP `dry_run_plan` tool, run `--json`,
 saved results, the MCP `run_preflight` result and `--catalog` output print a model's `base_url` as scheme and host[:port], with
 any path, query, userinfo or parameter shown as `/[REDACTED]`; an exact public
 provider route stays. A token in a host name stays visible. A base URL that is not http(s) with a plain host (for example

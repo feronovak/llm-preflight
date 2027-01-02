@@ -207,8 +207,10 @@ def _hide_values(text: str, masked: str, patterns: Sequence[str] = ()) -> str:
     for pattern in patterns:
         for match in re.finditer(pattern, text):
             value = match.groupdict().get("value")
-            start = match.start("value") if value else match.end("opening")
-            end = match.end()
+            # A match looked for ahead ends where it starts: its value does not.
+            start, end = (
+                match.span("value") if value else (match.end("opening"), match.end())
+            )
             hidden[start:end] = b"\1" * (end - start)
     if 1 not in hidden:
         return masked
@@ -282,6 +284,29 @@ _QUOTED_AUTHORIZATION = (
     rf"|\(\s*{_BYTES_PREFIX}?\\*[\"'](?:proxy-)?authorization\\*[\"']\s*,\s*)"
     rf"{_BYTES_PREFIX}?\\*[\"']\s*bearer\s+)(?P<value>{_CHAIN_CHAR}+)"
 )
+
+
+# The forms below are hidden only once everything above has run, and each match is
+# looked for ahead, so one that takes a header name for its value takes nothing
+# from the mask or the match that finds what stands behind that name.
+#
+# `Authorization=Bearer abc123`: the `=` tells a header from prose.
+_ASSIGNED_AUTHORIZATION = (
+    r"(?i)(?=authorization\s*(?=[:=]{0,2}=)[:=]{1,3}\s*bearer\s+"
+    rf"(?P<value>{_CHAIN_CHAR}+))"
+)
+# Behind a cut-off value: a later name with `,` behind its quote, or one with the
+# cutting quote only behind it and then `:` or `=`.
+_LATER_NAME_X_API_KEY = _quoted_x_api_key(
+    r"(?:\\*[\"'](?:\s*\])?(?=\s*[:=,]))?" rf"(?P<separator>\s*,\s*|{_SEPARATOR})",
+    value=(
+        rf"{_PLAIN_OPENING}{_PLAIN_UNIT}*"
+        rf"(?:\\*[\"']x-api-key{_QUOTED_TAIL}\\*[\"'](?:\s*\])?\s*,"
+        rf"|x-api-key{_QUOTED_TAIL}\\*[\"'](?:\s*\])?\s*[:=]{{1,3}})"
+        rf"\s*(?P<value>{_BARE_VALUE})"
+    ),
+)
+_LATER_NAME_X_API_KEY = f"(?i)(?={_LATER_NAME_X_API_KEY.removeprefix('(?i)')})"
 
 
 def _name_and_separator(match: re.Match[str]) -> str:
@@ -515,7 +540,36 @@ def _redact_text(
     redacted = value
     for credential in sorted(_REGISTERED_CREDENTIALS, key=len, reverse=True):
         redacted = redacted.replace(credential, REDACTED)
-    redacted, more = _redact_once(redacted, patterns)
+    masked = _redact_until_stable(redacted, patterns)
+    if patterns is not _ALL_TEXT_PATTERNS:
+        return masked
+    later = []
+    if _NAMES_X_API_KEY.search(redacted):
+        later.append(_LATER_NAME_X_API_KEY)
+    if "authorization" in redacted.casefold():
+        later.append(_ASSIGNED_AUTHORIZATION)
+    # A mask, theirs or one from above, can let these and the patterns above
+    # reach further, so each round reads what the last one printed, until a round
+    # finds nothing new, three times at most. With no pattern `_hide_values`
+    # would pick its own.
+    text = redacted
+    for _ in range(3 if later else 0):
+        wider = _hide_values(text, masked, later)
+        if wider == text:
+            break
+        if wider != masked:
+            wider = _redact_until_stable(wider, patterns)
+        text = masked = wider
+    return masked
+
+
+def _redact_until_stable(
+    text: str,
+    patterns: Sequence[
+        tuple[re.Pattern[str] | str, str | Callable[[re.Match[str]], str]]
+    ],
+) -> str:
+    redacted, more = _redact_once(text, patterns)
     # What the patterns and `_hide_values` masked can let them reach further, so a
     # second pass would change the text: run again until it does not, three times at
     # most.

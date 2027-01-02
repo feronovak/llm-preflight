@@ -742,27 +742,6 @@ def _json_value_equal(left: Any, right: Any) -> bool:
     return type(left) is type(right) and left == right
 
 
-class ForbiddenPropertyError(str):
-    """The error for a property that `additionalProperties` rejects.
-
-    Its text names the property, which comes from the response. `location`
-    is the object that holds it, named from the schema.
-    """
-
-    location: str
-
-    def without_property(self) -> str:
-        return f"{self.location} has a property forbidden by additionalProperties"
-
-
-def _forbidden_property(location: str, key: str) -> ForbiddenPropertyError:
-    error = ForbiddenPropertyError(
-        f"{location}.{key} is forbidden by additionalProperties"
-    )
-    error.location = location
-    return error
-
-
 # Flat ordered checks, not split: the first that fails is the error a user sees.
 def _validate_json_schema(  # noqa: C901, PLR0911, PLR0912
     value: Any, schema: dict[str, Any], path: str = ""
@@ -776,10 +755,11 @@ def _validate_json_schema(  # noqa: C901, PLR0911, PLR0912
             if key not in value:
                 return f"{key} is required"
         properties = schema.get("properties", {})
-        if schema.get("additionalProperties") is False:
-            for key in value:
-                if key not in properties:
-                    return _forbidden_property(label, key)
+        if schema.get("additionalProperties") is False and any(
+            key not in properties for key in value
+        ):
+            # The property name comes from the response, so it is left out.
+            return f"{label} has a property forbidden by additionalProperties"
         for key, child_schema in properties.items():
             if key in value:
                 child_path = f"{label}.{key}" if path else key

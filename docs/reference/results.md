@@ -386,6 +386,9 @@ the cost unavailable, except `not_available`, which is omitted), `observed_model
 `null` rule as the model result), and an optional `response`
 according to `save_responses`. A failed sample with response text also has a
 `response_preview` of up to 240 characters, whatever `save_responses` says.
+When `additionalProperties` rejects a property, `evaluation_error` names the
+object in your schema that holds it, not the property, which comes from the
+response. `response_preview` can still show the name.
 
 For a profile run, `profiles[]` contains `name`, `description`, `summary`, and
 per-case `samples`. Each sample has `case_id` and `quality_score`; concurrency-health samples also

@@ -704,6 +704,13 @@ def test_locale_name_before_a_non_ascii_letter_prints_as_before(text):
         ('x-api-key:\n"', "\\"),
         ("", 'x-api-key:\n"'),
         ('x-api-key"]', " "),
+        ('x-api-key:\n"authorization', " "),
+        ('x-api-key:\n"', "authorization "),
+        ("", '("x-api-key",\n"'),
+        ('("x-api-key",', "\n"),
+        ("(", "\n"),
+        ("", "("),
+        ("", "(\n"),
     ],
 )
 def test_long_run_in_code_forms_is_masked_in_linear_time(prefix, run):
@@ -738,3 +745,40 @@ def test_two_bytes_values_on_one_line_are_both_masked():
     assert redact_secrets('x-api-key: b"ab", x-api-key: b"cd"') == (
         'x-api-key: b"[REDACTED]", x-api-key: b"[REDACTED]"'
     )
+
+
+@pytest.mark.parametrize(
+    "cut_off",
+    ["authorization", "Authorization:", "authorization :", "Authorization: Bearer"],
+)
+def test_a_cut_off_authorization_value_keeps_the_token_below_masked(cut_off):
+    token = "ef123" if cut_off.endswith("Bearer") else "bearer ef123"
+
+    printed = redact_secrets(f'x-api-key:\n"{cut_off}\n{token}')
+
+    assert "ef123" not in printed
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '("x-api-key", "ab ("x-api-key",\n "ef123")',
+        '("x-api-key", "ab ("x-api-key"\n, "ef123")',
+        '("x-api-key", "ab (\n"x-api-key", "ef123")',
+        '("x-api-key", "ab (b"x-api-key",\n b"ef123")',
+        'x-api-key: "ab ("x-api-key",\n "ef123")',
+    ],
+)
+def test_cut_off_quoted_value_leaves_no_later_line_pair_readable(text):
+    printed = redact_secrets(text)
+
+    assert "ef123" not in printed
+    assert redact_secrets(printed) == printed
+
+
+def test_a_bytes_value_behind_a_nested_name_is_masked_in_one_pass():
+    printed = redact_secrets('x-api-key_x-api-keyab =b"ef123"')
+
+    assert printed == 'x-api-key[REDACTED] =b"[REDACTED]"'
+    assert redact_secrets(printed) == printed

@@ -127,11 +127,29 @@ _NEXT_LINE_X_API_KEY = _quoted_x_api_key(
 _SUBSCRIPT_X_API_KEY = _quoted_x_api_key(
     r"(?P<name_quote>\\*[\"']\s*\])(?P<separator>\s*[:=]{1,3}\s*)"
 )
+
+
 # `("x-api-key", "...")`. The `(` tells a pair from a list of header names.
-_PAIRED_X_API_KEY = (
-    rf"(?i)(?P<pair>\(\s*{_BYTES_PREFIX}?\\*[\"'])"
-    rf"(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL})"
-    rf"(?P<name_quote>\\*[\"'])(?P<separator>\s*,\s*){_QUOTED_VALUE}"
+def _paired_x_api_key(opened: str, comma_ahead: str, value_ahead: str) -> str:
+    """A `(` as `opened`, the name, a comma and the quoted value.
+
+    `comma_ahead` and `value_ahead` narrow what stands there.
+    """
+    return (
+        rf"(?i)(?P<pair>{opened}\s*{_BYTES_PREFIX}?\\*[\"'])"
+        rf"(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL})(?P<name_quote>\\*[\"'])"
+        rf"{comma_ahead}(?P<separator>\s*,\s*){value_ahead}{_QUOTED_VALUE}"
+    )
+
+
+_PAIRED_X_API_KEY = _paired_x_api_key(r"\(", "", "")
+# A pair over more than one line, masked first as `_NEXT_LINE_X_API_KEY` is. The
+# pattern itself asks for the line break: a pair on one line would take the `(`
+# of the next one with it.
+_NEXT_LINE_PAIR = _paired_x_api_key(
+    r"\((?P<broken>[^\S\r\n]*[\r\n])?",
+    r"(?(broken)|(?=[^\S\r\n]*(?:,[^\S\r\n]*)?[\r\n]))",
+    rf"(?={_BYTES_PREFIX}?{_plain_literal('later')})",
 )
 
 
@@ -165,16 +183,19 @@ def _mask_x_api_key(match: re.Match[str]) -> str:
     return _name_and_separator(match) + REDACTED
 
 
-_ENDS_IN_BEARER = re.compile(r"(?i)bearer[:=]*[^\S\r\n]*\Z")
+# The words the later patterns need to mask a token on the next line.
+_ENDS_IN_AUTH_WORD = re.compile(
+    r"(?i)(?:bearer[:=]*|authorization(?:[^\S\r\n]*:)?)[^\S\r\n]*\Z"
+)
 
 
 def _mask_later_value(match: re.Match[str]) -> str:
     """Mask what the quotes hold and leave the rest to the patterns that follow.
 
-    A value cut off behind `Bearer` is left to them whole: they mask the token
-    on the next line, which they can only tell by that word.
+    A value cut off behind `Bearer` or `Authorization` is left to them whole:
+    they mask the token on the next line, which they can only tell by that word.
     """
-    if not match["close"] and _ENDS_IN_BEARER.search(match[0]):
+    if not match["close"] and _ENDS_IN_AUTH_WORD.search(match[0]):
         return match[0]
     name_to_value = match.string[match.start() : match.start("opening")]
     return name_to_value + match["opening"] + REDACTED + (match["close"] or "")
@@ -216,7 +237,12 @@ _ALL_TEXT_PATTERNS: list[
     tuple[re.Pattern[str] | str, str | Callable[[re.Match[str]], str]]
 ] = [
     (_NEXT_LINE_X_API_KEY, _mask_later_value),
+    (_NEXT_LINE_PAIR, _mask_later_value),
     *_SECRET_TEXT_PATTERNS,
+    (_QUOTED_X_API_KEY, _mask_quoted_x_api_key),
+    # Again: a `b` kept above lets the quoted pattern mask the name behind it,
+    # and only then is the tail holding that name seen to be no part of a name.
+    (_X_API_KEY, _mask_x_api_key),
     (_QUOTED_X_API_KEY, _mask_quoted_x_api_key),
     (_PAIRED_X_API_KEY, _mask_quoted_x_api_key),
     (_SUBSCRIPT_X_API_KEY, _mask_quoted_x_api_key),

@@ -62,7 +62,9 @@ def _plain_literal(group: str) -> str:
     return (
         rf"(?P<{group}_escape>\\*)(?P<{group}>[\"'])"
         rf"(?:(?!{closing})\\*(?!x-api-key)[^\\\r\n])+"
-        rf"\\*(?:{closing}|(?=[\r\n])|$)"
+        # It ends where `_QUOTED_VALUE` does: a backslash before a quote keeps
+        # that quote from closing.
+        rf"(?:{closing}|\\*(?=[\r\n])|\\*$)"
     )
 
 

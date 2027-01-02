@@ -711,6 +711,9 @@ def test_locale_name_before_a_non_ascii_letter_prints_as_before(text):
         ("(", "\n"),
         ("", "("),
         ("", "(\n"),
+        ('x-api-key=b"', "a\\\\"),
+        ('x-api-key:\n"', "a\\\\"),
+        ("", 'x-api-key=b"a\\\\" '),
     ],
 )
 def test_long_run_in_code_forms_is_masked_in_linear_time(prefix, run):
@@ -781,4 +784,20 @@ def test_a_bytes_value_behind_a_nested_name_is_masked_in_one_pass():
     printed = redact_secrets('x-api-key_x-api-keyab =b"ef123"')
 
     assert printed == 'x-api-key[REDACTED] =b"[REDACTED]"'
+    assert redact_secrets(printed) == printed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"""headers={'x-api-key': b'ab\\'}, retry={'x-api-key': 'ef123'}""",
+        'h["x-api-key"] =\n         "ab\\\\", {"x-api-key": "ef123"}',
+        '("x-api-key",\n "ab\\\\", {"x-api-key": "ef123"}',
+        r'''x-api-key: b"ab\\", x-api-key: "ef123"''',
+    ],
+)
+def test_a_backslash_before_a_closing_quote_leaves_the_next_value_masked(text):
+    printed = redact_secrets(text)
+
+    assert "ef123" not in printed
     assert redact_secrets(printed) == printed

@@ -41,7 +41,8 @@ OUTPUT_SCHEMA_KEYWORDS = {
     "minimum",
     "maximum",
 }
-_REASON_RESPONSE_CHARS = 80
+# How the validator's one error that quotes the response ends.
+_FORBIDDEN_PROPERTY = "is forbidden by additionalProperties"
 
 
 # The rules after `numeric_answer`, in the order they run: the validation key,
@@ -445,20 +446,17 @@ def _failure_reason(
     evaluation: dict[str, Any],
     consumer_evaluation: dict[str, Any] | None,
 ) -> str:
-    """The rule that rejected a fixture, its error and the start of the response."""
+    """The rule that rejected a fixture and its error, without the response."""
     if evaluation["valid"] and consumer_evaluation is not None:
         rule = f"consumer {evaluator['consumer_parser']}"
         error = consumer_evaluation["error"]
     else:
         rule = _rejecting_rule(response, evaluator)
         error = evaluation["error"]
-    # Redact before cutting: half a key no longer looks like one.
-    text = redact_secrets(response)
-    quoted = json.dumps(text[:_REASON_RESPONSE_CHARS], ensure_ascii=False)
-    cut = "…" if len(text) > _REASON_RESPONSE_CHARS else ""
-    return redaction.printable(
-        redact_secrets(f"{rule}: {error}; response {quoted}{cut}")
-    )
+    # A property name comes from the response, so the error cannot keep it.
+    if error and error.endswith(_FORBIDDEN_PROPERTY):
+        error = f"a property {_FORBIDDEN_PROPERTY}"
+    return redaction.printable(redact_secrets(f"{rule}: {error}"))
 
 
 def _rejecting_rule(response: str, evaluator: dict[str, Any]) -> str:

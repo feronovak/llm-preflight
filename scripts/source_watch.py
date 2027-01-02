@@ -29,13 +29,19 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from llm_preflight import clock
 from llm_preflight.catalog import normalized_model_id
 from llm_preflight.model_data import (
     BUNDLED_BEHAVIOURS,
     BUNDLED_CALL_RULES,
     BUNDLED_MODEL_FAMILIES,
 )
-from llm_preflight.pricing import PUBLIC_PRICING, PUBLIC_PRICING_SOURCES
+from llm_preflight.pricing import (
+    PUBLIC_PRICING,
+    PUBLIC_PRICING_SOURCES,
+    _public_price,
+    _rates_in_effect,
+)
 from llm_preflight.retirements import (
     ANTHROPIC_DEPRECATIONS_URL,
     FOUNDRY_RETIREMENTS_URL,
@@ -553,9 +559,8 @@ def openrouter_findings(
         or not any(_has_modalities(i) for i in items)
     ):
         raise FetchError("unexpected JSON shape")
-    bundled: dict[tuple[str, str], tuple[str, tuple[float, float, str]]] = {}
-    for (provider, model), row in PUBLIC_PRICING.items():
-        bundled[(provider, _comparable_id(model))] = (model, row)
+    bundled = {(p, _comparable_id(m)): m for p, m in PUBLIC_PRICING}
+    today = clock.today_utc()
     providers = {p for p, _ in PUBLIC_PRICING} | set(MODEL_PAGES)
     authors = {OPENROUTER_AUTHORS.get(p, p): p for p in providers}
     findings = _new_provider_findings(items, set(authors))
@@ -567,8 +572,8 @@ def openrouter_findings(
         provider = authors.get(author)
         if provider is None:
             continue
-        match = bundled.get((provider, _comparable_id(name)))
-        if match is None:
+        model = bundled.get((provider, _comparable_id(name)))
+        if model is None:
             if _comparable_id(name) in (listed or {}).get(provider, ()):
                 continue
             findings.append(
@@ -577,7 +582,9 @@ def openrouter_findings(
                  "source": OPENROUTER_SOURCE, "openrouter_only": provider in (listed or {})}
             )  # fmt: skip
             continue
-        model, (bundled_in, bundled_out, _) = match
+        price = _public_price((provider, model))
+        assert price is not None  # `model` is a key of the bundle
+        bundled_in, bundled_out, _ = _rates_in_effect(price, today)
         pricing = item.get("pricing") if isinstance(item.get("pricing"), dict) else {}
         seen_in, seen_out = (
             _per_million(pricing.get("prompt")),

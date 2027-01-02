@@ -1,9 +1,12 @@
 import functools
 import importlib.util
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
+
+from llm_preflight import clock, pricing
 
 ROOT = Path(__file__).parent.parent
 FIXTURES = ROOT / "tests/fixtures/source_watch"
@@ -23,12 +26,18 @@ def _load():
     return module
 
 
+def _bundle_prices(module, monkeypatch, rows):
+    """The price rows, in the watch and in the module that dates them."""
+    monkeypatch.setattr(module, "PUBLIC_PRICING", rows)
+    monkeypatch.setattr(pricing, "PUBLIC_PRICING", rows)
+
+
 @pytest.fixture
 def sw(monkeypatch):
     module = _load()
-    monkeypatch.setattr(
+    _bundle_prices(
         module,
-        "PUBLIC_PRICING",
+        monkeypatch,
         {
             ("openai", "gpt-5.6-terra"): (2.0, 12.0, "2026-11-04"),
             ("openai", "gpt-5.6-sol"): (4.0, 20.0, "2026-11-04"),
@@ -190,9 +199,9 @@ def test_cited_urls_cover_the_real_bundle():
 
 
 def _haiku_findings(sw, monkeypatch, prompt, completion):
-    monkeypatch.setattr(
+    _bundle_prices(
         sw,
-        "PUBLIC_PRICING",
+        monkeypatch,
         {("anthropic", "claude-haiku-4-5-20251001"): (1.0, 5.0, "2026-11-04")},
     )
     item = {
@@ -201,6 +210,43 @@ def _haiku_findings(sw, monkeypatch, prompt, completion):
         "architecture": {"output_modalities": ["text"]},
     }
     return sw.openrouter_findings({"data": [item]})
+
+
+@pytest.mark.parametrize("model", ["gemini-3.6-flash", "gemini-3.8-flash"])
+@pytest.mark.parametrize(
+    ("today", "openrouter", "bundled"),
+    [
+        (date(2026, 12, 31), (0.75, 3.75), None),
+        (date(2026, 12, 31), (1.5, 7.5), (0.75, 3.75)),
+        (date(2027, 1, 1), (1.5, 7.5), None),
+        (date(2027, 1, 1), (0.75, 3.75), (1.5, 7.5)),
+        (date(2027, 1, 2), (1.5, 7.5), None),
+    ],
+)
+def test_price_signal_uses_the_rate_in_force_on_the_run_date(
+    sw, monkeypatch, model, today, openrouter, bundled
+):
+    key = ("gemini", model)
+    _bundle_prices(sw, monkeypatch, {key: (0.75, 3.75, "2026-12-22")})
+    rates = {"input_cost_per_million": 1.5, "output_cost_per_million": 7.5}
+    monkeypatch.setattr(
+        pricing, "PUBLIC_PRICING_CHANGES", {key: (date(2027, 1, 1), rates)}
+    )
+    monkeypatch.setattr(clock, "today_utc", lambda: today)
+    item = {
+        "id": f"google/{model}",
+        "pricing": {
+            "prompt": f"{openrouter[0] / 1_000_000:.10f}",
+            "completion": f"{openrouter[1] / 1_000_000:.10f}",
+        },
+        "architecture": {"output_modalities": ["text"]},
+    }
+    signals = [
+        f["bundled_per_million"] for f in sw.openrouter_findings({"data": [item]})
+    ]
+    assert signals == (
+        [] if bundled is None else [{"input": bundled[0], "output": bundled[1]}]
+    )
 
 
 def test_dated_bundle_id_matches_the_undated_openrouter_id(sw, monkeypatch):
@@ -1058,7 +1104,7 @@ ACK_ROW = ((0.15, 0.5), (0.0399, 0.0784), "2026-11-21")
 
 
 def _ack(sw, monkeypatch, bundled=(0.15, 0.5), seen=("0.0000000399", "0.0000000784")):
-    monkeypatch.setattr(sw, "PUBLIC_PRICING", {ACK_KEY: (*bundled, "2026-11-21")})
+    _bundle_prices(sw, monkeypatch, {ACK_KEY: (*bundled, "2026-11-21")})
     monkeypatch.setattr(sw, "ACKNOWLEDGED_PRICE_SIGNALS", {ACK_KEY: ACK_ROW})
     item = {
         "id": "z-ai/glm-5.3-flash",
@@ -1095,7 +1141,7 @@ def test_price_signal_refires_when_bundled_price_moves(sw, monkeypatch):
 
 
 def test_main_lists_acknowledged_in_json_and_text(sw, monkeypatch, capsys):
-    monkeypatch.setattr(sw, "PUBLIC_PRICING", {ACK_KEY: (0.15, 0.5, "2026-11-21")})
+    _bundle_prices(sw, monkeypatch, {ACK_KEY: (0.15, 0.5, "2026-11-21")})
     monkeypatch.setattr(sw, "ACKNOWLEDGED_PRICE_SIGNALS", {ACK_KEY: ACK_ROW})
     pricing = {"prompt": "0.0000000399", "completion": "0.0000000784"}
     item = {"id": "z-ai/glm-5.3-flash", "pricing": pricing}

@@ -290,10 +290,13 @@ _QUOTED_AUTHORIZATION = (
 # looked for ahead, so one that takes a header name for its value takes nothing
 # from the mask or the match that finds what stands behind that name.
 #
-# `Authorization=Bearer abc123`: the `=` tells a header from prose.
+# `Authorization=Bearer abc123`: the `=` tells a header from prose. The name can be
+# quoted or a subscript, the token quoted, and the space written as `%20`, where
+# the token holds `%` escapes too.
 _ASSIGNED_AUTHORIZATION = (
-    r"(?i)(?=authorization\s*(?=[:=]{0,2}=)[:=]{1,3}\s*bearer\s+"
-    rf"(?P<value>{_CHAIN_CHAR}+))"
+    r"(?i)(?=authorization(?:\\*[\"'](?:\s*\])?)?\s*(?=[:=]{0,2}=)[:=]{1,3}\s*bearer"
+    r"(?:\s|%20)+(?:\\*[\"'])?"
+    rf"(?P<value>(?:{_CHAIN_CHAR}|%(?!20)[0-9a-f]{{2}})+))"
 )
 # Behind a cut-off value: a later name with `,` behind its quote, or one with the
 # cutting quote only behind it and then `:` or `=`.
@@ -307,6 +310,15 @@ _LATER_NAME_X_API_KEY = _quoted_x_api_key(
     ),
 )
 _LATER_NAME_X_API_KEY = f"(?i)(?={_LATER_NAME_X_API_KEY.removeprefix('(?i)')})"
+
+
+# The pattern for `Authorization:` takes no `~`, so it leaves the token from there
+# on. Removed once everything has been masked, so the header names in what is
+# removed have had their values masked.
+_BEARER_TAIL = (
+    rf"(?i)(?P<head>authorization\s*(?::\s*)?bearer\s+)(?:{re.escape(REDACTED)})?"
+    rf"(?:~(?:{_VALUE_CHAR}|{re.escape(REDACTED)})*)+"
+)
 
 
 def _name_and_separator(match: re.Match[str]) -> str:
@@ -560,6 +572,8 @@ def _redact_text(
         if wider != masked:
             wider = _redact_until_stable(wider, patterns)
         text = masked = wider
+    if "authorization" in redacted.casefold():
+        masked = re.sub(_BEARER_TAIL, rf"\g<head>{REDACTED}", masked)
     return masked
 
 

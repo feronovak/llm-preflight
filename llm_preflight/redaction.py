@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -66,10 +66,12 @@ def _plain_literal(group: str) -> str:
     )
 
 
+# The patterns for quoted values are kept as text, which `re` compiles on first
+# use and remembers: compiled here they would slow every start. Each needs an
+# `x-api-key` in the text, so other text skips them.
+_NAMES_X_API_KEY = re.compile(r"(?i)x-api-key")
 # A bytes prefix where the bare pattern took it for a value.
-_BYTES_LITERAL = re.compile(
-    rf"(?i)(?P<prefix>{_BYTES_PREFIX}){_plain_literal('literal')}"
-)
+_BYTES_LITERAL = rf"(?i)(?P<prefix>{_BYTES_PREFIX}){_plain_literal('literal')}"
 _OPENING_QUOTE = (
     rf"(?P<opening>(?:{_BYTES_PREFIX}(?={_plain_literal('prefixed')}))?"
     r"(?P<escape>\\*)(?P<quote>[\"']))"
@@ -105,11 +107,9 @@ _QUOTED_VALUE = (
 )
 
 
-def _quoted_x_api_key(between: str) -> re.Pattern[str]:
+def _quoted_x_api_key(between: str) -> str:
     """A name, `between` it and its value, and the quoted value."""
-    return re.compile(
-        rf"(?i)(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL}){between}{_QUOTED_VALUE}"
-    )
+    return rf"(?i)(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL}){between}{_QUOTED_VALUE}"
 
 
 # Only a quoted value: `"x-api-key": api_key` is code.
@@ -128,7 +128,7 @@ _SUBSCRIPT_X_API_KEY = _quoted_x_api_key(
     r"(?P<name_quote>\\*[\"']\s*\])(?P<separator>\s*[:=]{1,3}\s*)"
 )
 # `("x-api-key", "...")`. The `(` tells a pair from a list of header names.
-_PAIRED_X_API_KEY = re.compile(
+_PAIRED_X_API_KEY = (
     rf"(?i)(?P<pair>\(\s*{_BYTES_PREFIX}?\\*[\"'])"
     rf"(?P<name>x-api-key)(?P<tail>{_QUOTED_TAIL})"
     rf"(?P<name_quote>\\*[\"'])(?P<separator>\s*,\s*){_QUOTED_VALUE}"
@@ -159,7 +159,7 @@ def _mask_x_api_key(match: re.Match[str]) -> str:
     if match["attached"] is not None:
         return match["name"] + REDACTED
     value = match["value"]
-    is_prefix = _BYTES_LITERAL.match(match.string, match.start("value"))
+    is_prefix = re.compile(_BYTES_LITERAL).match(match.string, match.start("value"))
     if is_prefix and is_prefix["prefix"] == value:
         return _name_and_separator(match) + value
     return _name_and_separator(match) + REDACTED
@@ -212,7 +212,9 @@ _SECRET_TEXT_PATTERNS: list[
 ]
 # The patterns above, between those for quoted values: what runs after them only
 # masks more.
-_ALL_TEXT_PATTERNS = [
+_ALL_TEXT_PATTERNS: list[
+    tuple[re.Pattern[str] | str, str | Callable[[re.Match[str]], str]]
+] = [
     (_NEXT_LINE_X_API_KEY, _mask_later_value),
     *_SECRET_TEXT_PATTERNS,
     (_QUOTED_X_API_KEY, _mask_quoted_x_api_key),
@@ -327,15 +329,17 @@ def _is_sensitive_key(key: str) -> bool:
 
 def _redact_text(
     value: str,
-    patterns: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = (
-        _ALL_TEXT_PATTERNS
-    ),
+    patterns: Sequence[
+        tuple[re.Pattern[str] | str, str | Callable[[re.Match[str]], str]]
+    ] = _ALL_TEXT_PATTERNS,
 ) -> str:
     redacted = value
     for credential in sorted(_REGISTERED_CREDENTIALS, key=len, reverse=True):
         redacted = redacted.replace(credential, REDACTED)
+    named = _NAMES_X_API_KEY.search(redacted)
     for pattern, replacement in patterns:
-        redacted = pattern.sub(replacement, redacted)
+        if named or not isinstance(pattern, str):
+            redacted = re.sub(pattern, replacement, redacted)
     return redacted
 
 
